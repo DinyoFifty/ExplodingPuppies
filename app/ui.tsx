@@ -5,7 +5,7 @@ import {inks,cardPrint} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {saveDays,type SavedRoom} from '../game/model'
 import {pups,colors,packList,packs,capacity,counts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
-export type Act=(c:Command)=>void
+export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
 export const devices=['Pongo','Biscuit','Rex','Nugget','Boba','Waffles','Bean','Rascal','Blue','Tater','Bolt','Juno','Cookie','Winston','Nacho','Peanut','Coco','Ziggy','Rufus','Wally','Scout','Mochi']
 export function Avatar({dog}:{dog:number}){

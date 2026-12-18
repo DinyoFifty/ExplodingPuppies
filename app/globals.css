@@ -184,6 +184,20 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 @keyframes timer{to{transform:scaleX(0)}}
 .facepair{display:flex;justify-content:center;gap:14px;margin:14px auto 22px}
 .facepair .face{max-width:min(132px,calc(50% - 7px));flex:none}.facepair .face:only-child{max-width:138px}
+/* Keep the card and its button still when the response area opens and closes. */
+.shade:has(.readingCard){align-items:start;padding-top:max(4dvh,calc(50dvh - 340px))}
+.readingCard .facepair .face:only-child{max-width:min(132px,20dvh)}
+.readingCard .big{margin:4px 0 12px}
+.readingCard small{display:block;color:var(--teal);font-weight:850}
+.readingResponse{margin-top:14px;padding-top:12px;border-top:2px dashed #95735080}
+.readingResponse p{margin:6px 0;font-size:.96rem}
+.queuedShuffle{padding:9px 12px;margin-top:10px;font-weight:900;background:#b8f3e1;color:var(--ink);border-radius:14px}
+.queuedShuffle .pill{flex-shrink:0;min-height:43px}
+@media(max-height:680px){
+ .readingCard .facepair{float:left;margin:0 14px 10px 0}
+ .readingCard .facepair .face:only-child{width:68px}
+ .readingCard .big,.readingResponse{clear:both}
+}
 .options{display:grid;gap:10px}.options.many{grid-template-columns:repeat(2,minmax(0,1fr))}
 .option,.orderline{background:#fffdf2;border:2px solid var(--ink);padding:9px 11px;min-height:47px;border-radius:12px;box-shadow:0 2px var(--ink);font-size:1.04rem;line-height:1.12;overflow-wrap:anywhere}
 .option .pup,.option .cardArt,.orderline .cardArt{width:35px}.option.die{background:#ffcfbc;color:#882b23}

@@ -171,3 +171,108 @@ test('room retention uses last activity and expires after 30 days, without exten
  await api(1,'create',{name:'New'})
  assert.equal(sqlite.prepare('SELECT code FROM rooms WHERE code=?').get(code),undefined)
 })
+
+test('Shuffle NOW takes the open gap ahead of a due bot with no change to bot cadence',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(0,'bot')
+ const game=await api(0,'start')
+ const r=state()
+ r.players[0].hand=[{k:'now'},{k:'skip'}] // An existing save from before card IDs.
+ r.players[1].hand=[]
+ r.active=r.players[1].id
+ r.deck=['see','skip','attack']
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const before=await api(0,'rejoin')
+ const cardId=before.hand[0].id
+ assert(cardId)
+ assert.equal((await api(0,'view')).hand[0].id,cardId)
+ wait(1101)
+ const result=await api(0,'shuffleNow',{match:game.match,cardId,step:game.step-1})
+ assert.equal(result.active,r.active)
+ assert.equal(result.players[1].draws,0)
+ assert.equal(result.top,'now')
+ assert.equal(result.hand.length,1)
+ assert.equal(result.hand[0].id,before.hand[1].id)
+ assert.equal(result.log[0].text,'The draw pile was shuffled.')
+ wait(1099);assert.equal((await api(0,'view')).players[1].draws,0)
+ wait(1);assert.equal((await api(0,'view')).players[1].draws,1)
+})
+test('A shuffle survives several bot updates, save and resume, without restarting a choice or exposing it',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(1,'join',{name:'Friend'})
+ await api(0,'bot')
+ await api(0,'start')
+ const r=state()
+ r.players[0].hand=[{k:'now',id:'my-card'}]
+ r.players[1].hand=[{k:'see',id:'friends-card'}]
+ r.players[2].hand=[]
+ r.active=r.players[2].id
+ r.deck=['dog4','skip','bottom','dig']
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const before=await api(0,'view')
+ wait(1101)
+ const after=await api(0,'view')
+ assert.equal(after.active,before.me)
+ const turn=await api(0,'draw',{step:after.step})
+ const decision=await api(1,'play',{step:turn.step,slots:[0]})
+ assert.equal(decision.prompt.kind,'peek')
+ wait(400)
+ const request={match:before.match,cardId:before.hand[0].id,step:before.step}
+ const queued=await api(0,'shuffleNow',request)
+ assert.equal(queued.queuedShuffle,request.cardId)
+ assert.equal(queued.step,decision.step)
+ assert.equal(queued.time,decision.time)
+ assert.equal((await api(0,'view',{step:queued.step})).queuedShuffle,request.cardId)
+ assert.equal((await api(1,'view',{step:queued.step})).same,true)
+ assert.deepEqual((await api(1,'view')).prompt,decision.prompt)
+ const pause=await api(0,'pause',{step:queued.step})
+ await api(0,'shuffleNow',request,400)
+ wait(day)
+ const back=await api(0,'resume',{step:pause.step})
+ assert.equal(back.queuedShuffle,request.cardId)
+ await api(1,'choose',{step:back.step,v:'ok'})
+ const final=await api(0,'view')
+ assert.equal(final.queuedShuffle,undefined)
+ assert.equal(final.top,'now')
+ assert.equal(final.players[0].played,1)
+ assert.equal(final.hand[0].k,'skip')
+})
+test('A simultaneous bot poll and delayed Play Shuffle NOW cannot drop or duplicate the card',async t=>{
+ const wait=freshClock(t)
+ const write=db.batch
+ let interleave
+ // Control which write wins on the same room stamp. Starting two requests
+ // in order cannot guarantee the order in which guest hashing completes.
+ t.mock.method(db,'batch',async ops=>{
+  const first=interleave
+  interleave=undefined
+  if(first)await first()
+  return write(ops)
+ })
+ for(const botFirst of [true,false]){
+  code=(await api(0,'create',{name:'Host'})).code
+  await api(1,'join',{name:'Friend'})
+  await api(0,'bot')
+  await api(0,'start')
+  const r=state()
+  r.players[0].hand=[{k:'now',id:'shuffle'}]
+  r.players[1].hand=[]
+  r.players[2].hand=[]
+  r.active=r.players[2].id
+  r.deck=['dog5','dog7','skip']
+  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+  wait(1101)
+  const poll=()=>api(1,'view',{step:r.step})
+  const play=()=>api(0,'shuffleNow',{match:r.match,cardId:'shuffle',step:r.step})
+  interleave=botFirst?poll:play
+  if(botFirst)await play()
+  else await poll()
+  const result=state()
+  assert.deepEqual(result.discard,['now'])
+  assert.equal(result.players[0].played,1)
+  assert.equal(result.players[0].hand.length,0)
+  assert.equal(result.players[2].draws,Number(botFirst))
+ }
+})

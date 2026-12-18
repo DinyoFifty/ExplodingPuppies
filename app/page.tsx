@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {type View,type Command,type Stats,type SavedRoom,label} from '../game/model'
 import {Header,Scene,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
-import {Board,HistoryPanel,Winner} from './play'
+import {Board,HistoryPanel,Winner,type ReceivedView} from './play'
 import {Preferences,options,type Options} from './preferences'
 
 const read=(k:string)=>{try{return localStorage.getItem('ep.'+k)||''}catch{return ''}}
@@ -25,15 +25,21 @@ const titles:Record<string,string>={help:'How to play',stats:'My stats',share:'I
 export default function Home(){
  const [prefs,setPrefs]=useState<Options>(()=>options())
  function remember(o:Options){setPrefs(o);save('preferences',JSON.stringify(o))}
- const [r,setRoom]=useState<View|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[busy,setBusy]=useState(false)
+ const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[busy,setBusy]=useState(false)
  const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(true),[offline,setOffline]=useState(false)
  const [home,setHome]=useState<{name:string;dog:number;initial:string}|null>(null)
  const token=useRef(''),current=useRef<View|null>(null),lock=useRef(false),audioOn=useRef(true)
  const [resume,setResume]=useState(false)
  const [saved,setSaved]=useState<SavedRoom[]>([]),[loadFailed,setLoadFailed]=useState(false),[refresh,setRefresh]=useState(0)
- function shownext(v:View){
+ function shownext(next:View){
+   const v={...next,receivedAt:Date.now()}
    const prev=current.current
-   if(prev&&v.code===prev.code&&prev.step>=v.step)return
+   if(prev&&v.code===prev.code&&prev.step>=v.step){
+    if(prev.step===v.step&&prev.queuedShuffle!==v.queuedShuffle){
+     current.current=v;setRoom(v)
+    }
+    return
+   }
    if(!prev||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt||v.prompt)show('')
    if(audioOn.current&&v.pausedAt==null){
     if(v.phase==='end'&&v.phase!==prev?.phase)chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
@@ -114,8 +120,8 @@ export default function Home(){
    try{
     if(!lock.current&&!document.hidden){
      inFlight=true
-     const data=await request({code:old.code,step:old.step,action:'view'})
-     if(!stop&&!lock.current&&current.current?.code===old.code){setOffline(false);if(data.code)shownext(data)}
+     const data=await request({code:old.code,step:old.step,action:'view',queuedShuffle:old.queuedShuffle})
+     if(!stop&&!lock.current&&current.current===old){setOffline(false);if(data.code)shownext(data)}
     }
    }catch(e:any){
     if(!stop&&!lock.current){

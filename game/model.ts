@@ -111,16 +111,16 @@ export function counts(packs:Pack[],n:number,full=false,revive=true){
 export type Player={id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number}
 export type Table={code:string;host:string;phase:'lobby'|'play'|'end';pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
-export type Item={k:Key;mark?:boolean}
+export type Item={k:Key;mark?:boolean;id?:string}
 export type Option={v:string;label:string;dog?:number;card?:Key}
 export type Prompt={kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
 export type Note={text:string;key?:Key;seq:number}
 export type View=Table&{players:(Player & {count:number; marks:Key[]; god:boolean})[]; me:string; pending?:PendingPlay;
-  hand:Item[];top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];prompt:Prompt|null;
+  hand:Item[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];prompt:Prompt|null;
   risk:string;waiting:string;legal:boolean[];choices:Key[];focus:string;history:Key[]}
 export type Stats={games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
 export type SavedRoom=Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number}
-export type Command={action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions}
+export type Command={action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.
 export function stackOrder(hand:Item[],slots:number[]){

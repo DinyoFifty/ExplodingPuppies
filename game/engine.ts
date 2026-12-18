@@ -2,7 +2,7 @@ import {packList,counts,cards,capacity,turnMs,pups,title,match,label,stackOrder,
 import type {Key,Player,View,Table,Pack,Note,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 type Job={type:string; who:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
-export type Room=Table&{players:Seat[];deck:Key[];discard:Key[];queue:Job[];log:(Note&{for?:string})[];serial:number;playedTurn:number;choices:Key[]}
+export type Room=Table&{players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:{who:string;cardId:string}[];log:(Note&{for?:string})[];serial:number;playedTurn:number;choices:Key[]}
 export class Invalid extends Error {}
 export function check(value:unknown, why:string): asserts value {if(!value) throw new Invalid(why)}
 const rand=(n:number)=>Math.floor(crypto.getRandomValues(new Uint32Array(1))[0]/4294967296*n)
@@ -42,6 +42,7 @@ export function createRoom(code:string,guest:string,c:Command,now:number):Room{
 function start(r:Room){
  const n=r.players.length
  check(n>=2 && n<=capacity(r.packs),'Add a bot or invite a friend first.')
+ delete r.shuffles
  const pool=counts(r.packs,n,r.full,r.revive)
  const z=pool.zombie||0,imp=!!pool.implode, explosives=pool.boom||0
  const saves:Key[]=Array<Key>(z).fill('zombie')
@@ -89,6 +90,7 @@ function kill(r:Room,p:Seat,k:Key){
  if(has(p,'god')&&!r.revive)p.hand=p.hand.filter(c=>c.k!=='god')
  if(live(r).length===1){
   const winner=live(r)[0];winner.wins++;r.winner=winner.id;r.phase='end';r.queue=[];r.active=''
+  delete r.shuffles
   log(r,winner.name+' is the last pup standing!')
  }
 }
@@ -232,7 +234,8 @@ function saves(r:Room,p:Seat){
    const put=(key:Key)=>{if(!options.some(o=>o.label===(k===key?label(k,r.revive):label(k,r.revive)+' as '+label(key,r.revive))))options.push({v:i+'-'+key,label:k===key?label(k,r.revive):label(k,r.revive)+' as '+label(key,r.revive),card:k})}
    if(k==='defuse'||k==='zombie')put(k)
    if(k==='clone'&&!p.dead&&p.id===r.active&&(top(r)==='defuse'||top(r)==='zombie'))put(top(r)!)
-   if(k==='god'){put(r.revive?'defuse':'zombie');if(r.revive)put('zombie')}
+   // Both modes use the same save card. Only Zombie games revive a player.
+   if(k==='god')put('zombie')
  });return options
 }
 function saved(r:Room,p:Seat,j:Job,v:string){
@@ -396,12 +399,25 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  }
  }
 }
+// Resolve a confirmed shuffle only after the entire current action, including
+// private choices, has finished. A card leaving the hand voids the request.
+function shuffleSlot(p:Seat,cardId:string){
+ return p.hand.findIndex(c=>c.k==='now'&&c.id===cardId)
+}
 function drain(r:Room,now:number){
+ if(r.shuffles)r.shuffles=r.shuffles.filter(({who,cardId})=>{
+   const owner=seat(r,who)
+   return !bot(owner)&&(!owner.dead||r.revive)&&shuffleSlot(owner,cardId)>=0
+ })
  while(r.phase==='play'){
    const j=r.queue[0]
    if(!j){
      if(seat(r,r.active).dead)advance(r,true)
-     return
+     const next=r.shuffles?.shift()
+     if(!next)return
+     const owner=seat(r,next.who),slot=shuffleSlot(owner,next.cardId)
+     if(slot>=0&&legal(r,owner,'now'))play(r,owner,[slot])
+     continue
    }
    const p=seat(r,j.who)
    switch(j.type){
@@ -545,12 +561,34 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      r.pausedAt=now;r.step++;return
    }
    if(r.phase==='lobby')r.players=r.players.filter(q=>q!==out)
-   else {out.away=true;log(r,out.name+' left the table.')}
+   else {out.away=true;r.shuffles=r.shuffles?.filter(x=>x.who!==out.id);log(r,out.name+' left the table.')}
    if(out.id===r.host)r.host=r.players.find(q=>!bot(q))?.id||''
    if(out.id===r.first)r.first=r.host
    r.step++;return
  }
  if(r.phase==='play'){
+   // A precise card and round ID survive bot steps. Never accept an old slot
+   // or grant this exception to a combo, Clone, God Dog or other action.
+   if(c.action==='shuffleNow'||c.action==='cancelShuffle'){
+     check(c.match===r.match&&typeof c.cardId==='string'&&!!c.cardId,'Select Shuffle NOW in this round.')
+     const queued=r.shuffles?.find(x=>x.who===p.id)
+     if(c.action==='cancelShuffle'){
+       check(queued?.cardId===c.cardId,'That shuffle is no longer queued.')
+       r.shuffles=r.shuffles!.filter(x=>x!==queued)
+       return
+     }
+     check(!bot(p)&&(!p.dead||r.revive),'You can’t play Shuffle NOW while out in this mode.')
+     check(shuffleSlot(p,c.cardId)>=0,'That Shuffle NOW is no longer in your hand.')
+     if(queued?.cardId===c.cardId)return
+     check(!queued,'You already have a shuffle queued.')
+     r.shuffles??=[]
+     r.shuffles.push({who:p.id,cardId:c.cardId})
+     // Private queue changes must not restart anyone’s timer or decision.
+     if(r.queue.length)return
+     drain(r,now)
+     r.step++;r.time=now
+     return
+   }
    const pending=r.queue[0]
    const sameWindow=c.action==='choose'&&pending?.until!==undefined&&pending.until===c.window&&(pending.type==='block'||pending.type==='watch')
    check(c.step===r.step||sameWindow,'The table changed. Try that move again.')
@@ -594,7 +632,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
 export function view(r:Room,guest:string,now:number):View{
  const p=r.players.find(x=>x.guest===guest&&!x.away)
  check(p,'Join this room first.')
- const {players,queue,deck,discard,log,serial,playedTurn,choices,...table}=r
+ const {players,queue,shuffles,deck,discard,log,serial,playedTurn,choices,...table}=r
  const j=queue[0]
  const focus=(j?.who||r.active)
  let waiting=''
@@ -607,7 +645,7 @@ export function view(r:Room,guest:string,now:number):View{
  const risk=up?'100%':(a===b?b:a+'–'+b)+'%'
  const pending=j?.type==='block'?{who:j.who,target:j.aim,name:j.v||'',cards:j.seq||[],n:j.n||0,last:j.n?j.to:undefined,until:j.until!}:undefined
  return {...table,risk,pending,players:players.map(({guest,hand,cause,deaths,prefs,...q})=>({...q,count:hand.length,marks:hand.filter(c=>c.mark).map(c=>c.k),god:hand.some(c=>c.k==='god')})),
-  now,me:p.id,hand:p.hand,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
+  now,me:p.id,hand:p.hand,queuedShuffle:shuffles?.find(x=>x.who===p.id)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   log:log.filter(e=>!e.for||e.for===p.id).map(({for:recipient,...e})=>e),prompt:r.pausedAt==null?prompt(r,p):null,waiting,focus,
   legal:p.hand.map(c=>r.pausedAt==null&&legal(r,p,c.k)),choices:has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
 }

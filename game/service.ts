@@ -54,16 +54,24 @@ export async function handle(request:Request,db:D1Database){
    const waking=running&&gap>heartbeat*2+1500
    if(waking)shiftClocks(r,gap)
    const inTime=c.action==='choose'&&r.queue[0]?.until&&now<r.queue[0].until
+   // A confirmed Shuffle NOW gets the gap before the next bot move, even
+   // if the bot became due in transit. apply validates the exact held card.
    const advanced=['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
    if(!advanced){
     if(c.action==='view'){
-     if(!waking){
+     const legacy=member!.hand.some(card=>!card.id)
+     if(!waking&&!legacy){
       if(running&&gap>=heartbeat)await db.prepare('UPDATE rooms SET touched=? WHERE code=? AND stamp=? AND touched=?').bind(now,r.code,row.stamp,row.touched).run()
-      return send(c.step===r.step?{same:true,now}:view(r,guest,now))
+      const queued=r.shuffles?.find(x=>x.who===member!.id)?.cardId
+      return send(c.step===r.step&&c.queuedShuffle===queued?{same:true,now}:view(r,guest,now))
      }
+     if(legacy&&!waking)r.step++
     }else apply(r,guest,c,now)
     if(waking&&['view','join','rejoin','preferences'].includes(c.action))r.step++
    }
+   // Assign private IDs once per stay in a hand, including old saved games.
+   // Cards transferred to another player are new hand items.
+   for(const p of r.players)if(!p.bot)for(const card of p.hand)card.id??=id()
    const stamp=id()
    const writes=[db.prepare('UPDATE rooms SET data=?, stamp=?, touched=? WHERE code=? AND stamp=?').bind(JSON.stringify(r),stamp,now,r.code,row.stamp)]
    if(before==='play'&&r.phase==='end'){

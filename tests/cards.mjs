@@ -244,17 +244,84 @@ test('A stolen bomb requiring a Zombie save ends its recipient’s turn once and
  assert.deepEqual(r.deck,['skip','boom'])
  assert(!r.discard.includes('boom'))
 })
-test('God Dog as a regular Defuse, a zombie save and a returned mat card',()=>{
- for(const choice of ['zombie','defuse']){
-  const {r,p,act,choose,s}=table()
-  p[3].dead=true;p[3].cause='boom'
+test('God Dog offers only the room’s save and can’t bypass a required revival',()=>{
+ for(const revive of [false,true])for(const dead of [false,true]){
+  const {r,p,act,choose,s,reject}=table(revive)
+  if(dead){p[3].dead=true;p[3].cause='boom'}
   p[0].hand=hand('god');r.deck=['boom','see']
-  act(0,'draw');choose(0,'0-'+choice)
-  if(choice==='zombie'){choose(0,p[3].id);choose(0,'1')}
+  act(0,'draw')
+  assert.deepEqual(s(0).prompt.options.map(o=>o.label),[revive?'God Dog as Zombie Defuse':'God Dog as Defuse','Let me explode'])
+  reject(()=>choose(0,'0-defuse'))
+  choose(0,'0-zombie')
+  if(revive&&dead){assert.equal(s(0).prompt.kind,'revive');choose(0,p[3].id);choose(0,'1')}
   choose(0,'0')
-  assert.equal(p[3].dead,choice==='defuse')
+  assert.equal(p[3].dead,dead&&!revive)
   assert(!r.discard.includes('god')&&s(0).godFree)
-  assert.equal(r.deck.filter(k=>k==='boom').length,choice==='zombie'?2:1)
+  assert.equal(r.deck.filter(k=>k==='boom').length,revive&&dead?2:1)
+ }
+})
+test('Shuffle NOW waits through Nopes and a private peek, then opens its own Nope window',()=>{
+ const {r,p,s,play,choose,act,reject}=table()
+ p[0].hand=hand('see')
+ p[1].hand=[{k:'now',id:'held'}]
+ p[2].hand=hand('nope')
+ const request={cardId:'held',match:r.match,step:r.step}
+ play(0)
+ const {step,time}=r,original=structuredClone(s(2)),deck=r.deck.slice()
+ act(1,'shuffleNow',request)
+ act(1,'shuffleNow',request)
+ assert.equal(r.shuffles.length,1)
+ assert.equal(s(1).queuedShuffle,'held')
+ assert.deepEqual(s(2),{...original,now:s(2).now})
+ assert(!JSON.stringify(s(2)).includes('held'))
+ assert.equal(r.time,time);assert.equal(r.step,step)
+ reject(()=>act(2,'cancelShuffle',request))
+ choose(2,'pass')
+ assert.equal(s(0).prompt.kind,'peek')
+ assert.deepEqual(s(0).prompt.cards,deck.slice(0,3))
+ assert.equal(p[1].played,0)
+ choose(0,'ok')
+ assert.equal(s(2).pending.name,'Shuffle NOW')
+ assert.equal(s(2).pending.who,p[1].id)
+ assert.equal(s(1).queuedShuffle,undefined)
+ assert.equal(p[1].played,1)
+ choose(2,'nope')
+ assert.deepEqual(r.deck,deck)
+ assert.equal(r.active,p[0].id)
+ assert.equal(r.queue.length,0)
+ reject(()=>act(1,'shuffleNow',request))
+})
+test('A queued shuffle can be canceled or lost without spending a different copy',()=>{
+ for(const mode of ['cancel','give','leave','keep']){
+  const {r,p,s,play,choose,act}=table()
+  p[0].hand=hand('favor')
+  p[1].hand=[{k:'skip',id:'skip'},{k:'now',id:'first'},{k:'now',id:'second'}]
+  play(0,[0],undefined,p[1].id)
+  const req={match:r.match,cardId:'first'}
+  const before=s(1).prompt
+  act(1,'shuffleNow',req)
+  assert.deepEqual(s(1).prompt,before)
+  if(mode==='cancel')act(1,'cancelShuffle',req)
+  if(mode==='leave'){act(1,'leave');act(1,'rejoin')}
+  choose(1,mode==='give'?'1':'0')
+  assert.equal(s(1).queuedShuffle,undefined)
+  assert.equal(p[1].played,Number(mode==='keep'))
+  assert.deepEqual(r.discard,mode==='keep'?['favor','now']:['favor'])
+  assert.equal(p[1].hand.at(-1).id,'second')
+ }
+})
+test('Only a real Shuffle NOW in the same hand and match can cross steps. Death follows room rules',()=>{
+ for(const revive of [true,false]){
+  const {r,p,act,reject}=table(revive)
+  p[1].hand=['god','clone','skip','now'].map(k=>({k,id:k}))
+  const req={cardId:'now',step:r.step-1,match:r.match}
+  for(const cardId of ['god','clone','skip','',undefined])reject(()=>act(1,'shuffleNow',{...req,cardId}))
+  reject(()=>act(2,'shuffleNow',req))
+  reject(()=>act(1,'shuffleNow',{...req,match:'old'}))
+  reject(()=>act(1,'play',{...req,slots:[3]}))
+  p[1].dead=true
+  if(revive){act(1,'shuffleNow',req);assert.deepEqual(r.discard,['now'])}
+  else reject(()=>act(1,'shuffleNow',req))
  }
 })
 test('Dead players can cancel Clairvoyance, but the explosion and save cannot be Noped',()=>{
