@@ -4,7 +4,8 @@ export const packs = {
  zombie:{name:'Zombie Puppies',description:'Revivals, Clone and moves from beyond the grave.',color:'#8de29e',dog:4},
  good:{name:'Armageddon',description:'Duel for God Dog. Lose and face Devil Dog.',color:'#ffca54',dog:3},
  implode:{name:'Imploding Puppies',description:'Reverse, Alter the Future and a face-up threat.',color:'#7dd2f1',dog:1},
- streak:{name:'Streaking Puppies',description:'Hide a bomb, mark rivals and see five cards ahead.',color:'#e1a7fa',dog:6}
+ streak:{name:'Streaking Puppies',description:'Hide a bomb, mark rivals and see five cards ahead.',color:'#e1a7fa',dog:6},
+ bark:{name:'Barking Puppies',description:'Call a rival’s bluff, share the future and rearrange cards off turn.',color:'#ff9956',dog:0}
 } as const
 export type Pack = keyof typeof packs
 export const packList=Object.keys(packs) as Pack[]
@@ -24,6 +25,12 @@ export const cards={
  super:entry('Super Skip','End all your remaining turns without drawing.',2,3),
  nope:entry('Nope','Cancel an action, combo or another Nope before it resolves. Cannot stop a hazard or a save. Dead players can respond in Zombie games.',0,3),
  now:entry('Shuffle NOW','Shuffle the draw pile between actions. You can play this off turn or while dead.',4,8),
+ bark:entry('Barking Puppy','Play to make a rival holding the other puppy save or explode. If nobody has it, yours stays face up and you become the target. With both puppies, choose any living rival. No Nope.',0,0),
+ tower:entry('Tower of Power','Protect your hand against six steals. Each Favor, pair or triple takes a random card from your hidden stash instead. The stash stays yours if you revive.',3,2),
+ personal:entry('Personal Attack (3×)','Take three turns starting with this one. If you already owe attack turns, add three. Another Attack passes your remaining turns along with its own.',0,6),
+ share:entry('Share the Future (3×)','Rearrange the next three cards. Only you and the next player in order see the result. Your turn continues.',3,1),
+ alterNow:entry('Alter the Future NOW (3×)','Privately rearrange the next three cards between moves, even on another player’s turn. The current player keeps their turn.',2,1),
+ potluck:entry('Potluck','Starting with you, each living player puts one card face down on top in turn order. No shuffle. The last card placed is the next draw.',1,3),
  favor:entry('Favor','Choose another living pup. They choose one of their cards to give you.',5,8),
  see:entry('See the Future (3×)','Privately look at the next three cards. Their order stays the same.',3,7),
  see5:entry('See the Future (5×)','Privately look at the next five cards. Their order stays the same.',3,7),
@@ -52,7 +59,9 @@ export const cards={
  dog7:entry('Vampire Dog','Match two to steal a card or three to request one by name.',1,7)
 }
 export type Key=keyof typeof cards
-export const reactionTypes=['attack','self','haunt','favor','skip','super','reverse','see','see5','alter','alter5','now','nope','two','three','mark','arm','feed','grave','watch','garbage','bottom','swap','dig'] as const
+export const reactionTypes=['attack','self','personal','haunt','favor','skip','super','reverse','see','see5','alter','alter5','alterNow','share','now','nope','two','three','mark','arm','feed','grave','watch','garbage','potluck','tower','bottom','swap','dig'] as const
+export const isQueuedAction=(k:Key)=>k==='now'||k==='alterNow'
+export const towerSize=6
 export type ReactionType=typeof reactionTypes[number]
 export type Reactions={rules:Partial<Record<ReactionType,'always'|'never'>>,delay:number}
 export function readReactions(input?:Reactions):Reactions{
@@ -69,11 +78,11 @@ export function targetKind(k:Key|undefined,count:number){
  if(count===3)return 'three'
  return k==='arm'||k==='feed'||k==='self'||k==='favor'||k==='mark'?k:undefined
 }
-export function validTarget(kind:string,who:string,p:Pick<Player,'id'|'dead'>,size:number){
+export function validTarget(kind:string,who:string,p:Pick<Player,'id'|'dead'|'tower'>,size:number){
  if(kind==='feed')return p.dead
  if(p.dead)return false
  if(kind==='self')return true
- return p.id!==who&&(kind==='arm'||size>0)
+ return p.id!==who&&(kind==='arm'||kind==='bark'||size>0||(kind!=='mark'&&!!p.tower))
 }
 export const tones=['#fc806d','#87dfaa','#83d7f9','#ccabfe','#ffca56','#f6a2ca']
 export const title=(k:Key)=>cards[k].name
@@ -104,18 +113,26 @@ export function counts(packs:Pack[],n:number,full=false,revive=true){
  if(packs.includes('good'))add({arm:qty(3)})
  if(packs.includes('implode'))add({implode:1,feral:qty(4),self:qty(3),reverse:qty(4),bottom:qty(4),alter:qty(4)})
  if(packs.includes('streak'))add({boom:1,streak:1,super:qty(1),see5:qty(1),alter5:qty(1),swap:qty(3),garbage:qty(1),mark:qty(3)})
+ if(packs.includes('bark')){
+   const group=full&&n<4?5:n
+   const copies=group<=3?1:group<=5?2:group<=8?3:4
+   add({bark:2,personal:copies,share:copies,alterNow:Math.max(1,copies-1)})
+   if(group>=3)add({potluck:group<=5?1:2})
+   if(group>=4)add({tower:1})
+   if(out.alter)out.alter=copies
+ }
  out.boom=n-1+Number(!!out.streak||(!!out.implode&&n===2))-Number(!!out.implode)
  if(!revive){delete out.feed;delete out.grave;delete out.haunt}
  return out
 }
-export type Player={id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number}
+export type Player={id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number}
 export type Table={code:string;host:string;phase:'lobby'|'play'|'end';pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
 export type Item={k:Key;mark?:boolean;id?:string}
 export type Option={v:string;label:string;dog?:number;card?:Key}
 export type Prompt={kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
 export type Note={text:string;key?:Key;seq:number}
-export type View=Table&{players:(Player & {count:number; marks:Key[]; god:boolean})[]; me:string; pending?:PendingPlay;
+export type View=Table&{players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   hand:Item[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];prompt:Prompt|null;
   risk:string;waiting:string;legal:boolean[];choices:Key[];focus:string;history:Key[]}
 export type Stats={games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
@@ -133,7 +150,7 @@ export function combo(ks:Key[]){
  // A save may be stolen, but it can never pay for a steal.
  if(ks.some(isDefuse))return false
  if(ks.length<2||ks.length>3||ks.filter(k=>k==='clone').length>1)return false
- if(ks.some(k=>k==='up'||k==='implode'||k==='devil'))return false
+ if(ks.some(k=>k==='up'||k==='implode'||k==='devil'||k==='bark'||k==='tower'))return false
  const base=ks.filter(k=>k!=='clone'&&k!=='god'&&k!=='feral')
  if(!base.length) return ks.includes('feral')
  if(ks.includes('god')&&['nope','boom','streak'].includes(base[0]))return false

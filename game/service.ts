@@ -54,7 +54,7 @@ export async function handle(request:Request,db:D1Database){
    const waking=running&&gap>heartbeat*2+1500
    if(waking)shiftClocks(r,gap)
    const inTime=c.action==='choose'&&r.queue[0]?.until&&now<r.queue[0].until
-   // A confirmed Shuffle NOW gets the gap before the next bot move, even
+   // A confirmed NOW card gets the gap before the next bot move, even
    // if the bot became due in transit. apply validates the exact held card.
    const advanced=['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
    if(!advanced){

@@ -24,7 +24,7 @@ test('ten distinct guests join, reject intruders, play a complete game and save 
  await api(1,'start',{},400);await api(1,'pack',{pack:'good'},400)
  r=await api(0,'start')
  assert.equal(r.hand.length,8)
- assert.equal(r.pile,109)
+ assert.equal(r.pile,115)
  const old=r.step
  const ids=r.players.map(p=>p.id)
  await api(1,'draw',{step:old},400)

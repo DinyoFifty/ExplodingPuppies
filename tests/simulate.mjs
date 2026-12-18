@@ -8,18 +8,18 @@ for(let n=2;n<=10;n++){
  assert.equal(c.nope,[0,0,2,3,5,5,6,7,8,9,10][n])
 }
 let moves=0,rounds=0
-for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<16;config++){
+for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<32;config++){
  const r=createRoom('SHHHHHH','secret',{name:'Test',dog:0},0)
  const act=(action,more={})=>apply(r,'secret',{action,...more},0)
  for(let j=1;j<n;j++)act('bot')
- for(let i=1;i<=3;i++)if(config&(1<<i-1))act('pack',{pack:packList[i]})
+ for(let i=1;i<packList.length;i++)if(config&(1<<i-1))act('pack',{pack:packList[i]})
  if(!z)act('revive')
- if(config>=8)act('quick')
+ if(config>=16)act('quick')
  act('start')
  const pool=counts(r.packs,n,false,!!z)
  assert(r.players.every(p=>p.hand.length===8&&p.hand.some(c=>c.k==='zombie')))
  assert.equal(r.deck.filter(k=>k==='boom').length,pool.boom)
- if(!r.quick)assert.equal(r.deck.length+n*8,sum(pool))
+ if(!r.quick)assert.equal(r.deck.length+n*8+(r.stash?.length||0),sum(pool))
  if(!z)for(const k of ['feed','haunt','grave'])assert(!r.choices.includes(k))
  const v=view(r,'secret',0)
  assert(!JSON.stringify(v).includes('secret"'))

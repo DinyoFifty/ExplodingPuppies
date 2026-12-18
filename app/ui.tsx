@@ -3,7 +3,7 @@ import {useState,useEffect,useRef,type CSSProperties as CSS,type ReactNode} from
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {inks,cardPrint} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
-import {saveDays,type SavedRoom} from '../game/model'
+import {saveDays,towerSize,type SavedRoom} from '../game/model'
 import {pups,colors,packList,packs,capacity,counts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
@@ -138,8 +138,11 @@ export function DeckList({r}:{r:View}){
  const pool=counts(r.packs,n,r.full,r.revive)
  const keys=Object.keys(pool) as Key[]
  const total=Object.values(pool).reduce((s,q)=>s+q,0)
- return <><div className="subtitle">{n} players · {total} cards · {total-8*n} in the draw pile{r.quick?' before the quick cut':''}</div>
+ const reserve=pool.tower?towerSize:0
+ return <><div className="subtitle">{n} players · {total} cards · {total-8*n-reserve} in the draw pile{r.quick?' before the quick cut':''}</div>
  <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {r.quick?'Quick mode cuts about a third of the remaining safe cards. ':''}Tap a card to see its effect.</p>
+ {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
+ {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
  <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p></details>)}</div>
  {r.packs.includes('good')&&<p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p>}
  <p className="fine">The base uses the two- or three-player subset, then the full deck at four or five. Larger groups scale from five players, keeping dog matches in sets of four. Expansions scale with the table, with one Imploding Puppy and one Streaking Puppy when enabled.</p></>
@@ -168,7 +171,7 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
    <div className="tag">Zombie Puppies · Base deck</div>
    <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} disabled={locked} click={()=>send({action:'revive'})}><CardArt k="zombie"/></Switch>
    <div className="tag">Expansions</div>
-   {(['implode','streak','good'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} disabled={locked} click={()=>send({action:'pack',pack:k})}><CardArt k={k==="good"?"arm":k}/></Switch>)}
+   {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} disabled={locked} click={()=>send({action:'pack',pack:k})}><CardArt k={k==='good'?'arm':k}/></Switch>)}
    <details className="more"><summary>More settings</summary>
      <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} click={()=>send({action:'meter'})} disabled={locked}/>
      <Switch name="Special combos" hint="Play matching pairs and triples. Defuses are save-only." on={r.combos} click={()=>send({action:'combos'})} disabled={locked}/>
@@ -215,6 +218,12 @@ export function Help({r}:{r:View|null}){
  <details className="more"><summary>Expansions and timing</summary>
  <p><b>Imploding Puppies.</b> Hide the first one face up. The next person to draw it dies immediately.</p>
  <p><b>Streaking Puppies.</b> Hide one Exploding Puppy in your hand. If your Streaking Puppy leaves, you must save yourself. The second bomb still goes off.</p>
+ <p><b>Barking Puppies.</b> Play one to catch whoever holds the other. If no living rival has it, it stays in front of you and the other puppy can hit you later. Holding both lets you choose a rival. A bark can’t be Noped, Cloned or copied by God Dog.</p>
+ <p><b>Tower of Power.</b> A hidden stash absorbs six steals, including Favors, pairs and triples. A revival restores whatever is left. You can’t copy the Tower.</p>
+ <p><b>Personal Attack.</b> Take three turns yourself, including this one. Attack again to pass the turns you still owe.</p>
+ <p><b>Share the Future.</b> Reorder the next three cards, then the next seat gets a private look. In Zombie mode that includes a dead seat.</p>
+ <p><b>Alter the Future NOW.</b> Play between moves. If another action is underway, your card queues until it finishes. You can cancel while queued.</p>
+ <p><b>Potluck.</b> Starting with you, each living player places one card on top in play order. No shuffle. God Dog stays out of the pile.</p>
  <p><b>Clone.</b> Copy the top discard on your turn if you can play it. Or select one dog and Clone for a pair. Two matching dogs and Clone make three of a kind with Special combos on. Tap in any order. Clone goes on top. You can’t reuse someone else’s dog, copy another Clone or play Clone while dead or out of turn.</p>
  <p><b>Attacks.</b> Attacks stack. A Skip clears one owed turn. Super Skip clears them all.</p>
  <p><b>Armageddon.</b> God Dog and Devil Dog must both be on the mat, even when using Clone. The challenger deals two cards in secret. The opponent keeps or swaps. God Dog can copy an action or save, never a Nope. Devil Dog requires a save, but does not go in the pile.</p>

@@ -138,6 +138,13 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .valueBadge,.marked{position:absolute;left:2%;bottom:1.7%;display:grid;place-items:center;min-width:32%;padding:1.6% 3%;border:clamp(1px,1.7cqw,2.5px) solid #fff8e7;border-radius:7cqw;background:var(--ink);color:#fffdf4;box-shadow:0 1px 1px #0004;font:400 min(19.5cqw,1.65rem)/1 var(--display)}
 .valueBadge.wordBadge{font-size:min(14.6cqw,1.25rem);padding:2.4% 4%;letter-spacing:.02em}
 .hazard .valueBadge{background:#c01d36}
+.face[data-card=alterNow] .valueBadge{background:#ffdf4e;color:#12263c;border-color:#12263c;font-size:min(14cqw,1.1rem)}
+.face[data-card=alterNow] .picture{background:repeating-conic-gradient(#ffffff3b 0 9deg,transparent 9deg 20deg),var(--inkColor)}
+.playerchip .powers{font-size:.88rem;line-height:1.05}
+.powers .cardArt{width:23px;height:23px}
+.barkReady .cardArt{width:38px}
+.readingCard .big,.actrow .big{white-space:normal;line-height:1.1}
+.readingCard .big svg,.actrow .big svg{flex-shrink:0}
 .marked{left:auto;right:2%;min-width:25%;background:#ffce33;color:var(--ink);border-color:var(--ink)}
 .marked svg{width:17cqw;height:17cqw}
 .play .nav{padding:14px 0 12px;max-width:1240px}

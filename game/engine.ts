@@ -1,8 +1,10 @@
-import {packList,counts,cards,capacity,turnMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget} from './model.ts'
+import {packList,counts,cards,capacity,turnMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction} from './model.ts'
 import type {Key,Player,View,Table,Pack,Note,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 type Job={type:string; who:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
-export type Room=Table&{players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:{who:string;cardId:string}[];log:(Note&{for?:string})[];serial:number;playedTurn:number;choices:Key[]}
+// Keep the original shuffles field so paused rooms can resume queued NOW plays.
+type NowRequest={who:string;cardId:string;kind?:'now'|'alterNow'}
+export type Room=Table&{players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string})[];serial:number;playedTurn:number;choices:Key[]}
 export class Invalid extends Error {}
 export function check(value:unknown, why:string): asserts value {if(!value) throw new Invalid(why)}
 const rand=(n:number)=>Math.floor(crypto.getRandomValues(new Uint32Array(1))[0]/4294967296*n)
@@ -43,6 +45,8 @@ function start(r:Room){
  const n=r.players.length
  check(n>=2 && n<=capacity(r.packs),'Add a bot or invite a friend first.')
  delete r.shuffles
+ delete r.stash
+ delete r.barkSpent
  const pool=counts(r.packs,n,r.full,r.revive)
  const z=pool.zombie||0,imp=!!pool.implode, explosives=pool.boom||0
  const saves:Key[]=Array<Key>(z).fill('zombie')
@@ -54,13 +58,23 @@ function start(r:Room){
  for(const k of Object.keys(pool) as Key[]) for(let j=0;j<pool[k]!;j++)pile.push(k)
  pile.push(...saves)
  mix(pile)
+ // The six hidden cards belong to the Tower, never to a player's hand. Keep
+ // both barking cards, the Tower and the only Streaking Puppy in circulation.
+ if(pool.tower){
+   r.stash=[]
+   for(let i=pile.length-1;i>=0&&r.stash.length<towerSize;i--){
+     if(!['bark','tower','streak'].includes(pile[i]))r.stash.push(pile.splice(i,1)[0])
+   }
+   check(r.stash.length===towerSize,'Not enough cards for the Tower.')
+ }
  r.players.forEach((p,i)=>{
+   delete p.barking;delete p.tower
    const hand=mix([starters[i],...pile.splice(0,7)]).map(k=>({k}))
    Object.assign(p,{hand,dead:false,cause:null,deaths:0,played:0,draws:0,saves:0})
  })
  if(r.quick){
    const removed=pile.splice(0,Math.floor(pile.length/3))
-   if(removed.includes('streak'))pile.push('streak')
+   pile.push(...removed.filter(k=>k==='streak'||k==='bark'||k==='tower'))
  }
  const total=explosives+Number(imp)
  if(imp)pile.push('implode')
@@ -76,17 +90,23 @@ function next(r:Room){
  }
  return ''
 }
+function discardBarks(r:Room){
+ if(r.barkSpent){r.discard.push('bark','bark');delete r.barkSpent}
+}
 function advance(r:Room,all=false){
+ discardBarks(r)
  if(--r.debt<1||all||seat(r,r.active).dead){r.active=next(r);r.debt=1;r.attacked=false}
  r.turn++;r.playedTurn=0
 }
 function attack(r:Room,to:string,n:number,k:Key){
+ discardBarks(r)
  r.debt=(r.attacked?r.debt:0)+n;r.attacked=true;r.active=to;r.turn++;r.playedTurn=0
  log(r,seat(r,to).name+' owes '+r.debt+' turns.',k)
 }
 function kill(r:Room,p:Seat,k:Key){
  p.dead=true;p.deaths++;p.cause=k;
- log(r,p.name+(k==='up'?' imploded!':' exploded!'),k)
+ log(r,p.name+(k==='up'?' imploded!':k==='bark'?' was knocked out by the Barking Puppies!':' exploded!'),k)
+ if(k==='bark'&&!r.revive)r.barkSpent=true
  if(has(p,'god')&&!r.revive)p.hand=p.hand.filter(c=>c.k!=='god')
  if(live(r).length===1){
   const winner=live(r)[0];winner.wins++;r.winner=winner.id;r.phase='end';r.queue=[];r.active=''
@@ -123,20 +143,53 @@ function steal(r:Room,source:Seat,to:Seat,i:number){
  log(r,'You gave away '+label(k,r.revive)+'.',k,source.id)
  get(r,to,k);hazards(r,source)
 }
-const rivals=(r:Room,p:Seat)=>live(r).filter(q=>q!==p && q.hand.length)
+const rivals=(r:Room,p:Seat)=>live(r).filter(q=>q!==p&&(q.hand.length||q.tower))
 function usable(r:Room,p:Seat,k?:Key):boolean{
  if(!k||k.startsWith('dog')||['god','clone','up','boom','implode','devil','zombie','defuse','feral','watch','streak','nope'].includes(k))return false
  if(['feed','haunt','grave'].includes(k))return r.revive&&!!dead(r).length
  if(k==='arm')return wild(r)
- if(['favor','mark'].includes(k))return !!rivals(r,p).length
+ if(k==='tower')return !!r.stash?.length&&!r.players.some(q=>q.tower!=null)
+ if(k==='mark')return rivals(r,p).some(q=>q.hand.length)
+ if(k==='favor')return !!rivals(r,p).length
  return true
 }
-function godOptions(r:Room,p:Seat){return r.choices.filter(k=>usable(r,p,k))}
+const copyable=(k?:Key)=>k!=='tower'&&k!=='bark'
+function godOptions(r:Room,p:Seat){return r.choices.filter(k=>copyable(k)&&usable(r,p,k))}
 function legal(r:Room,p:Seat,k:Key){
  if(r.phase!=='play'||r.queue.length||(p.dead&&!r.revive))return false
- if((p.dead||p.id!==r.active)&&k!=='feed'&&k!=='now')return false
+ if((p.dead||p.id!==r.active)&&k!=='feed'&&!isQueuedAction(k))return false
  if(k==='god')return godOptions(r,p).length>0
+ if(k==='clone'&&!copyable(top(r)))return false
  return usable(r,p,k==='clone'?top(r):k)
+}
+const doubleBark=(p:Seat)=>p.hand.filter(c=>c.k==='bark').length+Number(!!p.barking)===2
+const facingBark=(r:Room,p:Seat)=>live(r).find(q=>q!==p&&q.barking)
+function canBark(r:Room,p:Seat){
+ return !!(p.barking&&facingBark(r,p)&&legal(r,p,'bark'))
+}
+function playBark(r:Room,p:Seat,aim?:string){
+ const pair=doubleBark(p)
+ if(pair&&!aim){
+   push(r,job('target',p.id,{k:'bark',v:'bark'}))
+   return
+ }
+ const rival=pair?live(r).find(q=>q.id===aim&&q!==p):facingBark(r,p)||live(r).find(q=>q!==p&&has(q,'bark'))
+ if(pair)check(rival,'Choose another living player.')
+ const spent=p.hand.filter(c=>c.k==='bark').length
+ p.hand=p.hand.filter(c=>c.k!=='bark')
+ p.played+=spent;r.playedTurn++
+ if(!rival){
+   p.barking=true
+   log(r,p.name+' placed a Barking Puppy face up. The other puppy can now hit them.','bark')
+   return
+ }
+ delete p.barking
+ if(!pair){
+   if(rival.barking)delete rival.barking
+   else rival.hand.splice(rival.hand.findIndex(c=>c.k==='bark'),1)
+ }
+ log(r,p.name+' triggered both Barking Puppies on '+rival.name+'!','bark')
+ push(r,job('danger',rival.id,{k:'bark'}))
 }
 function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string){
  check(Array.isArray(slots)&&slots.length>0&&slots.length<=3&&new Set(slots).size===slots.length&&slots.every(i=>Number.isInteger(i)&&p.hand[i]),'Select cards from your hand.')
@@ -145,6 +198,7 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string){
  let k=ks[0]
  if(count===1){
   check(legal(r,p,k),'This card cannot be played now.')
+  if(k==='bark')return playBark(r,p,aim)
   if(k==='clone')k=top(r)!
   if(k==='god'){
    check(godOptions(r,p).includes(as as Key),'Pick an available action for God Dog.')
@@ -178,7 +232,7 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string){
 function resolve(r:Room,j:Job){
  const p=seat(r,j.who),k=j.k!,a=p.id
  if(k==='watch'&&j.seq?.length===1){r.queue[0]?.seen?.push(p.id);return}
- if(p.dead&&k!=='now'&&k!=='feed')return
+ if(p.dead&&k!=='feed'&&(!k||!isQueuedAction(k)))return
  const kind=targetKind(k,j.seq?.length||1)
  if(kind&&j.aim){
    const q=seat(r,j.aim)
@@ -192,12 +246,24 @@ function resolve(r:Room,j:Job){
   case 'super':advance(r,true);break
   case 'reverse': if(live(r).length>2)r.direction*=-1;advance(r);break
   case 'attack':attack(r,next(r),2,k);break
+  case 'personal':
+   r.debt=(r.attacked?r.debt:0)+3;r.attacked=true
+   log(r,p.name+' now owes '+r.debt+' turns, including this one.',k);break
+  case 'tower':
+   p.tower=r.stash!.length
+   log(r,p.name+' raised the Tower. The next six steals come from its stash.',k);break
+  case 'potluck':{
+    const start=r.players.indexOf(p),n=r.players.length
+    const order=Array.from({length:n},(_,i)=>r.players[(start+i*r.direction+n)%n])
+    push(r,...order.filter(q=>!q.dead&&q.hand.some(c=>c.k!=='god')).map(q=>job('give',q.id,{k})))
+    break
+  }
   case 'haunt':attack(r,next(r),dead(r).length*3,k);break
   case 'now':mix(r.deck);log(r,'The draw pile was shuffled.',k);break
   case 'swap':if(r.deck.length>1)[r.deck[0],r.deck[r.deck.length-1]]=[r.deck.at(-1)!,r.deck[0]];break
   case 'bottom':draw(r,p,r.deck.length-1);break
   case 'dig':if(r.deck.length>1)push(r,job('dig',a));else log(r,'One card left. Dig Deeper has no effect.');break
-  case 'see':case 'see5':case 'alter':case 'alter5':
+  case 'see':case 'see5':case 'alter':case 'alter5':case 'alterNow':case 'share':
    push(r,job(k.startsWith('see')?'peek':'order',a,{k,seq:r.deck.slice(0,k.endsWith('5')?5:3)}));break
   case 'mark':case 'self':case 'favor':case 'feed':case 'arm':push(r,job('target',a,{v:k,k}));break
   case 'grave':case 'garbage':collect(r,k==='grave'?dead(r):r.revive?r.players:live(r),k);break
@@ -212,7 +278,15 @@ function targets(r:Room,p:Seat,j:Job){
  return r.players.filter(q=>validTarget(j.v!,p.id,q,q.hand.length))
 }
 function target(r:Room,p:Seat,to:Seat,j:Job){
+ if(to.tower&&r.stash?.length&&['favor','two','three'].includes(j.v!)){
+   const card=r.stash.splice(rand(r.stash.length),1)[0]
+   to.tower=r.stash.length
+   log(r,p.name+' took a card from '+to.name+'’s Tower. '+to.tower+' left.','tower')
+   get(r,p,card)
+   return
+ }
  switch(j.v){
+  case 'bark':playBark(r,p,to.id);break
   case 'mark':{
     const c=pick(to.hand.filter(x=>!x.mark).length?to.hand.filter(x=>!x.mark):to.hand)
     c.mark=true;log(r,to.name+' is holding '+label(c.k,r.revive)+'.',c.k);break
@@ -245,7 +319,8 @@ function saved(r:Room,p:Seat,j:Job,v:string){
  log(r,p.name+' used '+label(k,r.revive)+(k!==kind?' as '+label(kind as Key,r.revive):'')+'.',k)
  const actions:Job[]=[]
  if(r.revive&&kind==='zombie'&&dead(r).length)actions.push(job('revive',p.id))
- if(j.k!=='devil')actions.push(job('insert',p.id,{k:'boom'}))
+ if(j.k==='bark')r.barkSpent=true
+ else if(j.k!=='devil')actions.push(job('insert',p.id,{k:'boom'}))
  if(kind==='zombie'&&actions.length)actions.unshift(job('watch',p.id,{pass:[],seen:[]}))
  // A stolen bomb can trigger a save outside the normal end-of-turn draw.
  if(r.revive&&kind==='zombie'&&p.id===r.active&&!r.queue.some(t=>t.type==='end'&&t.who===p.id))
@@ -304,23 +379,31 @@ function prompt(r:Room,p:Seat):Prompt|null{
  if(p.id!==j.who)return null
  const q=j.to?seat(r,j.to):null
  switch(j.type){
- case 'peek':return make(title(j.k!),'Only you can see this. The next draw is first.',[option('ok','Got it')],j.seq)
- case 'order':return make(title(j.k!),'Move cards up or down. First in the list will be drawn next.',[],j.seq)
+ case 'peek':return make(title(j.k!),j.k==='share'?q!.name+' shared this order with you. The next draw is first.':'Only you can see this. The next draw is first.',[option('ok','Got it')],j.seq)
+ case 'order':return make(title(j.k!),j.k==='share'?'Set the next draws, top first. '+shareWith(r,p).name+' will see your order.':'Move cards up or down. First in the list will be drawn next.',[],j.seq)
  case 'dig':return make('Dig Deeper','Keep this card or draw the second card sight unseen.',[option('keep','Keep this card'),option('second','Draw the second')],[r.deck[0]])
  case 'target':return make(j.v==='two'?'Two of a Kind':j.v==='three'?'Three of a Kind':title(j.k!),
  j.v==='feed'?'Who gets the cards?':j.v==='self'?'Who takes the attack?':j.v==='arm'?'Who do you challenge?':'Choose a player.',people(targets(r,p,j)))
- case 'give':return make(title(j.k!),q?'Choose one card to give '+q.name+'.':'Choose a card to shuffle into the draw pile.',cardOpts(r,p.hand.map(c=>c.k)))
+ case 'give':{
+  const options=cardOpts(r,p.hand.map(c=>c.k))
+  if(j.k==='potluck')return make('Potluck','Place one card on top, face down. The last one placed is drawn first. No shuffle.',options.filter(o=>o.card!=='god'))
+  return make(title(j.k!),q?'Choose one card to give '+q.name+'.':'Choose a card to shuffle into the draw pile.',options)
+ }
  case 'request':return make('Ask '+q!.name,'Pick a card. If they don’t have it, you get nothing.',cardOpts(r,r.choices).sort((a,b)=>a.label.localeCompare(b.label)))
  case 'steal':return make('Steal from '+q!.name,'Pick one card. Marks and God Dog stay visible.',j.ids!.map((x,i)=>{
   const c=q!.hand[Number(x)];return c.mark||c.k==='god'?option(x,label(c.k,r.revive),c.k):option(x,'Card '+(i+1))
  }))
- case 'danger':return make(j.k==='devil'?'Devil Dog!':'Exploding Puppy!',j.k==='devil'?'Save yourself or die. Devil Dog goes back to the mat.':r.revive?'Use a save or sit out until someone revives you.':'Use a Defuse or you’re out for the round.',[...saves(r,p),option('die','Let me explode')],[j.k!])
+ case 'danger':return make(j.k==='bark'?'Barking Puppies!':j.k==='devil'?'Devil Dog!':'Exploding Puppy!',j.k==='bark'?'Use a save or explode. Saving discards both puppies at the end of the turn.':j.k==='devil'?'Save yourself or die. Devil Dog goes back to the mat.':r.revive?'Use a save or sit out until someone revives you.':'Use a Defuse or you’re out for the round.',[...saves(r,p),option('die','Let me explode')],[j.k!])
  case 'revive':return make('Revive a pup','One dead player must return to the game.',people(dead(r)))
- case 'insert':return make(j.k==='up'?'Return it face up':'Hide the Exploding Puppy','Pick a secret position in the draw pile. The top card is drawn next.',[],[j.k!])
+ case 'insert':return make(j.k==='bark'?'Hide Barking Puppy '+j.n+' of 2':j.k==='up'?'Return it face up':'Hide the Exploding Puppy','Pick a secret position in the draw pile. The top card is drawn next.',[],[j.k!])
  case 'deal':return make('Set the trap','Only you know where God Dog starts. '+q!.name+' can keep or swap.',[option('me','Keep God Dog'),option('them','Give them God Dog')],['god','devil'])
  case 'duel':return make('Keep or swap?',q!.name+' dealt two cards face down. God Dog is yours if you guess right.',[option('keep','Keep my card'),option('swap','Swap cards')])
  }
  return null
+}
+function shareWith(r:Room,p:Seat){
+ const n=r.players.length
+ return r.revive?r.players[(r.players.indexOf(p)+r.direction+n)%n]:seat(r,next(r))
 }
 function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  const j=r.queue[0], choice=prompt(r,p)
@@ -359,6 +442,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  case 'order':{
    const n=j.seq!.length
    r.deck.splice(0,n,...order.map(i=>j.seq![i]));log(r,p.name+' returned the cards.',j.k)
+   if(j.k==='share')push(r,job('peek',shareWith(r,p).id,{to:p.id,k:'share',seq:r.deck.slice(0,n)}))
    break
  }
  case 'dig':draw(r,p,v==='second'?1:0);break
@@ -368,7 +452,12 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    break
  case 'give':
   if(q)steal(r,p,q,Number(v))
-  else {const c=p.hand.splice(Number(v),1)[0];r.deck.push(c.k);log(r,p.name+' returned a card.');hazards(r,p)}
+  else {
+    const c=p.hand.splice(Number(v),1)[0]
+    if(j.k==='potluck'){r.deck.unshift(c.k);log(r,p.name+' put a card on top.','potluck')}
+    else {r.deck.push(c.k);log(r,p.name+' returned a card.')}
+    hazards(r,p)
+  }
   break
  case 'request':{
   const want=r.choices[Number(v)];log(r,p.name+' requested '+label(want,r.revive)+'.',want)
@@ -379,14 +468,15 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  case 'revive':{
    const deadPup=seat(r,v);deadPup.dead=false
    log(r,p.name+' revived '+deadPup.name+'!','zombie')
-   if(deadPup.cause&&deadPup.cause!=='devil')push(r,job('insert',p.id,{k:deadPup.cause,seen:j.seen}))
+   if(deadPup.cause==='bark')push(r,...[1,2].map(n=>job('insert',p.id,{k:'bark',n,seen:j.seen})))
+   else if(deadPup.cause&&deadPup.cause!=='devil')push(r,job('insert',p.id,{k:deadPup.cause,seen:j.seen}))
    deadPup.cause=null
    r.queue.push(job('check',v));break
  }
  case 'insert':{
    const i=v==='random'?rand(r.deck.length+1):Number(v)
    r.deck.splice(i,0,j.k!)
-   log(r,p.name+' put '+(j.k==='up'?'the Imploding Puppy back face up.':'an Exploding Puppy back.'),j.k)
+   log(r,p.name+' put '+(j.k==='bark'?'a Barking Puppy back.':j.k==='up'?'the Imploding Puppy back face up.':'an Exploding Puppy back.'),j.k)
    for(const w of [...(j.seen||[]),p.id])log(r,'Placement: '+label(j.k!,r.revive)+' at #'+(i+1)+' of '+r.deck.length+' from the top.',j.k,w)
    break
  }
@@ -399,15 +489,15 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  }
  }
 }
-// Resolve a confirmed shuffle only after the entire current action, including
+// Resolve a confirmed NOW play only after the entire current action, including
 // private choices, has finished. A card leaving the hand voids the request.
-function shuffleSlot(p:Seat,cardId:string){
- return p.hand.findIndex(c=>c.k==='now'&&c.id===cardId)
+function nowSlot(p:Seat,cardId:string,kind:Key='now'){
+ return p.hand.findIndex(c=>c.k===kind&&c.id===cardId)
 }
 function drain(r:Room,now:number){
- if(r.shuffles)r.shuffles=r.shuffles.filter(({who,cardId})=>{
+ if(r.shuffles)r.shuffles=r.shuffles.filter(({who,cardId,kind})=>{
    const owner=seat(r,who)
-   return !bot(owner)&&(!owner.dead||r.revive)&&shuffleSlot(owner,cardId)>=0
+   return !bot(owner)&&(!owner.dead||r.revive)&&nowSlot(owner,cardId,kind)>=0
  })
  while(r.phase==='play'){
    const j=r.queue[0]
@@ -415,8 +505,8 @@ function drain(r:Room,now:number){
      if(seat(r,r.active).dead)advance(r,true)
      const next=r.shuffles?.shift()
      if(!next)return
-     const owner=seat(r,next.who),slot=shuffleSlot(owner,next.cardId)
-     if(slot>=0&&legal(r,owner,'now'))play(r,owner,[slot])
+     const owner=seat(r,next.who),slot=nowSlot(owner,next.cardId,next.kind)
+     if(slot>=0&&legal(r,owner,next.kind??'now'))play(r,owner,[slot])
      continue
    }
    const p=seat(r,j.who)
@@ -436,7 +526,9 @@ function drain(r:Room,now:number){
       if(p.dead){r.queue.shift();if(j.k==='boom')r.deck.push('boom');break}
       if(saves(r,p).length)return
       r.queue.shift();kill(r,p,j.k!);break
-    case 'give':if(p.hand.length)return;r.queue.shift();break
+    case 'give':
+      if(j.k==='potluck'?!p.dead&&p.hand.some(c=>c.k!=='god'):p.hand.length>0)return
+      r.queue.shift();break
     case 'target':if(targets(r,p,j).length)return;r.queue.shift();break
     case 'end':r.queue.shift();if(p.id===r.active)advance(r);break
     case 'mix':r.queue.shift();mix(r.deck);log(r,'The draw pile was shuffled.');break
@@ -464,8 +556,9 @@ function autoAnswer(r:Room,p:Seat,now:number){
  respond(r,p,v,[],now)
 }
 function botTurn(r:Room,p:Seat){
+ if(canBark(r,p)){playBark(r,p);return}
  const slots=p.hand.map((_,i)=>i).filter(i=>legal(r,p,p.hand[i].k))
- const escape=slots.find(i=>['skip','super','attack','haunt','self','reverse','swap','bottom','now','alter','alter5'].includes(p.hand[i].k==='clone'?top(r)!:p.hand[i].k))
+ const escape=slots.find(i=>['skip','super','attack','haunt','self','reverse','swap','bottom','now','alter','alter5','alterNow','share'].includes(p.hand[i].k==='clone'?top(r)!:p.hand[i].k))
  if(!r.playedTurn&&rivals(r,p).length&&!(escape!==undefined&&(r.attacked||r.deck[0]==='up'))){
   const dogSlots=p.hand.map((c,i)=>i).filter(i=>p.hand[i].k.startsWith('dog')||p.hand[i].k==='feral')
   const clone=p.hand.findIndex(c=>c.k==='clone')
@@ -569,20 +662,21 @@ export function apply(r:Room,guest:string,c:Command,now:number){
  if(r.phase==='play'){
    // A precise card and round ID survive bot steps. Never accept an old slot
    // or grant this exception to a combo, Clone, God Dog or other action.
-   if(c.action==='shuffleNow'||c.action==='cancelShuffle'){
-     check(c.match===r.match&&typeof c.cardId==='string'&&!!c.cardId,'Select Shuffle NOW in this round.')
+   if(c.action==='shuffleNow'||c.action==='alterNow'||c.action==='cancelNow'||c.action==='cancelShuffle'){
+     check(c.match===r.match&&typeof c.cardId==='string'&&!!c.cardId,'Select a NOW card in this round.')
      const queued=r.shuffles?.find(x=>x.who===p.id)
-     if(c.action==='cancelShuffle'){
-       check(queued?.cardId===c.cardId,'That shuffle is no longer queued.')
+     if(c.action==='cancelShuffle'||c.action==='cancelNow'){
+       check(queued?.cardId===c.cardId,'That play is no longer queued.')
        r.shuffles=r.shuffles!.filter(x=>x!==queued)
        return
      }
-     check(!bot(p)&&(!p.dead||r.revive),'You can’t play Shuffle NOW while out in this mode.')
-     check(shuffleSlot(p,c.cardId)>=0,'That Shuffle NOW is no longer in your hand.')
+     const kind=c.action==='alterNow'?'alterNow':'now'
+     check(!bot(p)&&(!p.dead||r.revive),'You can’t play a NOW card while out in this mode.')
+     check(nowSlot(p,c.cardId,kind)>=0,'That NOW card is no longer in your hand.')
      if(queued?.cardId===c.cardId)return
-     check(!queued,'You already have a shuffle queued.')
+     check(!queued,'You already have a NOW play queued.')
      r.shuffles??=[]
-     r.shuffles.push({who:p.id,cardId:c.cardId})
+     r.shuffles.push({who:p.id,cardId:c.cardId,kind})
      // Private queue changes must not restart anyone’s timer or decision.
      if(r.queue.length)return
      drain(r,now)
@@ -596,6 +690,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
     check(c.action==='choose','Finish the current action first.')
     respond(r,p,c.v??'',c.order,now)
    }else if(c.action==='play')play(r,p,c.slots||[],c.v,c.target)
+   else if(c.action==='bark'){check(canBark(r,p),'No pair of face-up puppies is ready.');playBark(r,p)}
    else {
     check(c.action==='draw'&&p.id===r.active&&!p.dead,'Wait for your turn.')
     draw(r,p)
@@ -606,7 +701,8 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    if(r.phase==='end'){
     check(c.action==='lobby','Return to the lobby first.')
     r.phase='lobby';r.players=r.players.filter(q=>!q.away)
-    for(const q of r.players){q.hand=[];q.dead=false}
+    for(const q of r.players){q.hand=[];q.dead=false;delete q.barking;delete q.tower;q.cause=null}
+    delete r.stash;delete r.barkSpent
     r.deck=[];r.discard=[];r.log=[];r.queue=[];r.winner='';r.first=r.host
    }else switch(c.action){
     case 'bot':{
@@ -632,7 +728,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
 export function view(r:Room,guest:string,now:number):View{
  const p=r.players.find(x=>x.guest===guest&&!x.away)
  check(p,'Join this room first.')
- const {players,queue,shuffles,deck,discard,log,serial,playedTurn,choices,...table}=r
+ const {players,queue,shuffles,deck,discard,log,serial,playedTurn,choices,stash,barkSpent,...table}=r
  const j=queue[0]
  const focus=(j?.who||r.active)
  let waiting=''
@@ -644,7 +740,7 @@ export function view(r:Room,guest:string,now:number):View{
  const a=percent(possible-Number(unknown)),b=percent(possible)
  const risk=up?'100%':(a===b?b:a+'–'+b)+'%'
  const pending=j?.type==='block'?{who:j.who,target:j.aim,name:j.v||'',cards:j.seq||[],n:j.n||0,last:j.n?j.to:undefined,until:j.until!}:undefined
- return {...table,risk,pending,players:players.map(({guest,hand,cause,deaths,prefs,...q})=>({...q,count:hand.length,marks:hand.filter(c=>c.mark).map(c=>c.k),god:hand.some(c=>c.k==='god')})),
+ return {...table,risk,pending,canBark:r.pausedAt==null&&canBark(r,p),players:players.map(({guest,hand,cause,deaths,prefs,...q})=>({...q,barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:hand.filter(c=>c.mark).map(c=>c.k),god:hand.some(c=>c.k==='god')})),
   now,me:p.id,hand:p.hand,queuedShuffle:shuffles?.find(x=>x.who===p.id)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   log:log.filter(e=>!e.for||e.for===p.id).map(({for:recipient,...e})=>e),prompt:r.pausedAt==null?prompt(r,p):null,waiting,focus,
   legal:p.hand.map(c=>r.pausedAt==null&&legal(r,p,c.k)),choices:has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}

@@ -37,7 +37,7 @@ test('public views hide other hands, deck, sessions and insertion secrets',()=>{
  assert.throws(()=>view(r,'stranger',t))
 })
 test('all blockable actions and combos wait for every eligible response, including simultaneous passes',()=>{
- for(const k of ['attack','self','haunt','favor','see','see5','alter','alter5','skip','super','reverse','bottom','dig','arm','mark','swap','now','garbage','grave','feed','pair','triple']){
+ for(const k of ['attack','self','haunt','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','skip','super','reverse','bottom','dig','arm','mark','swap','now','garbage','grave','feed','pair','triple']){
   const {p,s,play,act,r}=table(4)
   p[3].dead=true;p[3].cause='boom'
   p[0].hand=hand(...(k==='pair'?['dog4','feral']:k==='triple'?['dog4','dog4','clone']:[k]))

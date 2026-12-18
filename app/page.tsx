@@ -160,7 +160,11 @@ export default function Home(){
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {r&&modal==='history'&&<HistoryPanel r={r}/>}
-   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?'Out · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>{p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}
+   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?'Out · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
+    {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left</small>}
+    {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up</small>}
+    {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
+    {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}
   </Modal>}
   {r&&(error||offline)&&<div className="toast" role="alert">{error||'Reconnecting…'}</div>}
  </main>

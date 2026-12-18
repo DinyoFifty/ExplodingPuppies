@@ -12,6 +12,20 @@ If the repository is missing from the picker, clone it with GitHub Desktop while
 
 Use one branch per change. Pull the latest main before starting. Check the diff together before merging. A GitHub merge updates this repository only. The site owner publishes the reviewed changes separately from the original Exploding Puppies project in ChatGPT Sites. To publish, ask ChatGPT on the owner account to compare the merged pull request with the current site, apply the approved changes, keep the existing hosting identity, database and audience, test, and publish.
 
+## Barking Puppies
+
+New rooms have this expansion on by default. The host can change it in Game setup before the next round. Bots count toward the table size. With Full deck turned on, a two- or three-player table uses the five-player quantities.
+
+| Players | Barking Puppy | Tower of Power | Personal Attack | Share the Future | Alter the Future NOW | Potluck |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 2 | 0 | 1 | 1 | 1 | 0 |
+| 3 | 2 | 0 | 1 | 1 | 1 | 1 |
+| 4 to 5 | 2 | 1 | 2 | 2 | 1 | 1 |
+| 6 to 8 | 2 | 1 | 3 | 3 | 2 | 2 |
+| 9 to 10 | 2 | 1 | 4 | 4 | 3 | 2 |
+
+When both Barking Puppies and Imploding Puppies are on, the regular Alter the Future (3×) count matches Share the Future. The Tower reserves six hidden cards before dealing. Select either Barking Puppy when you have both to choose a target. Like Shuffle NOW, Alter the Future NOW can wait for an ongoing move to finish.
+
 ## Save and resume
 
 The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If everyone closes their tabs, the server also suspends the clock after a short disconnect grace period.
@@ -32,7 +46,7 @@ npm run db:local
 npm run dev
 ~~~
 
-The build produces the local worker configuration. Run the database command once per fresh development database. Open the local address printed by the dev server. Create a room and add a bot. For another human seat, use another browser profile and enter the room code. For additional test coverage, run `npm run simulate` to play 288 bot rounds across player counts and expansion settings.
+The build produces the local worker configuration. Run the database command once per fresh development database. Open the local address printed by the dev server. Create a room and add a bot. For another human seat, use another browser profile and enter the room code. For additional test coverage, run `npm run simulate` to play 576 bot rounds across player counts and expansion settings.
 
 ## Where to make changes
 

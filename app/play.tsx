@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ArrowUpFromLine,ChevronLeft,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Hand,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,BookOpen,Shield,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
-import {type View,type Key,type Command,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
+import {type View,type Key,type Command,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
 import {Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
 import {Save} from 'lucide-react'
 export type ReceivedView=View&{receivedAt:number}
@@ -55,7 +55,7 @@ function Decision({r,send,busy,m}:Props&{m:Prompt}){
  </Modal>
 }
 function matches(r:View,sel:number[]){
- if(r.active!==r.me||r.waiting||!r.players.some(p=>p.id!==r.me&&!p.dead&&p.count))return []
+ if(r.active!==r.me||r.waiting||!r.players.some(p=>p.id!==r.me&&!p.dead&&(p.count||p.tower)))return []
  return r.hand.map((it,i)=>i).filter(i=>{
    if(sel.includes(i))return false
    const ks=[...sel,i].map(j=>r.hand[j].k)
@@ -68,6 +68,7 @@ function cloneHint(r:View){
  if(r.active!==r.me)return 'Wait for your turn, even for a NOW card.'
  if(!top)return 'There’s no discard to copy yet.'
  if(top==='clone')return 'You can’t copy another Clone.'
+ if(top==='bark'||top==='tower')return 'You can’t copy '+label(top,r.revive)+'.'
  if(top==='arm'&&!r.godFree)return 'Armageddon needs God Dog back on the mat.'
  if(['haunt','feed','grave'].includes(top)&&!r.players.some(p=>p.dead))return label(top,r.revive)+' needs a dead player.'
  if(top.startsWith('dog')||top==='feral')return 'You can only make a match with cards from your own hand.'
@@ -75,29 +76,30 @@ function cloneHint(r:View){
  if(top==='nope')return 'You can copy a Nope only when prompted on your turn.'
  return 'You can’t play '+label(top,r.revive)+' right now.'
 }
-function ShuffleButton({r,send,busy,cardId,done}:Props&{cardId:string;done:()=>void}){
+function NowButton({r,send,busy,cardId,done}:Props&{cardId:string;done:()=>void}){
  const queued=r.queuedShuffle===cardId
+ const alter=r.hand.find(c=>c.id===cardId)?.k==='alterNow'
  async function confirm(){
-   const ok=await send({action:queued?'cancelShuffle':'shuffleNow',match:r.match,cardId})
+   const ok=await send({action:queued?'cancelNow':alter?'alterNow':'shuffleNow',match:r.match,cardId})
    if(ok)done()
  }
  return <button className={'big '+(queued?'plain':'gold')} disabled={busy||!!r.queuedShuffle&&!queued} onClick={confirm}>
-   {queued?<X/>:<Play fill="currentColor"/>}{queued?'Cancel queued shuffle':r.queuedShuffle?'Shuffle already queued':'Play Shuffle NOW'}
+   {queued?<X/>:<Play fill="currentColor"/>}{queued?(alter?'Cancel queued play':'Cancel queued shuffle'):r.queuedShuffle?'A NOW card is queued':alter?'Play Alter the Future NOW':'Play Shuffle NOW'}
  </button>
 }
 function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
  const {k,id}=card
  const me=r.players.find(p=>p.id===r.me)!
  const held=id&&r.hand.some(c=>c.id===id&&c.k===k)
- const shuffle=k==='now'&&held&&(!me.dead||r.revive)
+ const quickPlay=isQueuedAction(k)&&held&&(!me.dead||r.revive)
  const m=r.prompt,end=m?.passAt||m?.until
  return <Modal title={label(k,r.revive)} close={close}>
    <div className="readingCard">
      <div className="facepair"><Face k={k} revive={r.revive}/></div>
      <p>{explain(k,r.revive)}</p>
-     {shuffle&&id&&<>
-       <ShuffleButton r={r} send={send} busy={busy} cardId={id} done={close}/>
-       <small>If a move is in progress, your shuffle plays right after it. Others can still Nope it.</small>
+     {quickPlay&&id&&<>
+       <NowButton r={r} send={send} busy={busy} cardId={id} done={close}/>
+       <small>If a move is in progress, your card plays right after it. Others can still Nope it.</small>
      </>}
      {!held&&<small>This card has left your hand.</small>}
      {m&&end?<div className="readingResponse">
@@ -120,18 +122,20 @@ function PlaySelection({r,sel,send,busy,clear,peek}:Props&{sel:number[];clear:()
  const copying=stack.at(-1)==='clone'
  const copy=multi?stack[stack.length-2]:r.top
  const effect=k==='clone'?r.top||undefined:k==='god'?as||undefined:k
- const shuffle=k==='now'&&!multi&&!!r.hand[slot].id&&(r.revive||!r.players.find(p=>p.id===r.me)?.dead)
- const playable=multi||r.legal[slot]||shuffle
- const kind=playable?targetKind(effect,sel.length):undefined
+ const me=r.players.find(p=>p.id===r.me)!
+ const quickPlay=isQueuedAction(k)&&!multi&&!!r.hand[slot].id&&(r.revive||!me.dead)
+ const playable=multi||r.legal[slot]||quickPlay
+ const pairBark=k==='bark'&&(me.barking||r.hand.filter(c=>c.k==='bark').length===2)
+ const kind=playable?(pairBark?'bark':targetKind(effect,sel.length)):undefined
  const targets=kind?r.players.filter(q=>validTarget(kind,r.me,q,q.count)):[]
  const chosen=targets.length===1?targets[0].id:aim
  const partners=matches(r,sel)
  const dangerous=multi&&(stack.includes('boom')||(stack.includes('streak')&&r.hand.some(c=>c.k==='boom')))
  const hint=k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
  const heading=sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
- const action=sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
+ const action=pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
  const targetLabel=kind==='feed'?'Choose a dead player':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
- const description=multi?(sel.length===3?'Ask for one card by name.':'Take a random card.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
+ const description=pairBark?'You have both puppies. Choose a rival to save or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Take a random card.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
  const extra=multi?(partners.length?'Add a highlighted third card to ask by name.':''):partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
  return <div className="actionDock" ref={dock}>
   <div className="selectedInfo">
@@ -152,9 +156,9 @@ function PlaySelection({r,sel,send,busy,clear,peek}:Props&{sel:number[];clear:()
     </select>}
     {kind&&<select aria-label={targetLabel} value={chosen} onChange={e=>setAim(e.target.value)}>
      <option value="" disabled>{targetLabel}</option>
-     {targets.map(q=><option key={q.id} value={q.id}>{q.id===r.me?'You':q.name}{q.dead?' · Out':' · '+q.count+' cards'}</option>)}
+     {targets.map(q=><option key={q.id} value={q.id}>{q.id===r.me?'You':q.name}{q.dead?' · Out':q.tower&&['favor','two','three'].includes(kind)?' · Tower ('+q.tower+')':' · '+q.count+' cards'}</option>)}
     </select>}
-    {shuffle?<ShuffleButton r={r} send={send} busy={busy} cardId={r.hand[slot].id!} done={clear}/>:
+    {quickPlay?<NowButton r={r} send={send} busy={busy} cardId={r.hand[slot].id!} done={clear}/>:
     <button className="big gold" disabled={busy||(!multi&&k==='god'&&!as)||!!kind&&!chosen} onClick={()=>{send({action:'play',slots:order,v:multi?undefined:as,target:kind?chosen:undefined});clear()}}><Play fill="currentColor"/>{action}</button>}
   </div>}
  </div>
@@ -219,6 +223,7 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
  const me=r.players.find(p=>p.id===r.me)!,active=r.players.find(p=>p.id===r.active)!
  const mine=r.active===r.me,canDraw=mine&&!r.waiting&&!busy&&!sel.length
  const own=mine&&!r.waiting
+ const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
  const indices=r.hand.map((_,i)=>i)
  if(sorted)indices.sort((a,b)=>label(r.hand[a].k,r.revive).localeCompare(label(r.hand[b].k,r.revive)))
  const scroll=useRef<HTMLDivElement>(null)
@@ -235,7 +240,8 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
   <div className="tableplayers" ref={scroll}>
   {r.players.map((p,i)=><button key={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
     <span className="position"><Avatar dog={p.dog}/><b>{(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1}</b></span><span><strong>{p.id===r.me?'You':p.name}</strong>
-    <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':''}</>}{p.god&&<Crown size={14}/>} {!!p.marks.length&&<Eye size={14}/>}</small></span>
+    <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':''}</>}{p.god&&<Crown size={14}/>} {!!p.marks.length&&<Eye size={14}/>}</small>
+    {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}</span>
    </button>)}
   </div>
   {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length?'Tap a selected card to remove it. Clear your selection to draw.':sub}</p></div>
@@ -264,9 +270,10 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
     <button className="glass" aria-label="Nope preferences" title="Nope preferences" onClick={()=>show('prefs')}><SlidersHorizontal/><span className="hideSm">Preferences</span></button>
     <button className={'glass '+(sorted?'sorted':'')} onClick={sort}><ChevronsUpDown size={16}/>{sorted?'Dealt order':'Sort hand'}</button>
    </div></div>
-   {r.queuedShuffle&&<div className="queuedShuffle row">
-    <span role="status">Shuffle NOW queued for the next opening.</span>
-    <button className="pill" aria-label="Cancel queued shuffle" disabled={busy} onClick={()=>send({action:'cancelShuffle',match:r.match,cardId:r.queuedShuffle})}>Cancel</button>
+   {r.canBark&&<button className="big gold barkReady" disabled={busy} onClick={()=>send({action:'bark'})}><CardArt k="bark"/>Trigger both face-up puppies</button>}
+   {queuedCard&&<div className="queuedShuffle row">
+    <span role="status">{label(queuedCard.k,r.revive)} queued for the next opening.</span>
+    <button className="pill" aria-label={queuedCard.k==='now'?'Cancel queued shuffle':'Cancel queued play'} disabled={busy} onClick={()=>send({action:'cancelNow',match:r.match,cardId:r.queuedShuffle})}>Cancel</button>
    </div>}
    {!!sel.length&&<PlaySelection key={selected.single||sel.join('-')} r={r} send={send} busy={busy} sel={sel} clear={()=>setSelected({step:r.step,slots:[]})} peek={setInspect}/>}
    <div className={'rack '+(sel.length?'picking':'')}>
