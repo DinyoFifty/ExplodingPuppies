@@ -26,6 +26,23 @@ New rooms have this expansion on by default. The host can change it in Game setu
 
 When both Barking Puppies and Imploding Puppies are on, the regular Alter the Future (3×) count matches Share the Future. The Tower reserves six hidden cards before dealing. Select either Barking Puppy when you have both to choose a target. Like Shuffle NOW, Alter the Future NOW can wait for an ongoing move to finish.
 
+## Good vs Evil and draw rules
+
+Raising Heck comes with Good vs Evil. Peek at the bottom card and choose whether to take it or move it to the top. Both choices use one turn. If Imploding Puppies is on, it shares the existing Draw from the Bottom slots.
+
+I’ll Take That comes with Barking Puppies. Pick a living rival before the Nope window. Their next completed draw goes to you, including a hazard, a bottom draw or a second card from Dig Deeper. The Tower only protects the hand. Skips and moving the bottom card to the top leave the claim active. Each rival can have one claim. Either player dying clears it.
+
+| Players | Raising Heck | I’ll Take That | Attack of the Dead with Zombie rules |
+| --- | --- | --- | --- |
+| 2 | 1 | 1 | 0 |
+| 3 | 1 | 1 | 1 |
+| 4 to 5 | 2 | 2 | 2 |
+| 6 | 2 | 3 | 2 |
+| 7 to 8 | 3 | 3 | 2 |
+| 9 to 10 | 4 | 4 | 2 |
+
+Full deck uses five-player counts for the two new cards. The limit for Attack of the Dead always follows actual seats. Turning off Zombie rules removes the three death-dependent cards without changing regular Attack quantities. From six seats up, one Skip becomes a Super Skip. A fresh deal applies these changes. Old saved rounds retain their original cards.
+
 ## Save and resume
 
 The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If everyone closes their tabs, the server also suspends the clock after a short disconnect grace period.
@@ -46,7 +63,7 @@ npm run db:local
 npm run dev
 ~~~
 
-The build produces the local worker configuration. Run the database command once per fresh development database. Open the local address printed by the dev server. Create a room and add a bot. For another human seat, use another browser profile and enter the room code. For additional test coverage, run `npm run simulate` to play 576 bot rounds across player counts and expansion settings.
+The build produces the local worker configuration. Run the database command once per fresh development database. Open the local address printed by the dev server. Create a room and add a bot. For another human seat, use another browser profile and enter the room code. For additional test coverage, run `npm run simulate` to play 704 bot rounds across player counts and expansion settings.
 
 ## Where to make changes
 

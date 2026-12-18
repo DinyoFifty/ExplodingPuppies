@@ -162,6 +162,7 @@ export default function Home(){
    {r&&modal==='history'&&<HistoryPanel r={r}/>}
    {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?'Out · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
     {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left</small>}
+    {p.claim&&<small className="historyRow"><CardArt k="take"/>Next draw goes to {p.claim.by===r.me?'you':r.players.find(q=>q.id===p.claim?.by)?.name}</small>}
     {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up</small>}
     {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
     {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}

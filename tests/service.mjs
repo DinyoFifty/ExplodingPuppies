@@ -276,3 +276,43 @@ test('A simultaneous bot poll and delayed Play Shuffle NOW cannot drop or duplic
   assert.equal(result.players[2].draws,Number(botFirst))
  }
 })
+
+test('A saved Raising Heck choice stays private and a simultaneous submission transfers the claimed draw once',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(1,'join',{name:'Friend'})
+ await api(2,'join',{name:'Observer'})
+ await api(0,'start')
+ const r=state()
+ r.players[0].hand=[{k:'take',id:'mine'},{k:'skip',id:'skip'}]
+ r.players[1].hand=[{k:'heck',id:'theirs'}]
+ r.players[2].hand=[]
+ r.deck=['boom','up','dog4']
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const claimed=await api(0,'play',{step:r.step,slots:[0],target:r.players[1].id})
+ const skipped=await api(0,'play',{step:claimed.step,slots:[0]})
+ const look=await api(1,'play',{step:skipped.step,slots:[0]})
+ assert.deepEqual(look.prompt.cards,['dog4'])
+ assert.equal(look.prompt.options[0].label,'Give to Host')
+ assert.equal((await api(0,'view')).prompt,null)
+ const paused=await api(0,'pause',{step:look.step})
+ wait(2*day)
+ assert.equal((await api(1,'rejoin')).prompt,null)
+ const resumed=await api(0,'resume',{step:paused.step})
+ assert.equal(resumed.players[1].claim.by,resumed.me)
+ assert.deepEqual((await api(1,'view')).prompt.cards,['dog4'])
+ assert(!JSON.stringify(await api(2,'view')).includes('dog4'))
+ const status=await Promise.all([1,2].map(async()=>{
+  const req=new Request('https://game.test/api/game',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'choose',token:tokens[1],code,step:resumed.step,v:'keep'})})
+  return (await handle(req,db)).status
+ }))
+ assert.deepEqual(status.sort(),[200,400])
+ const after=state()
+ assert.deepEqual(after.players[0].hand.map(c=>c.k),['dog4'])
+ assert.equal(after.players[1].draws,1)
+ assert(!after.players[1].claim)
+ assert.equal(after.active,r.players[2].id)
+ assert.deepEqual(after.deck,['boom','up'])
+ assert.equal(after.discard.filter(k=>k==='take').length,1)
+ assert(!JSON.stringify(await api(2,'view')).includes('dog4'))
+})

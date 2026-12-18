@@ -8,15 +8,16 @@ for(let n=2;n<=10;n++){
  assert.equal(c.nope,[0,0,2,3,5,5,6,7,8,9,10][n])
 }
 let moves=0,rounds=0
-for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<32;config++){
+for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);config++){
  const r=createRoom('SHHHHHH','secret',{name:'Test',dog:0},0)
  const act=(action,more={})=>apply(r,'secret',{action,...more},0)
  for(let j=1;j<n;j++)act('bot')
  for(let i=1;i<packList.length;i++)if(config&(1<<i-1))act('pack',{pack:packList[i]})
  if(!z)act('revive')
- if(config>=16)act('quick')
+ if(config&16)act('quick')
+ if(config&32)act('full')
  act('start')
- const pool=counts(r.packs,n,false,!!z)
+ const pool=counts(r.packs,n,r.full,!!z)
  assert(r.players.every(p=>p.hand.length===8&&p.hand.some(c=>c.k==='zombie')))
  assert.equal(r.deck.filter(k=>k==='boom').length,pool.boom)
  if(!r.quick)assert.equal(r.deck.length+n*8+(r.stash?.length||0),sum(pool))
@@ -32,6 +33,10 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<32;config++){
    tick(r,now)
    assert(r.players.some(p=>!p.dead))
    assert(!r.deck.includes(undefined))
+   for(const target of r.players)if(target.claim){
+     assert(!target.dead)
+     assert(r.players.some(p=>!p.dead&&p!==target&&p.id===target.claim.by))
+   }
  }
  assert.equal(r.phase,'end')
  assert.equal(r.players.filter(q=>!q.dead).length,1)

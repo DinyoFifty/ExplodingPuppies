@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {cards,label} from '../game/model.ts'
 import {inks,cardPrint} from '../app/artwork.ts'
-test('All 42 illustrated card faces have different files, a color and a readable name',()=>{
+test('All 44 illustrated card faces have different files, a color and a readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
   const bytes=readFileSync('public/cards/'+k+'.webp')

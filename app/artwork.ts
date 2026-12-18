@@ -11,13 +11,13 @@ export const inks: Record<Key,string> = {
   streak:'#f074af', arm:'#f15c24', god:'#f1b91a', devil:'#f3453f',
   dog4:'#e88721', dog5:'#927872', dog6:'#83bd23', dog7:'#975cb5', feral:'#ee6389',
   grave:'#8052ba', feed:'#30ba96', garbage:'#9cbd3c', mark:'#faaf38',
-  bark:'#fa633a',tower:'#677ce0',personal:'#fd942c',share:'#18bcac',alterNow:'#0babe5',potluck:'#e45989'
+  heck:'#ff7a31',take:'#9752dc',bark:'#fa633a',tower:'#677ce0',personal:'#fd942c',share:'#18bcac',alterNow:'#0babe5',potluck:'#e45989'
 }
 const lines:Partial<Record<Key,string>>={
   haunt:'Attack of\nthe Dead',feed:'Feed\nthe Dead',
   see:'See the\nFuture', see5:'See the\nFuture',
   alter:'Alter the\nFuture',alter5:'Alter the\nFuture',alterNow:'Alter the\nFuture',
-  tower:'Tower of\nPower',share:'Share the\nFuture',
+  take:'I’ll Take\nThat',heck:'Raising\nHeck',tower:'Tower of\nPower',share:'Share the\nFuture',
   swap:'Swap Top\nand Bottom',bottom:'Draw from\nthe Bottom',
   dog4:'Dog-O-\nLantern',dog5:'De-Dog-\nIpated',dog7:'Vampire\nDog'
 }

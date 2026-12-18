@@ -142,6 +142,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .face[data-card=alterNow] .picture{background:repeating-conic-gradient(#ffffff3b 0 9deg,transparent 9deg 20deg),var(--inkColor)}
 .playerchip .powers{font-size:.88rem;line-height:1.05}
 .powers .cardArt{width:23px;height:23px}
+.playerchip .interception span{max-width:115px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.playerchip:not(.active) .interception{color:#e1c0ff}
 .barkReady .cardArt{width:38px}
 .readingCard .big,.actrow .big{white-space:normal;line-height:1.1}
 .readingCard .big svg,.actrow .big svg{flex-shrink:0}
@@ -317,6 +319,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 }
 @media(max-width:735px){
  .actrow .big,.actrow select{font-size:1rem;min-height:44px;border-width:2px;border-radius:11px;padding:7px;flex-basis:116px}
+ .actrow .claimTarget{flex-basis:100%}
  .actrow .big svg{display:none}
  .actionDock,.reactionBar{padding:11px 10px;margin:9px 0 6px;border-radius:14px}
  .actionDock{top:3px}

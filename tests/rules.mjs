@@ -22,10 +22,10 @@ test('exact Zombie subset totals and Nope counts, no cut cards',()=>{
   const a=counts(['zombie'],n),b=counts(packList,n,false,false)
   if(n<=5)assert.equal(Object.values(a).reduce((x,y)=>x+y,0)-a.boom,n===2?24:n===3?33:57)
   assert.equal(a.nope,n===4?5:n);assert.equal(b.nope,a.nope)
-  for(const k of ['curse','bomb','grave','haunt','feed','heck','reveal','defuse'])assert.equal(b[k],undefined)
+  for(const k of ['curse','bomb','grave','haunt','feed','bury','reveal','defuse'])assert.equal(b[k],undefined)
  }
  const full=counts(packList,5)
- assert.equal(full.arm,3);assert.equal(full.feral,4);assert.equal(full.mark,3);assert.equal(full.zombie,5)
+ assert.equal(full.arm,3);assert.equal(full.feral,4);assert.equal(full.mark,2);assert.equal(full.zombie,5)
  assert.equal(full.implode+full.boom,5)
  assert.equal(label('zombie',false),'Defuse')
 })
@@ -37,7 +37,7 @@ test('public views hide other hands, deck, sessions and insertion secrets',()=>{
  assert.throws(()=>view(r,'stranger',t))
 })
 test('all blockable actions and combos wait for every eligible response, including simultaneous passes',()=>{
- for(const k of ['attack','self','haunt','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','skip','super','reverse','bottom','dig','arm','mark','swap','now','garbage','grave','feed','pair','triple']){
+ for(const k of ['attack','self','haunt','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','skip','super','reverse','bottom','take','heck','dig','arm','mark','swap','now','garbage','grave','feed','pair','triple']){
   const {p,s,play,act,r}=table(4)
   p[3].dead=true;p[3].cause='boom'
   p[0].hand=hand(...(k==='pair'?['dog4','feral']:k==='triple'?['dog4','dog4','clone']:[k]))

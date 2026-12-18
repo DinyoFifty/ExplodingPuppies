@@ -135,7 +135,7 @@ function Switch({name,hint,on,disabled,click,children}:{name:string;hint:string;
 }
 export function DeckList({r}:{r:View}){
  const n=Math.max(2,r.players.length)
- const pool=counts(r.packs,n,r.full,r.revive)
+ const pool=counts(r.packs,n,r.full,r.revive,r.phase!=='lobby'&&!r.balanced)
  const keys=Object.keys(pool) as Key[]
  const total=Object.values(pool).reduce((s,q)=>s+q,0)
  const reserve=pool.tower?towerSize:0
@@ -223,6 +223,8 @@ export function Help({r}:{r:View|null}){
  <p><b>Personal Attack.</b> Take three turns yourself, including this one. Attack again to pass the turns you still owe.</p>
  <p><b>Share the Future.</b> Reorder the next three cards, then the next seat gets a private look. In Zombie mode that includes a dead seat.</p>
  <p><b>Alter the Future NOW.</b> Play between moves. If another action is underway, your card queues until it finishes. You can cancel while queued.</p>
+ <p><b>Raising Heck.</b> Inspect the bottom card. Draw it or put it on top for the next draw. Either way, one turn ends. A card moved to the top keeps its orientation.</p>
+ <p><b>I’ll Take That.</b> Pick another living player. They see their next draw and pass it to you, even if it’s a hazard. This bypasses the Tower. Skips, attacks and moving a card to the top with Raising Heck leave the claim in place. It expires if either player dies.</p>
  <p><b>Potluck.</b> Starting with you, each living player places one card on top in play order. No shuffle. God Dog stays out of the pile.</p>
  <p><b>Clone.</b> Copy the top discard on your turn if you can play it. Or select one dog and Clone for a pair. Two matching dogs and Clone make three of a kind with Special combos on. Tap in any order. Clone goes on top. You can’t reuse someone else’s dog, copy another Clone or play Clone while dead or out of turn.</p>
  <p><b>Attacks.</b> Attacks stack. A Skip clears one owed turn. Super Skip clears them all.</p>

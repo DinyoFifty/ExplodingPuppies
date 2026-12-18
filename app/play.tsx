@@ -68,6 +68,7 @@ function cloneHint(r:View){
  if(r.active!==r.me)return 'Wait for your turn, even for a NOW card.'
  if(!top)return 'There’s no discard to copy yet.'
  if(top==='clone')return 'You can’t copy another Clone.'
+ if(top==='take')return 'Every living rival’s next draw is already claimed.'
  if(top==='bark'||top==='tower')return 'You can’t copy '+label(top,r.revive)+'.'
  if(top==='arm'&&!r.godFree)return 'Armageddon needs God Dog back on the mat.'
  if(['haunt','feed','grave'].includes(top)&&!r.players.some(p=>p.dead))return label(top,r.revive)+' needs a dead player.'
@@ -131,10 +132,10 @@ function PlaySelection({r,sel,send,busy,clear,peek}:Props&{sel:number[];clear:()
  const chosen=targets.length===1?targets[0].id:aim
  const partners=matches(r,sel)
  const dangerous=multi&&(stack.includes('boom')||(stack.includes('streak')&&r.hand.some(c=>c.k==='boom')))
- const hint=k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
+ const hint=k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
  const heading=sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
  const action=pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
- const targetLabel=kind==='feed'?'Choose a dead player':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
+ const targetLabel=kind==='feed'?'Choose a dead player':kind==='take'?'Whose next draw?':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
  const description=pairBark?'You have both puppies. Choose a rival to save or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Take a random card.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
  const extra=multi?(partners.length?'Add a highlighted third card to ask by name.':''):partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
  return <div className="actionDock" ref={dock}>
@@ -154,9 +155,9 @@ function PlaySelection({r,sel,send,busy,clear,peek}:Props&{sel:number[];clear:()
     {k==='god'&&!multi&&<select aria-label="Play God Dog as" value={as} onChange={e=>{setAs(e.target.value as Key);setAim('')}}>
       <option value="" disabled>Play God Dog as…</option>{r.choices.map(c=><option value={c} key={c}>{label(c,r.revive)}</option>)}
     </select>}
-    {kind&&<select aria-label={targetLabel} value={chosen} onChange={e=>setAim(e.target.value)}>
+    {kind&&<select className={kind==='take'?'claimTarget':undefined} aria-label={targetLabel} value={chosen} onChange={e=>setAim(e.target.value)}>
      <option value="" disabled>{targetLabel}</option>
-     {targets.map(q=><option key={q.id} value={q.id}>{q.id===r.me?'You':q.name}{q.dead?' · Out':q.tower&&['favor','two','three'].includes(kind)?' · Tower ('+q.tower+')':' · '+q.count+' cards'}</option>)}
+     {targets.map(q=><option key={q.id} value={q.id}>{q.id===r.me?'You':q.name}{kind==='take'?'':q.dead?' · Out':q.tower&&['favor','two','three'].includes(kind)?' · Tower ('+q.tower+')':' · '+q.count+' cards'}</option>)}
     </select>}
     {quickPlay?<NowButton r={r} send={send} busy={busy} cardId={r.hand[slot].id!} done={clear}/>:
     <button className="big gold" disabled={busy||(!multi&&k==='god'&&!as)||!!kind&&!chosen} onClick={()=>{send({action:'play',slots:order,v:multi?undefined:as,target:kind?chosen:undefined});clear()}}><Play fill="currentColor"/>{action}</button>}
@@ -234,6 +235,9 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
    const a=strip.getBoundingClientRect(),b=chip.getBoundingClientRect()
    strip.scrollBy({left:b.left-a.left+(b.width-a.width)/2,behavior:'smooth'})
  },[r.active])
+ const receiver=(id:string)=>id===r.me?'you':r.players.find(q=>q.id===id)?.name
+ const claim=active.claim
+ const transfer=claim&&!r.waiting?(mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(claim.by)+', even if it explodes.':''
  const winnerTurn=r.waiting|| (mine?'Your turn':active.name+'’s turn')
  const sub=me.dead?(r.revive?'You’re out. Watch for Nope and NOW plays.':'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play a teal card or match a gold one. Draw to end your turn.'):r.waiting?'Waiting for the current move to finish.':'Tap a card to read its effect.'
  return <section className="board">
@@ -241,10 +245,11 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
   {r.players.map((p,i)=><button key={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
     <span className="position"><Avatar dog={p.dog}/><b>{(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1}</b></span><span><strong>{p.id===r.me?'You':p.name}</strong>
     <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':''}</>}{p.god&&<Crown size={14}/>} {!!p.marks.length&&<Eye size={14}/>}</small>
-    {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}</span>
+    {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}
+    {p.claim&&<small className="powers interception"><CardArt k="take"/><span>→ {receiver(p.claim.by)}</span></small>}</span>
    </button>)}
   </div>
-  {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length?'Tap a selected card to remove it. Clear your selection to draw.':sub}</p></div>
+  {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
    <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
   </div>}
   <div className="felt">
@@ -260,7 +265,7 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
     </div>
     <aside className="tableactions">
     {r.meter&&<button className="risk" onClick={()=>setTip(true)}><span><TriangleAlert size={18}/> Draw risk</span><b>{r.risk}</b><i><em style={{width:r.risk.split('–').at(-1)}}/></i></button>}
-    {sel.length?<button className="big draw plain" onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:<button className={'big draw '+(own?'gold':'plain')} disabled={!canDraw} onClick={()=>send({action:'draw'})}><ArrowDownToLine/>{own?'Draw & end turn':'Draw card'}</button>}
+    {sel.length?<button className="big draw plain" onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:<button className={'big draw '+(own?'gold':'plain')} disabled={!canDraw} onClick={()=>send({action:'draw'})}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</button>}
     {r.packs.includes('good')&&<div className="god"><Crown size={17}/> {r.godFree?'God Dog on mat':'God Dog in play'}</div>}
     </aside>
   </div>
