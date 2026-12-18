@@ -1,0 +1,489 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createRoom,apply,view,Invalid,tick} from '../game/engine.ts'
+import {cards,counts,packList,match,label} from '../game/model.ts'
+
+const keys=Object.keys(cards)
+const actions=['attack','self','haunt','skip','super','now','favor','see','see5','alter','alter5','dig','feed','grave','arm','reverse','bottom','swap','garbage','mark']
+const deadOnly=['haunt','feed','grave']
+const hand=(...ks)=>ks.map(k=>({k}))
+function table(revive=true){
+ let t=1000
+ const r=createRoom('ABCDEFG','P0',{name:'Host'},++t)
+ for(let i=1;i<4;i++)apply(r,'P'+i,{action:'join',name:'Pup '+i},++t)
+ r.revive=revive
+ apply(r,'P0',{action:'start'},++t)
+ const p=r.players
+ for(const q of p)q.hand=hand('skip')
+ r.deck=['attack','boom','see','swap','implode','dog4','bottom']
+ const s=i=>view(r,'P'+i,t)
+ const act=(i,action,c={})=>apply(r,'P'+i,{action,step:r.step,...c},++t)
+ const choose=(i,v)=>act(i,'choose',{v})
+ const play=(i,slots=[0],v,target)=>act(i,'play',{slots,v,target})
+ const reject=fn=>{const before=structuredClone(r);assert.throws(fn,Invalid);assert.deepEqual(r,before)}
+ return {r,p,s,act,play,choose,reject}
+}
+test('Each card in every player count and expansion mix respects Zombie settings',()=>{
+ for(let n=2;n<=10;n++)for(const full of [true,false])for(let mask=0;mask<8;mask++){
+  const packs=packList.filter((_,i)=>!i||mask&(1<<(i-1)))
+  const {haunt,feed,grave,...rest}=counts(packs,n,full,true)
+  assert.deepEqual(counts(packs,n,full,false),rest)
+  assert.equal(rest.zombie,full&&n<4?5:n===4?5:n)
+  assert.equal(rest.nope,full&&n<4?5:n===4?5:n)
+  for(const k of Object.keys(rest))assert(k in cards)
+ }
+ assert.deepEqual(keys.filter(k=>k.startsWith('dog')).map(k=>label(k,true)),['Dog-O-Lantern','De-Dog-Ipated','Electrodog','Vampire Dog'])
+})
+test('Every card as an action and as the target of Clone or God Dog',()=>{
+ for(const k of keys)for(const mode of ['direct','clone','god'])for(const alive of [true,false]){
+  const {r,p,s,play,reject}=table()
+  p[0].hand=hand(mode==='direct'?k:mode)
+  if(mode==='clone')r.discard=[k]
+  p[3].dead=!alive
+  const allowed=actions.includes(k)&&!(alive&&deadOnly.includes(k))&&!(k==='arm'&&mode==='god')
+  if(mode==='direct'&&k==='god'){assert(s(0).legal[0]);reject(()=>play(0,[0],'nope'));continue}
+  const offered=mode==='god'?s(0).choices.includes(k):s(0).legal[0]
+  assert.equal(offered,allowed,mode+' as '+k)
+  const run=()=>play(0,[0],mode==='god'?k:undefined,p[k==='feed'?3:1].id)
+  if(!allowed)reject(run)
+  else {run();assert.equal(p[0].played,1);assert(!p[0].hand.some(c=>c.k===mode))}
+ }
+})
+test('All card types on another player’s turn, while dead, and with revivals off',()=>{
+ for(const k of keys)for(const revive of [true,false])for(const isDead of [true,false]){
+  const {r,p,s,play,reject}=table(revive)
+  p[1].hand=hand(k)
+  p[1].dead=isDead
+  p[3].dead=true
+  r.discard=['now']
+  const allowed=(revive||!isDead)&&(k==='now'||(revive&&k==='feed'))
+  assert.equal(s(1).legal[0],allowed,k+' revive='+revive+' dead='+isDead)
+  if(allowed){play(1);assert.equal(r.active,p[0].id)}
+  else reject(()=>play(1))
+ }
+})
+test('Each noppable action, pair and triple is individually canceled, then restored by a second Nope',()=>{
+ for(const k of [...actions,'pair','triple'])for(const cancel of [true,false]){
+  const {r,p,s,play,choose}=table()
+  const ks=k==='pair'?['dog4','feral']:k==='triple'?['dog7','dog7','clone']:[k]
+  p[3].dead=true
+  p[0].hand=hand(...ks,'nope')
+  p[1].hand=hand('nope','skip')
+  const deck=r.deck.slice()
+  play(0,ks.map((_,i)=>i),undefined,p[k==='feed'?3:1].id)
+  assert.equal(s(1).prompt.kind,'block',k)
+  choose(1,'nope')
+  assert.equal(s(0).prompt.kind,'block',k)
+  choose(0,cancel?'pass':'nope')
+  if(cancel){
+   assert.deepEqual(r.deck,deck)
+   assert.equal(r.active,p[0].id)
+   assert.equal(r.debt,1)
+   assert.deepEqual(p[0].hand,hand('nope'))
+   assert.equal(r.queue.length,0)
+  }else {
+   assert(!p[0].hand.some(c=>c.k==='nope'))
+   assert(!r.log.some(l=>l.text.includes('was canceled')))
+  }
+ }
+})
+test('Armageddon on top after a duel locks Clone. A pair from hand steals and always leaves Clone on top',()=>{
+ for(const slots of [[0,1],[1,0]]){
+  const {p,r,s,play,choose,reject}=table()
+  p[0].hand=hand('arm')
+  p[1].hand=hand('clone','arm')
+  play(0);choose(0,p[2].id);choose(0,'me');choose(2,'keep')
+  assert(p[2].dead)
+  assert.equal(r.active,p[1].id)
+  assert.equal(s(1).top,'arm')
+  assert.equal(s(1).godFree,false)
+  assert.deepEqual(s(1).legal,[false,false])
+  reject(()=>play(1))
+  play(1,slots)
+  assert.equal(s(1).prompt.title,'Two of a Kind')
+  assert.deepEqual(r.discard,['arm'])
+  choose(1,p[3].id)
+  assert.equal(s(1).prompt.kind,'steal')
+  assert.deepEqual(r.discard.slice(-2),['arm','clone'])
+  assert(!s(1).godFree)
+ }
+})
+test('Clone can copy a save or counter-Nope only in the proper window',()=>{
+ const {p,r,s,play,act,choose}=table()
+ p[0].hand=hand('clone','attack')
+ p[1].hand=hand('clone','nope')
+ p[2].hand=hand('clone')
+ p[3].hand=hand('clone')
+ p[3].dead=true
+ play(0,[1]);choose(1,'nope')
+ assert.equal(s(0).prompt.options[0].label,'Clone Nope')
+ assert(!s(2).prompt&&!s(3).prompt)
+ choose(0,'nope')
+ assert.equal(r.debt,2)
+ assert.equal(s(1).top,'clone')
+ r.discard=['zombie'];r.deck=['boom','skip']
+ act(1,'draw')
+ assert.equal(s(1).prompt.options[0].v,'0-zombie')
+ choose(1,'0-zombie');assert.equal(s(1).prompt.kind,'revive')
+})
+test('Matching dog sets with Feral Dog, Clone or God Dog. Named steals keep their actual identity',()=>{
+ for(const k of ['dog4','dog5','dog6','dog7'])for(const other of ['feral','clone','god',k]){
+  for(const triple of [false,true]){
+   const {p,s,play,choose}=table()
+   p[0].hand=hand(k,other,k)
+   p[1].hand=hand('streak')
+   p[3].dead=true
+   play(0,triple?[0,1,2]:[0,1])
+   assert(!s(0).prompt.options.some(o=>o.v===p[3].id))
+   choose(0,p[1].id)
+   if(triple)choose(0,s(0).prompt.options.find(o=>o.card==='streak').v)
+   else choose(0,'0')
+   assert(p[0].hand.some(c=>c.k==='streak'))
+  }
+ }
+ for(const a of keys)for(const b of keys){
+  assert.equal(match([a,b],true),match([b,a],true))
+  if(a==='feral'&&!['god','clone','feral'].includes(b))assert.equal(match([a,b],true),b.startsWith('dog'))
+ }
+})
+test('Future variants respect short piles, stay private and expose only valid orderings',()=>{
+ for(const k of ['see','see5','alter','alter5'])for(const n of [1,2,3,4,5,6]){
+  const {p,r,s,play,choose,act}=table()
+  r.deck.length=n
+  const deck=r.deck.slice()
+  p[0].hand=hand(k);play(0)
+  const part=deck.slice(0,k.endsWith('5')?5:3)
+  assert.deepEqual(s(0).prompt.cards,part);assert(!s(1).prompt)
+  if(k.startsWith('alter')){
+   act(0,'choose',{order:part.map((_,i)=>i).reverse()})
+   assert.deepEqual(r.deck,[...part.reverse(),...deck.slice(part.length)])
+  }else {choose(0,'ok');assert.deepEqual(r.deck,deck)}
+ }
+})
+test('A bad reorder or secret insertion leaves the pending choice intact',()=>{
+ const {r,p,play,act,choose,reject}=table()
+ p[0].hand=hand('alter','zombie')
+ r.deck=['boom','see','dog4']
+ play(0);reject(()=>act(0,'choose',{order:[2,2,1]}))
+ act(0,'choose',{order:[0,1,2]})
+ act(0,'draw');choose(0,'0-zombie')
+ reject(()=>choose(0,'-1'));reject(()=>choose(0,'3'))
+ choose(0,'2');assert.deepEqual(r.deck,['see','dog4','boom'])
+})
+test('All attacks stack, accept a chosen target, skip the dead and use the correct artwork',()=>{
+ const {p,r,play,choose}=table()
+ p[3].dead=true
+ p[0].hand=hand('self','attack')
+ p[1].hand=hand('haunt')
+ p[2].hand=hand('reverse','super')
+ play(0);choose(0,p[0].id)
+ assert.equal(r.debt,2);assert.equal(r.log[0].key,'self')
+ play(0);assert.equal(r.debt,4);assert.equal(r.active,p[1].id)
+ play(1);assert.equal(r.debt,7);assert.equal(r.log[0].key,'haunt')
+ play(2);assert.equal(r.debt,6)
+ play(2);assert.equal(r.active,p[1].id)
+ p[0].dead=true;p[1].hand=hand('haunt')
+ play(1);assert.equal(r.debt,6)
+})
+test('Top and bottom swaps, bottom draws, single card Dig Deeper, and face-up hazards',()=>{
+ const {r,p,play,s,act}=table()
+ r.deck=['up','skip','attack']
+ p[0].hand=hand('swap','bottom','streak','zombie')
+ assert(s(0).up)
+ play(0);assert.deepEqual(r.deck,['attack','skip','up']);assert(!s(0).up)
+ play(0);assert(p[0].dead);assert.equal(r.active,p[1].id)
+ r.deck=['boom'];p[1].hand=hand('dig','defuse')
+ play(1);assert.deepEqual(r.deck,['boom']);assert.equal(r.active,p[1].id)
+ act(1,'draw');assert.equal(s(1).prompt.options[0].v,'0-defuse')
+})
+test('Feed the Dead and Grave Robber collect one card per eligible player, even when someone has no cards',()=>{
+ const {p,r,s,play,choose}=table()
+ p[3].dead=true;p[3].hand=hand('feed')
+ p[0].hand=hand('grave','skip');p[2].hand=[]
+ play(3);choose(3,p[3].id)
+ choose(0,'1');choose(1,'0')
+ assert.equal(p[3].hand.length,2);assert.equal(r.active,p[0].id)
+ const n=r.deck.length
+ play(0);assert.equal(s(3).prompt.kind,'give')
+ choose(3,'0');assert.equal(r.deck.length,n+1)
+ assert.equal(p[3].hand.length,1)
+})
+test('Garbage Collection returns a hidden bomb and skips eliminated players when Zombies are disabled',()=>{
+ for(const revive of [false,true]){
+  const {r,p,play,choose,s}=table(revive)
+  p[0].hand=hand('garbage','boom','streak')
+  p[3].dead=true
+  r.deck=['dog4','see']
+  play(0);choose(0,'0');choose(1,'0');choose(2,'0')
+  if(revive)choose(3,'0')
+  assert.equal(s(3).prompt,null);assert.equal(r.queue.length,0)
+  assert.equal(r.deck.length,revive?6:5)
+  assert(!p[0].dead&&r.deck.includes('boom'))
+ }
+})
+test('Mark reveals a card only while its owner holds it. A pair can take the identified card.',()=>{
+ const {p,play,choose,s}=table()
+ p[0].hand=hand('mark','dog5','dog5')
+ p[1].hand=hand('zombie')
+ play(0);choose(0,p[1].id);assert.deepEqual(s(2).players[1].marks,['zombie'])
+ play(0,[0,1]);choose(0,p[1].id)
+ assert.equal(s(0).prompt.options[0].card,'zombie')
+ assert(!s(2).prompt)
+ choose(0,'0');assert.deepEqual(p[0].hand,hand('zombie'))
+ assert.deepEqual(s(2).players[1].marks,[])
+})
+test('A stolen bomb requiring a Zombie save ends its recipient’s turn once and stays out of the discard pile',()=>{
+ const {p,r,play,choose,s}=table()
+ p[0].hand=hand('favor','zombie')
+ p[1].hand=hand('streak','boom')
+ r.deck=['skip']
+ play(0);choose(0,p[1].id);choose(1,'1')
+ assert.equal(s(0).prompt.kind,'danger')
+ choose(0,'0-zombie');choose(0,'1')
+ assert.equal(r.active,p[1].id);assert.equal(r.turn,2)
+ assert.deepEqual(r.deck,['skip','boom'])
+ assert(!r.discard.includes('boom'))
+})
+test('God Dog as a regular Defuse, a zombie save and a returned mat card',()=>{
+ for(const choice of ['zombie','defuse']){
+  const {r,p,act,choose,s}=table()
+  p[3].dead=true;p[3].cause='boom'
+  p[0].hand=hand('god');r.deck=['boom','see']
+  act(0,'draw');choose(0,'0-'+choice)
+  if(choice==='zombie'){choose(0,p[3].id);choose(0,'1')}
+  choose(0,'0')
+  assert.equal(p[3].dead,choice==='defuse')
+  assert(!r.discard.includes('god')&&s(0).godFree)
+  assert.equal(r.deck.filter(k=>k==='boom').length,choice==='zombie'?2:1)
+ }
+})
+test('Dead players can cancel Clairvoyance, but the explosion and save cannot be Noped',()=>{
+ const {p,r,act,choose,s}=table()
+ p[0].hand=hand('zombie');p[1].hand=hand('watch')
+ p[3].dead=true;p[3].cause='boom';p[3].hand=hand('nope')
+ r.deck=['boom','see']
+ act(0,'draw');assert(!s(3).prompt)
+ choose(0,'0-zombie');choose(1,'watch');choose(3,'nope')
+ choose(0,p[3].id);choose(0,'0');choose(0,'1')
+ assert(!s(1).log.some(m=>m.text.startsWith('Placement')))
+})
+test('A bomb spent in a special combo still explodes once, even if the combo gets Noped',()=>{
+ const {p,r,play,choose,s}=table()
+ p[0].hand=hand('streak','boom','clone','zombie')
+ p[1].hand=hand('nope')
+ r.deck=['skip']
+ play(0,[1,2],undefined,p[2].id);assert.equal(s(0).prompt.kind,'danger')
+ choose(0,'1-zombie');choose(0,'0');choose(1,'nope')
+ assert.deepEqual(r.deck,['boom','skip'])
+ assert(!r.discard.includes('boom'))
+ assert.equal(r.active,p[1].id)
+})
+
+test('Every order of one or two matching dogs plus Clone plays as one move, with Clone on top',()=>{
+ for(const dog of ['dog4','dog5','dog6','dog7'])for(const slots of [[0,1],[1,0],[0,1,2],[1,2,0],[0,2,1],[2,0,1],[1,0,2],[2,1,0]]){
+  const {p,r,s,play,choose}=table()
+  p[0].hand=hand('clone',dog,dog,'clone')
+  p[1].hand=hand('nope','see')
+  r.discard=['clone']
+  play(0,slots,undefined,p[1].id)
+  const stack=slots.length===2?[dog,'clone']:[dog,dog,'clone']
+  assert.deepEqual(r.discard,['clone',...stack])
+  assert.deepEqual(s(2).pending.cards,stack)
+  assert.equal(s(2).pending.target,p[1].id)
+  assert.equal(s(1).prompt.kind,'block')
+  assert.deepEqual(s(1).log[0].key,'clone')
+  assert(!s(0).prompt)
+  choose(1,'pass')
+  assert.equal(s(0).prompt.kind,slots.length===2?'steal':'request')
+  choose(0,slots.length===2?'1':s(0).prompt.options.find(o=>o.card==='see').v)
+  assert(p[0].hand.some(c=>c.k==='see'))
+  assert.equal(s(0).legal[p[0].hand.findIndex(c=>c.k==='clone')],false)
+ }
+})
+test('A fresh pair works with combos off. Clone cannot complete a mismatched triple, a double Clone or a previous discard',()=>{
+ const {p,r,s,play,reject}=table()
+ p[0].hand=hand('clone','dog5','dog7','clone','dog5','skip')
+ r.discard=['dog5'];p[3].dead=true
+ assert.equal(s(0).legal[0],false)
+ for(const slots of [[0],[0,3],[0,1,3],[1,0,2],[1,2,0],[0,0],[1,2,5]])reject(()=>play(0,slots,undefined,p[1].id))
+ for(const who of [p[0],p[3]])reject(()=>play(0,[0,1],undefined,who.id))
+ for(const i of [1,3]){
+  p[i].hand=hand('clone','dog5')
+  reject(()=>play(i,[0,1],undefined,p[0].id))
+ }
+ r.combos=false
+ reject(()=>play(0,[0,1,4],undefined,p[1].id))
+ reject(()=>play(0,[0,5],undefined,p[1].id))
+ play(0,[0,1],undefined,p[1].id)
+ assert.equal(s(0).prompt.kind,'steal')
+})
+test('Feral Dog and God Dog keep a named dog beneath Clone. God Dog cannot stand in for a restricted card',()=>{
+ for(const wild of ['feral','god']){
+  const {p,r,s,play}=table()
+  p[0].hand=hand('dog4','clone',wild)
+  play(0,[0,1,2],undefined,p[1].id)
+  assert.deepEqual(r.discard.slice(-2),['dog4','clone'])
+  assert(s(0).godFree)
+  assert.equal(s(0).prompt.kind,'request')
+ }
+ for(const k of ['boom','streak','nope','up','implode','devil'])assert(!match([k,'god','clone'],true))
+ assert(!match(['clone','god'],true))
+})
+test('A player with a real Nope and a usable Clone can pick either or pass. Neither can be used twice',()=>{
+ for(const v of ['clone','nope','pass']){
+  const {p,r,s,play,choose,reject}=table()
+  p[0].hand=hand('see','nope','clone')
+  p[1].hand=hand('nope');p[2].hand=hand('clone')
+  play(0);choose(1,'nope')
+  assert.deepEqual(s(0).prompt.options.map(x=>x.v),['nope','clone','pass'])
+  assert.equal(s(2).prompt,null)
+  choose(0,v)
+  assert.equal(r.discard.at(-1),v==='clone'?'clone':'nope')
+  assert.deepEqual(p[0].hand,hand(...['nope','clone'].filter(k=>k!==v)))
+  assert.equal(s(0).prompt?.kind,v==='pass'?undefined:'peek')
+  reject(()=>choose(0,v))
+ }
+})
+test('Copied save acts as a plain Defuse in regular mode and cannot stop an implosion',()=>{
+ for(const top of ['up','boom']){
+  const {p,r,s,act,choose}=table(false)
+  r.discard=['zombie'];p[0].hand=hand('clone');r.deck=[top,'skip']
+  p[3].dead=true
+  act(0,'draw')
+  if(top==='up'){assert(p[0].dead);continue}
+  assert.equal(s(0).prompt.options[0].label,'Clone as Defuse')
+  choose(0,'0-zombie')
+  assert.equal(s(0).prompt.kind,'insert')
+  choose(0,'1');assert(p[3].dead)
+  assert.equal(s(1).top,'clone')
+ }
+})
+test('A living player can copy Clairvoyance on their own turn when a rival saves. Other players cannot',()=>{
+ const {p,r,s,play,choose}=table()
+ p[0].hand=hand('favor','clone');p[1].hand=hand('streak','boom','zombie')
+ p[2].hand=hand('watch');p[3].hand=hand('clone')
+ play(0,[0],undefined,p[1].id);choose(1,'0');choose(1,'0-zombie')
+ assert(!s(0).prompt);choose(2,'watch')
+ assert.equal(s(0).prompt.options[0].label,'Clone Clairvoyance')
+ assert(!s(3).prompt);choose(0,'watch')
+ assert.equal(s(1).top,'clone');choose(1,'0')
+ for(const i of [0,1,2,3])assert.equal(s(i).log.some(x=>x.text.startsWith('Placement')),i!==3)
+ assert.equal(r.active,p[0].id)
+})
+test('The announced target stays locked and visible through a Nope chain, even if the target spends their last card',()=>{
+ const {p,r,s,play,choose,reject}=table()
+ p[0].hand=hand('clone','nope');p[1].hand=hand('nope');r.discard=['favor']
+ reject(()=>play(0,[0],undefined,'invalid'))
+ play(0,[0],undefined,p[1].id)
+ assert.equal(s(2).pending.target,p[1].id)
+ assert.equal(s(2).pending.name,'Clone as Favor')
+ choose(1,'nope')
+ assert.equal(s(2).pending.target,p[1].id)
+ assert.equal(s(2).pending.n,1)
+ choose(0,'nope')
+ assert(!r.queue.length)
+ assert.match(s(0).log[0].text,/no cards left/)
+ assert.deepEqual(p[2].hand,hand('skip'))
+})
+test('Personal Nope settings stay private. Always can only pass without a Nope. Never keeps the Nope',()=>{
+ const {p,r,s,act,play,choose,reject}=table()
+ act(1,'preferences',{prefs:{rules:{see:'never'},delay:0}})
+ act(2,'preferences',{prefs:{rules:{see:'always'},delay:5}})
+ p[0].hand=hand('see');p[1].hand=hand('nope')
+ play(0)
+ assert(!s(1).prompt)
+ assert(!JSON.stringify(s(0)).includes('prefs'))
+ assert.deepEqual(s(2).prompt.options.map(x=>x.v),['pass'])
+ reject(()=>choose(2,'nope'))
+ const at=s(2).prompt.passAt
+ assert.equal(at,r.time+5000)
+ assert(!tick(r,at-1));assert(tick(r,at))
+ assert.equal(s(0).prompt.kind,'peek')
+ assert.deepEqual(p[1].hand,hand('nope'))
+})
+test('Pair, triple, counter and action preferences are independent, including copied moves',()=>{
+ for(const kind of ['two','three','attack','nope']){
+  const {p,r,s,act,play,choose}=table()
+  p[0].hand=hand('clone','dog4','dog4','nope')
+  p[1].hand=hand('nope','skip')
+  r.discard=['attack']
+  act(kind==='nope'?0:1,'preferences',{prefs:{rules:{[kind]:'never'},delay:0}})
+  play(0,kind==='two'?[1,0]:kind==='three'?[0,1,2]:[0],undefined,p[1].id)
+  if(kind==='nope'){
+   choose(1,'nope')
+   assert(!s(0).prompt&&!r.queue.length)
+   assert.equal(p[0].hand.at(-1).k,'nope')
+   assert.equal(r.debt,1)
+  }else{
+   assert(!s(1).prompt)
+   assert.equal(p[1].hand[0].k,'nope')
+   if(kind==='attack')assert.equal(r.debt,2)
+   else assert.equal(s(0).prompt.kind,kind==='two'?'steal':'request')
+  }
+ }
+})
+test('Untimed turns still close Nope windows. Human turns wait and bots keep playing',()=>{
+ const {p,r,s,play}=table()
+ r.untimed=true
+ p[0].hand=hand('see');p[1].hand=hand('nope')
+ assert.equal(tick(r,r.time+180000),false)
+ play(0)
+ assert.equal(s(1).prompt.kind,'block')
+ assert(tick(r,s(1).prompt.until+1))
+ assert.equal(s(0).prompt.kind,'peek')
+ assert.equal(tick(r,r.time+180000),false)
+ p[0].away=true
+ assert(tick(r,r.time+180000))
+ assert.equal(s(1).pending,undefined)
+})
+test('A bot can spend one Clone on a pair or triple and declares its target to all players before the Nope',()=>{
+ for(const count of [2,3]){
+  const {p,r,s}=table()
+  p[0].bot=true
+  p[0].hand=hand(...(count===2?['clone','dog7']:['clone','dog7','dog7']))
+  p[1].hand=hand('nope')
+  assert(tick(r,r.time+3000))
+  assert.equal(s(1).pending.cards.length,count)
+  assert(s(1).pending.target)
+  assert.deepEqual(r.discard.slice(-2),['dog7','clone'])
+ }
+})
+test('Defuse and Zombie Defuse cannot pay for a pair or triple in either mode, in any tap order',()=>{
+ for(const revive of [false,true])for(const save of ['zombie','defuse']){
+  const {r,p,play,reject,s}=table(revive)
+  for(const other of keys)for(const combos of [true,false]){
+   for(const pair of [[save,other],[other,save]])assert(!match(pair,combos))
+   for(const third of keys){
+    for(const triple of [[save,other,third],[other,save,third],[other,third,save]])assert(!match(triple,combos))
+   }
+  }
+  p[0].hand=hand(save,'clone',save,'god',save)
+  for(const combos of [true,false]){
+   r.combos=combos
+   for(const slots of [[0,1],[1,0],[0,2],[2,3],[0,1,2],[0,2,1],[1,0,2],[1,3,0],[2,3,4],[0,2,4]]){
+    reject(()=>play(0,slots,undefined,p[1].id))
+   }
+   assert.equal(s(0).legal[0],false)
+   assert.equal(p[0].hand.length,5)
+   assert.equal(r.discard.length,0)
+  }
+ }
+})
+test('A save in hand remains separate from a legal Clone of a discarded save',()=>{
+ for(const revive of [true,false])for(const useClone of [true,false]){
+  const {r,p,s,act,choose}=table(revive)
+  const name=revive?'Zombie Defuse':'Defuse'
+  r.discard=['zombie'];r.deck=['boom','skip'];p[0].hand=hand('zombie','clone')
+  p[3].dead=true;p[3].cause='boom'
+  act(0,'draw')
+  assert.deepEqual(s(0).prompt.options.map(x=>x.label),[name,'Clone as '+name,'Let me explode'])
+  choose(0,useClone?'1-zombie':'0-zombie')
+  assert.equal(p[0].saves,1)
+  assert.deepEqual(p[0].hand,hand(useClone?'zombie':'clone'))
+  if(revive){assert.equal(s(0).prompt.kind,'revive');choose(0,p[3].id);choose(0,'0')}
+  assert.equal(s(0).prompt.kind,'insert')
+  choose(0,'0')
+  assert.equal(p[3].dead,!revive)
+  assert.equal(r.active,p[1].id)
+ }
+})

@@ -1,0 +1,145 @@
+'use client'
+import {useEffect,useRef,useState} from 'react'
+import {type View,type Command,type Stats,label} from '../game/model'
+import {Header,Scene,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share} from './ui'
+import {Board,HistoryPanel,Winner} from './play'
+import {Preferences,options,type Options} from './preferences'
+
+const read=(k:string)=>{try{return localStorage.getItem('ep.'+k)||''}catch{return ''}}
+const save=(k:string,v:string)=>{try{localStorage.setItem('ep.'+k,v)}catch{}}
+let audio:AudioContext|undefined
+function chime(notes:number[]){
+ try{
+  audio??=new AudioContext()
+  if(audio.state==='suspended')void audio.resume()
+  const ctx=audio
+  notes.forEach((hz,i)=>{
+   const t=ctx.currentTime+i*.08,osc=ctx.createOscillator(),g=ctx.createGain()
+   osc.type='sine';osc.frequency.value=hz;osc.connect(g);g.connect(ctx.destination)
+   g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(.055,t+.009);g.gain.exponentialRampToValueAtTime(.0001,t+.17)
+   osc.start(t);osc.stop(t+.18)
+  })
+ }catch{}
+}
+const titles:Record<string,string>={help:'How to play',stats:'My stats',share:'Invite friends',exit:'Leave room?',cards:'Deck breakdown',players:'Players',history:'Game history',prefs:'Nope preferences'}
+export default function Home(){
+ const [prefs,setPrefs]=useState<Options>(()=>options())
+ function remember(o:Options){setPrefs(o);save('preferences',JSON.stringify(o))}
+ const [r,setRoom]=useState<View|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[busy,setBusy]=useState(false)
+ const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(true),[offline,setOffline]=useState(false)
+ const [home,setHome]=useState<{name:string;dog:number;initial:string}|null>(null)
+ const token=useRef(''),current=useRef<View|null>(null),lock=useRef(false),audioOn=useRef(true)
+ const [resume,setResume]=useState(false)
+ function shownext(v:View){
+   const prev=current.current
+   if(prev&&v.code===prev.code&&prev.step>=v.step)return
+   if(!prev||prev.phase!==v.phase||v.prompt)show('')
+   if(audioOn.current){
+    if(v.phase==='end'&&v.phase!==prev?.phase)chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
+    else if(v.prompt?.kind==='danger')chime([240,170,110])
+    else if(v.prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))chime([523,784])
+    else if(v.players.length!==prev?.players.length)chime([392,523])
+   }
+   current.current=v;setRoom(v)
+   const who=v.players.find(p=>p.id===v.me)!
+   save('name',who.name);save('dog',String(who.dog));save('room',v.code)
+   if(location.search!=='?room='+v.code)history.replaceState(null,'','/?room='+v.code)
+ }
+ function reset(){
+   current.current=null;setRoom(null);show('');setOffline(false);setError('')
+   save('room','');history.replaceState(null,'','/')
+   setHome({name:read('name'),dog:Number(read('dog'))||0,initial:''})
+ }
+ async function request(cmd:Command){
+   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000)
+   try{
+    const res=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...cmd,token:token.current}),signal:ctl.signal,cache:'no-store'})
+    const data=await res.json() as View&Stats&{left?:boolean;error?:string}
+    if(!res.ok)throw Object.assign(new Error(data.error||'Could not connect.'),{status:res.status})
+    return data
+   }finally{clearTimeout(timer)}
+ }
+ async function send(c:Command){
+  if(lock.current)return
+  lock.current=true;setBusy(true);setError('')
+  const prev=current.current
+  if(audioOn.current)chime([380])
+  try{
+   const data=await request({code:prev?.code,step:prev?.step,...(c.action==='create'||c.action==='join'?{prefs:prefs.reactions}:{}),...c})
+   if(data.left)reset()
+   else if(data.code)shownext(data)
+   setOffline(false)
+   return true
+  }catch(e:any){
+   if(c.action==='leave'&&(e.status===403||e.status===404))reset()
+   else setError(e.status?e.message:'Connection interrupted. Try again.')
+  }finally{lock.current=false;setBusy(false)}
+ }
+ useEffect(()=>{
+   setPrefs(options(read('preferences')))
+   token.current=read('guest')||crypto.randomUUID()
+   save('guest',token.current);setSound(audioOn.current=read('mute')!=='1')
+   const code=new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0,7)||''
+   setHome({initial:code,name:read('name'),dog:Number(read('dog'))||0})
+   let live=true
+   if(code&&read('room')===code){
+    setResume(true)
+    request({action:'view',code}).then(v=>{if(live&&v.code)shownext(v)}).catch(()=>{}).finally(()=>{if(live)setResume(false)})
+   }
+   return()=>{live=false}
+ },[])
+ useEffect(()=>{
+  if(!r)return
+  let stop=false, timer:ReturnType<typeof setTimeout>,inFlight=false
+  const poll=async()=>{
+   if(stop||inFlight)return
+   clearTimeout(timer)
+   const old=current.current
+   if(!old)return
+   try{
+    if(!lock.current&&!document.hidden){
+     inFlight=true
+     const data=await request({code:old.code,step:old.step,action:'view'})
+     if(!stop&&!lock.current&&current.current?.code===old.code){setOffline(false);if(data.code)shownext(data)}
+    }
+   }catch(e:any){
+    if(!stop&&!lock.current){
+     if(e.status===404||e.status===403){reset();setError(e.message)}
+     else setOffline(true)
+    }
+   }finally{
+    inFlight=false
+    if(!stop)timer=setTimeout(poll,document.hidden?5000:old.phase==='play'?680:1250)
+   }
+  }
+  timer=setTimeout(poll,400)
+  document.addEventListener('visibilitychange',poll)
+  return()=>{stop=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll)}
+ },[r?.code])
+ useEffect(()=>{
+  if(modal!=='stats')return
+  setFail(false);setStats(null)
+  request({action:'stats'}).then(setStats).catch(()=>setFail(true))
+ },[modal])
+ useEffect(()=>{if(error&&r){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,r?.code])
+ const close=()=>show('')
+ return <main className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+  <Scene home={!r}/>
+  <Header room={r} show={show} sound={sound} toggle={()=>{if(!sound)chime([523,784]);save('mute',sound?'1':'0');audioOn.current=!sound;setSound(!sound)}}/>
+  {!r?home&&!resume?<Landing send={send} name0={home.name} dog0={home.dog} initial={home.initial} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><img src="/puppies.webp" alt="Exploding Puppies"/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+  {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
+   {modal==='help'&&<Help r={r}/>}
+   {modal==='stats'&&<StatsPanel s={stats} fail={fail}/>}
+   {modal==='prefs'&&<Preferences initial={prefs} busy={busy} onSave={async o=>{
+     if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
+   }}/>}
+   {modal==='exit'&&<><p>{r?.phase==='play'?'A bot will play for you. You can rejoin from this browser with your invite link.':'You can rejoin with the room code while the lobby is open.'}</p><button className="big gold" onClick={()=>send({action:'leave'})}>Leave room</button><button className="big plain" onClick={close}>Stay</button></>}
+   {r&&modal==='cards'&&<DeckList r={r}/>}
+   {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
+   {r&&modal==='history'&&<HistoryPanel r={r}/>}
+   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?'Out · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>{p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}
+  </Modal>}
+  {r&&(error||offline)&&<div className="toast" role="alert">{error||'Reconnecting…'}</div>}
+ </main>
+}

@@ -1,0 +1,41 @@
+import {createRoom,apply,tick,view} from '../game/engine.ts'
+import {counts,packList} from '../game/model.ts'
+import assert from 'node:assert/strict'
+function sum(v){return Object.values(v).reduce((x,y)=>x+y,0)}
+for(let n=2;n<=10;n++){
+ const c=counts(packList,n)
+ console.log(n,c.nope,c.feral,c.dog4+(c.dog5||0)+(c.dog6||0)+(c.dog7||0)||8,sum(c))
+ assert.equal(c.nope,[0,0,2,3,5,5,6,7,8,9,10][n])
+}
+let moves=0,rounds=0
+for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<16;config++){
+ const r=createRoom('SHHHHHH','secret',{name:'Test',dog:0},0)
+ const act=(action,more={})=>apply(r,'secret',{action,...more},0)
+ for(let j=1;j<n;j++)act('bot')
+ for(let i=1;i<=3;i++)if(config&(1<<i-1))act('pack',{pack:packList[i]})
+ if(!z)act('revive')
+ if(config>=8)act('quick')
+ act('start')
+ const pool=counts(r.packs,n,false,!!z)
+ assert(r.players.every(p=>p.hand.length===8&&p.hand.some(c=>c.k==='zombie')))
+ assert.equal(r.deck.filter(k=>k==='boom').length,pool.boom)
+ if(!r.quick)assert.equal(r.deck.length+n*8,sum(pool))
+ if(!z)for(const k of ['feed','haunt','grave'])assert(!r.choices.includes(k))
+ const v=view(r,'secret',0)
+ assert(!JSON.stringify(v).includes('secret"'))
+ assert(!v.deck&&!v.players.some(q=>q.hand))
+ r.players[0].bot=true
+ let i=0
+ try{
+ for(;r.phase==='play'&&i<1500;i++){
+   const now=r.time+2500
+   tick(r,now)
+   assert(r.players.some(p=>!p.dead))
+   assert(!r.deck.includes(undefined))
+ }
+ assert.equal(r.phase,'end')
+ assert.equal(r.players.filter(q=>!q.dead).length,1)
+ }catch(e){console.error(JSON.stringify(r,null,2));throw e}
+ rounds++;moves+=i
+}
+console.log(rounds,'finished games',moves,'updates')
