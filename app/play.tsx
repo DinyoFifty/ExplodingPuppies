@@ -3,6 +3,7 @@ import {useEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ArrowUpFromLine,ChevronLeft,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Hand,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,BookOpen,Shield,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {type View,type Key,type Command,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
 import {Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
+import {Save} from 'lucide-react'
 type Props={r:View;send:Act;busy:boolean}
 function Clock({r,until}:{r:View;until:number}){
  const [left,set]=useState(Math.max(0,Math.ceil((until-r.now)/1000)))
@@ -45,6 +46,7 @@ function Decision({r,send,busy,m}:Props&{m:Prompt}){
    {o.dog!==undefined?<Avatar dog={o.dog}/>:o.card?<CardArt k={o.card}/>:null}{o.label}
   </button>)}
   </div>
+  {r.me===r.host&&<button className="pauseDecision" disabled={busy} onClick={()=>send({action:'pause'})}><Save size={17}/>Save &amp; exit for everyone</button>}
   </div>
  </Modal>
 }

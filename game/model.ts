@@ -9,6 +9,7 @@ export const packs = {
 export type Pack = keyof typeof packs
 export const packList=Object.keys(packs) as Pack[]
 export const turnMs=120000
+export const saveDays=30
 export const capacity=(_a:Pack[])=>10
 // Name, effect, card family, illustrated pup
 const entry=(name:string,desc:string,tone:number,dog:number)=>({name,desc,tone,dog})
@@ -108,7 +109,7 @@ export function counts(packs:Pack[],n:number,full=false,revive=true){
  return out
 }
 export type Player={id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number}
-export type Table={code:string;host:string;phase:'lobby'|'play'|'end';reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
+export type Table={code:string;host:string;phase:'lobby'|'play'|'end';pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
 export type Item={k:Key;mark?:boolean}
 export type Option={v:string;label:string;dog?:number;card?:Key}
@@ -118,6 +119,7 @@ export type View=Table&{players:(Player & {count:number; marks:Key[]; god:boolea
   hand:Item[];top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];prompt:Prompt|null;
   risk:string;waiting:string;legal:boolean[];choices:Key[];focus:string;history:Key[]}
 export type Stats={games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
+export type SavedRoom=Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number}
 export type Command={action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.

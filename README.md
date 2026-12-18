@@ -12,6 +12,14 @@ If the repository is missing from the picker, clone it with GitHub Desktop while
 
 Use one branch per change. Pull the latest main before starting. Check the diff together before merging. A GitHub merge updates this repository only. The site owner publishes the reviewed changes separately from the original Exploding Puppies project in ChatGPT Sites. To publish, ask ChatGPT on the owner account to compare the merged pull request with the current site, apply the approved changes, keep the existing hosting identity, database and audience, test, and publish.
 
+## Save and resume
+
+The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If everyone closes their tabs, the server also suspends the clock after a short disconnect grace period.
+
+Use the same device and browser profile. Open **Resume game** on the home screen or use the original invite. For a paused table the host chooses **Resume play** when everyone is back. **Other rooms** lists additional recent seats. Only the 12 most recently active rooms appear here. You can open an older room with its code. Rooms expire after 30 inactive days.
+
+**Leave with a bot** keeps the round going and hands hosting to another human if the host leaves. In a lobby, **Leave room** gives up the seat. A room code grants entry to an open lobby. The browser's private guest key identifies returning players. Clearing it removes access to previous seats and stats.
+
 ## Run locally
 
 Use Node.js 24 and npm. In a fresh clone, run these commands from the project root.

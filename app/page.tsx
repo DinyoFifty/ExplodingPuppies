@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
-import {type View,type Command,type Stats,label} from '../game/model'
-import {Header,Scene,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share} from './ui'
+import {type View,type Command,type Stats,type SavedRoom,label} from '../game/model'
+import {Header,Scene,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
 import {Board,HistoryPanel,Winner} from './play'
 import {Preferences,options,type Options} from './preferences'
 
@@ -21,7 +21,7 @@ function chime(notes:number[]){
   })
  }catch{}
 }
-const titles:Record<string,string>={help:'How to play',stats:'My stats',share:'Invite friends',exit:'Leave room?',cards:'Deck breakdown',players:'Players',history:'Game history',prefs:'Nope preferences'}
+const titles:Record<string,string>={help:'How to play',stats:'My stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',prefs:'Nope preferences'}
 export default function Home(){
  const [prefs,setPrefs]=useState<Options>(()=>options())
  function remember(o:Options){setPrefs(o);save('preferences',JSON.stringify(o))}
@@ -30,11 +30,12 @@ export default function Home(){
  const [home,setHome]=useState<{name:string;dog:number;initial:string}|null>(null)
  const token=useRef(''),current=useRef<View|null>(null),lock=useRef(false),audioOn=useRef(true)
  const [resume,setResume]=useState(false)
+ const [saved,setSaved]=useState<SavedRoom[]>([]),[loadFailed,setLoadFailed]=useState(false),[refresh,setRefresh]=useState(0)
  function shownext(v:View){
    const prev=current.current
    if(prev&&v.code===prev.code&&prev.step>=v.step)return
-   if(!prev||prev.phase!==v.phase||v.prompt)show('')
-   if(audioOn.current){
+   if(!prev||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt||v.prompt)show('')
+   if(audioOn.current&&v.pausedAt==null){
     if(v.phase==='end'&&v.phase!==prev?.phase)chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
     else if(v.prompt?.kind==='danger')chime([240,170,110])
     else if(v.prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))chime([523,784])
@@ -42,19 +43,19 @@ export default function Home(){
    }
    current.current=v;setRoom(v)
    const who=v.players.find(p=>p.id===v.me)!
-   save('name',who.name);save('dog',String(who.dog));save('room',v.code)
+   save('name',who.name);save('dog',String(who.dog))
    if(location.search!=='?room='+v.code)history.replaceState(null,'','/?room='+v.code)
  }
  function reset(){
    current.current=null;setRoom(null);show('');setOffline(false);setError('')
-   save('room','');history.replaceState(null,'','/')
+   setSaved([]);history.replaceState(null,'','/')
    setHome({name:read('name'),dog:Number(read('dog'))||0,initial:''})
  }
- async function request(cmd:Command){
+ async function request<T=View&{left?:boolean}>(cmd:Command):Promise<T>{
    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000)
    try{
     const res=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...cmd,token:token.current}),signal:ctl.signal,cache:'no-store'})
-    const data=await res.json() as View&Stats&{left?:boolean;error?:string}
+    const data=await res.json() as T&{error?:string}
     if(!res.ok)throw Object.assign(new Error(data.error||'Could not connect.'),{status:res.status})
     return data
    }finally{clearTimeout(timer)}
@@ -65,29 +66,43 @@ export default function Home(){
   const prev=current.current
   if(audioOn.current)chime([380])
   try{
-   const data=await request({code:prev?.code,step:prev?.step,...(c.action==='create'||c.action==='join'?{prefs:prefs.reactions}:{}),...c})
-   if(data.left)reset()
+   const data=await request({code:prev?.code,step:prev?.step,...(['create','join','rejoin'].includes(c.action)?{prefs:prefs.reactions}:{}),...c})
+   if(data.left||c.action==='pause'&&data.pausedAt!=null)reset()
    else if(data.code)shownext(data)
    setOffline(false)
    return true
   }catch(e:any){
    if(c.action==='leave'&&(e.status===403||e.status===404))reset()
-   else setError(e.status?e.message:'Connection interrupted. Try again.')
+   else {
+    if(c.action==='rejoin'&&(e.status===403||e.status===404))setSaved(a=>a.filter(s=>s.code!==c.code))
+    setError(e.status?e.message:'Connection interrupted. Try again.')
+   }
   }finally{lock.current=false;setBusy(false)}
  }
  useEffect(()=>{
    setPrefs(options(read('preferences')))
-   token.current=read('guest')||crypto.randomUUID()
+   const known=read('guest')
+   token.current=known||crypto.randomUUID()
    save('guest',token.current);setSound(audioOn.current=read('mute')!=='1')
    const code=new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0,7)||''
    setHome({initial:code,name:read('name'),dog:Number(read('dog'))||0})
    let live=true
-   if(code&&read('room')===code){
+   if(code&&known){
     setResume(true)
-    request({action:'view',code}).then(v=>{if(live&&v.code)shownext(v)}).catch(()=>{}).finally(()=>{if(live)setResume(false)})
+    request({action:'rejoin',code}).then(v=>{if(live&&v.code)shownext(v)}).catch(e=>{
+     if(live&&e.status!==403)setError(e.status?e.message:'Could not reconnect. Try joining again.')
+    }).finally(()=>{if(live)setResume(false)})
    }
    return()=>{live=false}
  },[])
+ useEffect(()=>{
+   if(!home||r||resume)return
+   let live=true
+   setLoadFailed(false)
+   request<{rooms:SavedRoom[]}>({action:'saved'}).then(v=>{if(live)setSaved(v.rooms)})
+    .catch(()=>{if(live)setLoadFailed(true)})
+   return()=>{live=false}
+ },[home,!!r,resume,refresh])
  useEffect(()=>{
   if(!r)return
   let stop=false, timer:ReturnType<typeof setTimeout>,inFlight=false
@@ -109,7 +124,7 @@ export default function Home(){
     }
    }finally{
     inFlight=false
-    if(!stop)timer=setTimeout(poll,document.hidden?5000:old.phase==='play'?680:1250)
+    if(!stop)timer=setTimeout(poll,document.hidden?5000:old.phase==='play'&&old.pausedAt==null?680:1250)
    }
   }
   timer=setTimeout(poll,400)
@@ -119,14 +134,15 @@ export default function Home(){
  useEffect(()=>{
   if(modal!=='stats')return
   setFail(false);setStats(null)
-  request({action:'stats'}).then(setStats).catch(()=>setFail(true))
+  request<Stats>({action:'stats'}).then(setStats).catch(()=>setFail(true))
  },[modal])
  useEffect(()=>{if(error&&r){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,r?.code])
  const close=()=>show('')
  return <main className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Scene home={!r}/>
   <Header room={r} show={show} sound={sound} toggle={()=>{if(!sound)chime([523,784]);save('mute',sound?'1':'0');audioOn.current=!sound;setSound(!sound)}}/>
-  {!r?home&&!resume?<Landing send={send} name0={home.name} dog0={home.dog} initial={home.initial} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><img src="/puppies.webp" alt="Exploding Puppies"/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+  {!r?home&&!resume?<Landing send={send} name0={home.name} dog0={home.dog} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><img src="/puppies.webp" alt="Exploding Puppies"/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+    r.pausedAt!=null?<Paused r={r} send={send} busy={busy} home={reset} show={show}/>:
     r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}
@@ -134,7 +150,7 @@ export default function Home(){
    {modal==='prefs'&&<Preferences initial={prefs} busy={busy} onSave={async o=>{
      if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
    }}/>}
-   {modal==='exit'&&<><p>{r?.phase==='play'?'A bot will play for you. You can rejoin from this browser with your invite link.':'You can rejoin with the room code while the lobby is open.'}</p><button className="big gold" onClick={()=>send({action:'leave'})}>Leave room</button><button className="big plain" onClick={close}>Stay</button></>}
+   {r&&modal==='exit'&&<ExitOptions r={r} busy={busy} send={send} home={reset} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {r&&modal==='history'&&<HistoryPanel r={r}/>}

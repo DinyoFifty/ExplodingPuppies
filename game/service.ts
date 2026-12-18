@@ -1,6 +1,6 @@
-import {createRoom,roomCode,view,apply,tick,id,Invalid,check,type Room} from './engine.ts'
-import type {Command} from './model.ts'
-const day=86400000
+import {createRoom,roomCode,view,apply,tick,id,Invalid,check,shiftClocks,type Room} from './engine.ts'
+import {saveDays,type Command,type SavedRoom} from './model.ts'
+const lifetime=saveDays*86400000
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
 export async function handle(request:Request,db:D1Database){
  try{
@@ -12,13 +12,27 @@ export async function handle(request:Request,db:D1Database){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.token))
   const guest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')
   const now=Date.now()
+  if(c.action==='saved'){
+   // A room code or matching nickname is never proof of seat ownership.
+   // List metadata only, without running the game clock or waking bots.
+   const found=await db.prepare(`SELECT rooms.code AS code,
+     json_extract(data,'$.phase') AS phase, json_extract(data,'$.turn') AS turn,
+     json_extract(data,'$.round') AS round, json_extract(data,'$.pausedAt') AS pausedAt,
+     json_array_length(data,'$.players') AS total, json_extract(p.value,'$.name') AS name,
+     json_extract(p.value,'$.dog') AS dog
+    FROM rooms JOIN json_each(rooms.data,'$.players') AS p
+    WHERE touched>? AND instr(data,?)>0 AND json_extract(p.value,'$.guest')=?
+     AND (json_extract(data,'$.phase')='play' OR NOT json_extract(p.value,'$.away'))
+    ORDER BY touched DESC LIMIT 12`).bind(now-lifetime,guest,guest).all<SavedRoom>()
+   return send({rooms:found.results})
+  }
   if(c.action==='stats'){
    return send(await db.prepare('SELECT COUNT(*) games, COALESCE(SUM(win),0) wins, COALESCE(SUM(draws),0) draws, COALESCE(SUM(score),0) saves, COALESCE(SUM(tricks),0) tricks, COALESCE(SUM(blasts),0) deaths FROM results WHERE guest=?').bind(guest).first())
   }
   if(c.action==='create'){
    for(let n=0;n<4;n++){
     const r=createRoom(roomCode(),guest,c,now)
-    const result=await db.batch([db.prepare('DELETE FROM rooms WHERE touched<?').bind(now-day),
+    const result=await db.batch([db.prepare('DELETE FROM rooms WHERE touched<=?').bind(now-lifetime),
      db.prepare('INSERT OR IGNORE INTO rooms(code,stamp,data,touched) VALUES(?,?,?,?)').bind(r.code,id(),JSON.stringify(r),now)])
     if(result[1].meta.changes)return send(view(r,guest,now))
    }
@@ -26,16 +40,29 @@ export async function handle(request:Request,db:D1Database){
   }
   check(typeof c.code==='string'&&/^[A-HJ-NP-Z2-9]{7}$/.test(c.code),'Enter a valid 7-character room code.')
   for(let i=0;i<4;i++){
-   const row=await db.prepare('SELECT data, stamp FROM rooms WHERE code=? AND touched>?').bind(c.code,now-day).first<{data:string;stamp:string}>()
-   if(!row)return send({error:'Room not found. Check the invite or create a new room.'},404)
+   const row=await db.prepare('SELECT data, stamp, touched FROM rooms WHERE code=? AND touched>?').bind(c.code,now-lifetime).first<{data:string;stamp:string;touched:number}>()
+   if(!row)return send({error:'Room not found. Check the code. Rooms expire after '+saveDays+' days of inactivity.'},404)
    const r:Room=JSON.parse(row.data)
-   if(c.action!=='join'&&!r.players.some(q=>q.guest===guest&&!q.away))return send({error:'You are no longer in this room.'},403)
+   const member=r.players.find(q=>q.guest===guest)
+   if(c.action!=='join'&&(!member||(member.away&&c.action!=='rejoin')))return send({error:'This browser has no active seat in this room.'},403)
    const before=r.phase
+   // Sparse heartbeats let us suspend elapsed time when everyone closes the tab.
+   // A player still watching the table keeps the existing timers running.
+   const running=r.phase==='play'&&r.pausedAt==null
+   const heartbeat=r.queue[0]?.until!=null?1000:5000
+   const gap=now-row.touched
+   const waking=running&&gap>heartbeat*2+1500
+   if(waking)shiftClocks(r,gap)
    const inTime=c.action==='choose'&&r.queue[0]?.until&&now<r.queue[0].until
-   const advanced=c.action!=='join'&&c.action!=='leave'&&c.action!=='preferences'&&!inTime&&tick(r,now)
+   const advanced=['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
    if(!advanced){
-    if(c.action==='view')return send(c.step===r.step?{same:true,now}:view(r,guest,now))
-    apply(r,guest,c,now)
+    if(c.action==='view'){
+     if(!waking){
+      if(running&&gap>=heartbeat)await db.prepare('UPDATE rooms SET touched=? WHERE code=? AND stamp=? AND touched=?').bind(now,r.code,row.stamp,row.touched).run()
+      return send(c.step===r.step?{same:true,now}:view(r,guest,now))
+     }
+    }else apply(r,guest,c,now)
+    if(waking&&['view','join','rejoin','preferences'].includes(c.action))r.step++
    }
    const stamp=id()
    const writes=[db.prepare('UPDATE rooms SET data=?, stamp=?, touched=? WHERE code=? AND stamp=?').bind(JSON.stringify(r),stamp,now,r.code,row.stamp)]

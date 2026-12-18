@@ -487,3 +487,50 @@ test('A save in hand remains separate from a legal Clone of a discarded save',()
   assert.equal(r.active,p[1].id)
  }
 })
+
+test('paused Nope windows preserve each remaining deadline, including automatic passes',()=>{
+ const {r,p,act,play,s,reject}=table()
+ p[0].hand=hand('see')
+ p[1].hand=hand('nope')
+ p[2].prefs={rules:{see:'always'},delay:5}
+ play(0)
+ const now=r.time, old=s(1).prompt.until, auto=s(2).prompt.passAt
+ const before=structuredClone(r.deck)
+ const step=r.step
+ apply(r,'P0',{action:'pause',step},now+1200)
+ assert.equal(s(1).prompt,null)
+ reject(()=>act(1,'choose',{v:'nope',window:old}))
+ const later=now+86400000
+ assert.equal(tick(r,later),false)
+ apply(r,'P0',{action:'resume',step:r.step},later)
+ assert.equal(s(1).prompt.until-later,old-now-1200)
+ assert.equal(s(2).prompt.passAt-later,auto-now-1200)
+ assert.deepEqual(r.deck,before)
+ assert.throws(()=>apply(r,'P1',{action:'choose',step,window:old,v:'nope'},later+1),Invalid)
+ assert(tick(r,later+3900))
+ assert.equal(s(2).prompt,null)
+ apply(r,'P1',{action:'choose',step:r.step,window:s(1).prompt.until,v:'pass'},later+4000)
+ assert.deepEqual(s(0).prompt.cards,before.slice(0,3))
+ assert.equal(s(1).prompt,null)
+})
+test('a paused private Defuse and a bot turn cannot autoplay until resumed',()=>{
+ const {r,p,act,s}=table()
+ p[0].hand=hand('zombie')
+ r.deck.unshift('boom')
+ act(0,'draw')
+ const prompt=s(0).prompt
+ assert.equal(prompt.kind,'danger')
+ act(0,'pause')
+ assert.equal(tick(r,8e8),false)
+ apply(r,'P0',{action:'resume',step:r.step},8e8)
+ assert.equal(s(0).prompt.kind,'danger')
+ assert.equal(s(1).prompt,null)
+ assert.equal(s(0).prompt.until-8e8,119999)
+ p[0].bot=true
+ r.host=p[1].id
+ apply(r,'P1',{action:'pause',step:r.step},8e8+200)
+ assert.equal(tick(r,9e8),false)
+ apply(r,'P1',{action:'resume',step:r.step},9e8)
+ assert.equal(tick(r,9e8+500),false)
+ assert.equal(tick(r,9e8+1000),true)
+})

@@ -472,10 +472,19 @@ function botTurn(r:Room,p:Seat){
   play(r,p,[i],p.hand[i].k==='god'?pick(godOptions(r,p)):undefined)
  }else draw(r,p)
 }
+// Freeze each independent deadline, including individual automatic passes.
+export function shiftClocks(r:Room,ms:number){
+ if(ms<=0)return
+ r.time+=ms
+ for(const j of r.queue){
+  if(j.until!==undefined)j.until+=ms
+  if(j.auto)for(const id of Object.keys(j.auto))j.auto[id]+=ms
+ }
+}
 // Progress is clocked by room polls. A compare-and-swap in the storage layer
 // allows only one client to advance a bot or time out the same decision.
 export function tick(r:Room,now:number){
- if(r.phase!=='play')return false
+ if(r.phase!=='play'||r.pausedAt!=null)return false
  const j=r.queue[0],age=now-r.time
  if(j&&(j.type==='block'||j.type==='watch')){
    if(now<j.until!){
@@ -501,18 +510,40 @@ export function tick(r:Room,now:number){
 }
 export function apply(r:Room,guest:string,c:Command,now:number){
  const p=r.players.find(q=>q.guest===guest)
- if(c.action==='join'){
+ if(c.action==='join'||c.action==='rejoin'){
+   if(c.action==='rejoin')check(p&&!p.bot,'This browser has no saved seat in this room.')
+   const returning=p?.away||!r.host
    if(!p)join(r,guest,c)
    else {p.away=false;if(c.prefs)p.prefs=readReactions(c.prefs)}
    if(!r.host)r.host=r.players.find(q=>!bot(q))!.id
-   r.step++;return
+   if(!p||returning)r.step++
+   return
  }
  check(p&&!p.away,'Join this room first.')
  if(c.action==='preferences'){p.prefs=readReactions(c.prefs);return}
  const isHost=p.id===r.host
+ if(c.action==='pause'||c.action==='resume'){
+   check(isHost&&r.phase==='play','Only the host can pause or resume a game.')
+   check(c.step===r.step,'The table changed. Try again.')
+   if(c.action==='pause'){
+     check(r.pausedAt==null,'Already paused.')
+     r.pausedAt=now
+   }else{
+     check(r.pausedAt!=null,'Already playing.')
+     shiftClocks(r,now-r.pausedAt)
+     delete r.pausedAt
+   }
+   r.step++;return
+ }
+ check(r.pausedAt==null,'The host paused the game. Reopen the room to continue.')
  if(c.action==='leave'||c.action==='kick'){
    const out=c.action==='leave'?p:r.players.find(q=>q.id===c.target)
    check(out&&(c.action==='leave'||(isHost&&r.phase==='lobby'&&out!==p)),'Cannot remove this player.')
+   // An older client can still request a bot when the last person exits.
+   // Keep that last human seat and host instead of abandoning the table.
+   if(r.phase==='play'&&r.players.every(q=>q===out||bot(q))){
+     r.pausedAt=now;r.step++;return
+   }
    if(r.phase==='lobby')r.players=r.players.filter(q=>q!==out)
    else {out.away=true;log(r,out.name+' left the table.')}
    if(out.id===r.host)r.host=r.players.find(q=>!bot(q))?.id||''
@@ -577,6 +608,6 @@ export function view(r:Room,guest:string,now:number):View{
  const pending=j?.type==='block'?{who:j.who,target:j.aim,name:j.v||'',cards:j.seq||[],n:j.n||0,last:j.n?j.to:undefined,until:j.until!}:undefined
  return {...table,risk,pending,players:players.map(({guest,hand,cause,deaths,prefs,...q})=>({...q,count:hand.length,marks:hand.filter(c=>c.mark).map(c=>c.k),god:hand.some(c=>c.k==='god')})),
   now,me:p.id,hand:p.hand,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
-  log:log.filter(e=>!e.for||e.for===p.id).map(({for:recipient,...e})=>e),prompt:prompt(r,p),waiting,focus,
-  legal:p.hand.map(c=>legal(r,p,c.k)),choices:has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
+  log:log.filter(e=>!e.for||e.for===p.id).map(({for:recipient,...e})=>e),prompt:r.pausedAt==null?prompt(r,p):null,waiting,focus,
+  legal:p.hand.map(c=>r.pausedAt==null&&legal(r,p,c.k)),choices:has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
 }
