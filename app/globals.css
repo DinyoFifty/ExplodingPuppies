@@ -360,3 +360,79 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 @media(max-width:388px){
  .exitButton span{display:none}.exitButton{width:39px;padding:0}.nav .roomid{letter-spacing:.055em;padding:0 7px}
 }
+
+/* Public table activity. No pointer targets or layout shifts from flights. */
+.flights{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:9}
+.flyingCard{position:absolute;left:0;top:0;width:clamp(47px,6vw,68px);opacity:0;filter:drop-shadow(0 7px 4px #071d3040)}
+.flyingCard .face,.flyingCard .back{border-width:2px}
+.playerchip.active .position{animation:takeSeat .32s ease-out}
+@keyframes takeSeat{0%{transform:translateY(3px) scale(.95)}45%{transform:translateY(-3px) scale(1.09)}100%{transform:none}}
+.chainStrip,.ownEffects{display:flex;color:#ffde8d;gap:5px;width:100%;margin-top:8px;justify-content:flex-start;font-size:.91rem}
+.chainStrip{background:#401f2da6;border:1px solid #ff946166;border-radius:13px;padding:4px 9px}
+.chainStrip strong{white-space:nowrap}
+.links{flex:1;display:flex;gap:7px;align-items:center;overflow:auto;scrollbar-width:none}
+.links>span,.ownEffects>span{display:flex;align-items:center;padding:3px 7px;gap:5px;background:#fff1cd;color:var(--ink);border-radius:9px;white-space:nowrap;font-weight:950}
+.links>span>span{overflow:hidden;text-overflow:ellipsis;max-width:91px}
+.links .spent{opacity:.6}
+.chainStrip .cardArt,.ownEffects .cardArt{width:24px}
+.chainDetail{padding:12px 14px 5px;border-radius:14px;background:#ffe2a0;margin-bottom:15px}
+.chainDetail>div{display:flex;align-items:center;gap:8px;padding:6px 0;overflow-wrap:anywhere}
+.chainDetail>div:last-child{border-top:2px solid #89602a55}
+.chainDetail b{margin-left:auto;font-size:1.2rem}
+.ownEffects{flex-wrap:wrap;font-size:.84rem}
+.ownEffects>span{background:#0b283e;color:var(--cream);border:1px solid #79dfd377}
+.option small{margin-left:auto;font-size:.8rem}
+
+/* Post-game summaries and opt-in card feedback. */
+.roundReview{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.roundReview h3{font-size:1.32rem;margin:5px 0 0}
+.roundReview small{color:#384f58;line-height:1.35}
+.roundReview select{width:100%;min-width:0;min-height:44px;border:2px solid var(--ink);border-radius:11px;font-weight:850;padding:7px;background:#fffaf0;font-size:1rem;text-overflow:ellipsis}
+.reviewTabs{display:flex;background:#e6d3ab;border:2px solid var(--ink);border-radius:14px;padding:3px}
+.reviewTabs button{flex:1;padding:9px 0;border-radius:9px;white-space:nowrap}
+.roundReview [aria-pressed=true]{background:var(--teal);color:white;border-color:var(--ink)}
+.reviewFilters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.reviewFilters select:first-child{grid-column:1/-1}
+.reviewProgress{background:#0d4854;border-radius:13px;padding:12px;color:#ffecbc}
+.reviewProgress small{color:white}
+.reviewProgress>div:nth-child(2){height:8px;border-radius:6px;margin:7px 0 9px;background:#072838;overflow:hidden}
+.reviewProgress i{display:block;height:100%;background:var(--gold)}
+.roundGrid>div{padding:11px 2px}
+.roundGrid>div b{font-size:clamp(1.15rem,5.4vw,1.55rem);white-space:nowrap}
+.roundGrid small{font-size:.81rem}
+.waitReport{display:grid;gap:6px;border-radius:12px;background:#cef0da;border:1px solid #568377;padding:12px 13px}
+.waitTimes{display:flex;gap:15px;flex-wrap:wrap;font-size:.91rem}
+.waitTimes b{display:block;color:#144740;font:1.5rem var(--display)}
+.reviewLine{display:flex;gap:8px;align-items:center;border-top:1px solid #8b76474f;padding-top:9px}
+.reviewLine b{margin-left:auto;white-space:nowrap}
+.rate{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.rate .big{font-size:1.15rem;min-height:46px;margin:0}
+.rate .row{gap:7px}
+.ratingTags{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap}
+.ratingTags .pill{padding:8px 5px;font-size:clamp(.79rem,3.4vw,.9rem);flex:auto}
+.rate small:empty{display:none}
+.finish .big{margin-top:10px}
+
+/* Face-down hands are drawn from public counts only. */
+.face[data-card=curse] .cardName{font-size:min(15.1cqw,1.28rem);letter-spacing:-.025em}
+.curseFlag{color:#f1b8ff}
+.active .curseFlag{color:#5e156d}
+.blindHand{max-width:790px;margin:14px auto;border:2px solid #cd87f7;border-radius:19px;padding:17px 20px;box-shadow:0 4px 0 #060f28;background:radial-gradient(ellipse at 8% 0,#653f8b,#2e2047 70%);color:#fff2d3;text-align:center}
+.blindIntro{display:flex;align-items:center;text-align:left;justify-content:center;gap:14px}
+.blindIntro .cardArt{width:86px;filter:drop-shadow(0 4px 0 #1e103966)}
+.blindIntro h3{color:#ffdb71;font-size:1.75rem}
+.blindIntro p{max-width:425px;line-height:1.3;margin-top:4px}
+.blindAction{max-width:420px;display:grid;gap:8px;margin:11px auto 0}
+.blindAction .big{margin:0;font-size:1.23rem;min-height:48px}
+.blindHand small{color:#f6dfff}
+.blindBacks{display:flex;justify-content:center;min-height:78px;margin:15px auto 4px;padding:0 8px}
+.blindBacks>div{width:clamp(53px,10vw,79px);flex:none;transform:rotate(-5deg)}
+.blindBacks>div+div{margin-left:clamp(-39px,-5vw,-26px)}
+.blindBacks .back{background:#553388;box-shadow:inset 0 0 0 3px #ffe8a9,0 3px 0 #191131}
+.blindBacks .back>div{background:repeating-conic-gradient(#9557c7 0 10deg,#7447af 10deg 20deg)}
+@media(max-width:580px){
+ .blindHand{padding:12px 12px 14px}
+ .blindIntro{gap:10px}.blindIntro .cardArt{width:65px}
+ .blindIntro h3{font-size:1.45rem}.blindIntro p{font-size:.91rem}
+ .blindBacks>div+div{margin-left:-31px}
+}

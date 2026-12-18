@@ -12,6 +12,28 @@ If the repository is missing from the picker, clone it with GitHub Desktop while
 
 Use one branch per change. Pull the latest main before starting. Check the diff together before merging. A GitHub merge updates this repository only. The site owner publishes the reviewed changes separately from the original Exploding Puppies project in ChatGPT Sites. To publish, ask ChatGPT on the owner account to compare the merged pull request with the current site, apply the approved changes, keep the existing hosting identity, database and audience, test, and publish.
 
+## Curse of the Dog Butt
+
+In Game setup, the host can enable this independent switch before the deal. It starts off. The deck gets one copy for 2 to 5 players or two for 6 to 10. The other card counts stay the same. Curse targets one living, uncursed rival and can be Noped before it lands.
+
+A cursed player may draw normally or risk one random play. The server hides their hand, discards illegal attempts and only permits valid effects. An off-turn attempt needs a legal NOW card. A blind Nope or Clairvoyance attempt can waste a card. God Dog allows a legal action or automatically saves a player if flipped during a blind save. Clone needs a legal discard.
+
+Death and revival preserve the curse. Feed the Dead gives face-down cards. Grave Robber takes a random contribution. A safe draw, a successful blind save or returning a first-drawn Imploding Puppy face up restores sight. Drawing a face-up Imploding Puppy still eliminates the player.
+
+The matching dog names are Dog-O-Lantern, Franken Dog, Electro Dog and Vampire Dog. Their existing card keys stay stable for saved games. Feral Dog is unchanged.
+
+Run `npm run simulate -- --curse` for 704 additional simulations with the switch on.
+
+## Round reports and playtesting
+
+Open Round stats & feedback after a game or from My stats. Each player can save, change or remove one card rating per completed round. Other participants see the totals without player names. Your held and played cards stay private. The Trends tab separates solo play from games with at least two human seats. Filter by player count and Zombie mode. Review a sample of 20 to 30 multiplayer games before adjusting the deck.
+
+The game measures human seats from elimination until revival or round end, skipping pauses and the final elimination. A new elimination after a revival counts as a new wait. Older rooms still score normally. Detailed reports start with rounds dealt after the upgrade.
+
+Attack chains remain uncapped. Tap the chain for the full breakdown. Bots use private information from their own seat, forget positions when the pile is shuffled, and favor the longest waiting player when reviving. The bot timers, deck quantities and revival rules are unchanged.
+
+Run `npm run downtime` to compare 600 simulated rounds per table size at 3, 5, 8 and 10 seats. The output counts turn changes, including waits that end without revival. Bot games cannot predict how long your friends take to play.
+
 ## Barking Puppies
 
 New rooms have this expansion on by default. The host can change it in Game setup before the next round. Bots count toward the table size. With Full deck turned on, a two- or three-player table uses the five-player quantities.
@@ -63,6 +85,8 @@ npm run db:local
 npm run dev
 ~~~
 
+If you already have a local database from version 8, run `npm run build` and then `npm run db:reviews` once before restarting development. A fresh database gets both migrations via `npm run db:local`.
+
 The build produces the local worker configuration. Run the database command once per fresh development database. Open the local address printed by the dev server. Create a room and add a bot. For another human seat, use another browser profile and enter the room code. For additional test coverage, run `npm run simulate` to play 704 bot rounds across player counts and expansion settings.
 
 ## Where to make changes
@@ -70,7 +94,8 @@ The build produces the local worker configuration. Run the database command once
 | Area | Files |
 | --- | --- |
 | Card definitions, deck scaling, shared types | `game/model.ts` |
-| Rules, actions, private views and bots | `game/engine.ts` |
+| Rules, actions, private views and bots | `game/engine.ts`, `game/memory.ts` |
+| Round reports and table effects | `game/rounds.ts`, `app/reviews.tsx`, `app/effects.tsx` |
 | Guest authentication and saved room state | `game/service.ts`, `app/api/game/route.ts` |
 | Home screen, lobby, table and prompts | `app/page.tsx`, `app/ui.tsx`, `app/play.tsx` |
 | Layout and artwork | `app/globals.css`, `app/artwork.ts`, `public/cards/` |

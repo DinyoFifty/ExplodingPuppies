@@ -14,7 +14,9 @@
     "db:generate": "drizzle-kit generate",
     "test": "node --test tests/artwork.mjs tests/cards.mjs tests/rules.mjs tests/service.mjs",
     "simulate": "node tests/simulate.mjs",
-    "db:local": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_nosy_beast.sql"
+    "db:local": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_nosy_beast.sql && npm run db:reviews",
+    "db:reviews": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_round_reviews.sql",
+    "downtime": "node tests/downtime.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

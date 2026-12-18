@@ -4,7 +4,9 @@ import {handle} from '../game/service.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 const sqlite=new DatabaseSync(':memory:')
-sqlite.exec(readFileSync('./drizzle/0000_nosy_beast.sql','utf8'))
+for(const entry of JSON.parse(readFileSync('./drizzle/meta/_journal.json','utf8')).entries){
+ sqlite.exec(readFileSync('./drizzle/'+entry.tag+'.sql','utf8'))
+}
 const db={
  prepare(sql){const q=sqlite.prepare(sql);return {bind(...args){return {first:async()=>q.get(...args),all:async()=>({results:q.all(...args)}),run:()=>({meta:q.run(...args)})}}}},
  async batch(ops){sqlite.exec('BEGIN');try{const rows=ops.map(q=>q.run());sqlite.exec('COMMIT');return rows}catch(e){sqlite.exec('ROLLBACK');throw e}}
@@ -315,4 +317,89 @@ test('A saved Raising Heck choice stays private and a simultaneous submission tr
  assert.deepEqual(after.deck,['boom','up'])
  assert.equal(after.discard.filter(k=>k==='take').length,1)
  assert(!JSON.stringify(await api(2,'view')).includes('dog4'))
+})
+test('Round feedback is limited to the guest’s finished games, is replaceable and keeps other hands private',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(1,'join',{name:'Friend'})
+ const game=await api(0,'start')
+ const r=state()
+ r.deck=['up'];r.players[0].hand=[{k:'swap',id:'test'}]
+ r.study.users[r.players[0].id].held=['swap']
+ r.study.users[r.players[1].id].held=['attack']
+ r.players[1].hand=[{k:'attack',id:'second'}]
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const match=r.match,rating={card:'attack',tag:'strong'}
+ await api(0,'rate',{match,rating},400)
+ wait(2100)
+ const end=await api(0,'draw',{step:game.step})
+ assert.equal(end.phase,'end')
+ assert(!end.study&&!end.known)
+ await api(2,'rate',{match,rating},400)
+ await api(0,'rate',{match,rating:{card:'haunt',tag:'strong'}},400)
+ await api(0,'rate',{match,rating:{card:'attack',tag:'custom'}},400)
+ const [mine]=(await api(0,'rate',{match,rating})).recent
+ assert.deepEqual(mine.mine,rating)
+ assert.equal(mine.people,2)
+ assert.equal(mine.ms,2100)
+ assert.deepEqual(mine.held,['swap'])
+ assert.equal(mine.waits.count,0)
+ const [theirs]=(await api(1,'stats')).recent
+ assert(!theirs.mine);assert.deepEqual(theirs.ratings,[rating]);assert.deepEqual(theirs.held,['attack'])
+ const updated={card:'skip',tag:'frustrating'}
+ assert.deepEqual((await api(0,'rate',{match,rating:updated})).recent[0].ratings,[updated])
+ assert.deepEqual((await api(0,'rate',{match,rating:null})).recent[0].ratings,[])
+ assert.deepEqual((await api(2,'stats')).recent,[])
+ assert.equal((await api(0,'stats')).games,1)
+})
+test('A saved round dealt before reporting still resumes and scores without inventing playtest data',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(0,'bot')
+ const game=await api(0,'start'),r=state()
+ delete r.study;r.deck=['up']
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const end=await api(0,'draw',{step:game.step})
+ assert.equal(end.phase,'end')
+ const stats=await api(0,'stats')
+ assert.equal(stats.games,1);assert.deepEqual(stats.recent,[])
+})
+test('Thirty solo games never displace friends from the multiplayer playtest sample',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Tester'})).code
+ const guest=state().players[0].guest
+ const add=sqlite.prepare('INSERT INTO results (guest,match,win,score,draws,blasts,tricks,review,finished) VALUES(?,?,0,0,0,0,0,?,?)')
+ for(let i=0;i<65;i++)add.run(guest,crypto.randomUUID(),JSON.stringify({people:i<32?2:1}),i)
+ const games=(await api(0,'stats')).recent
+ assert.equal(games.length,60)
+ assert.equal(games.filter(g=>g.people===1).length,30)
+ assert.equal(games.at(-1).finished,2)
+ assert.equal(games[0].finished,64)
+})
+test('A saved curse never discloses a held card or takes a client-selected slot after rejoining',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(1,'join',{name:'Friend'})
+ await api(0,'curse')
+ const v=await api(0,'start')
+ const r=state()
+ r.players[0].hand=[{k:'curse',id:'curse-card'}]
+ r.players[1].hand=[{k:'now',id:'hidden-item'}]
+ r.deck=['dog6','boom']
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const used=await api(0,'play',{step:v.step,slots:[0],target:r.players[1].id})
+ assert(used.players[1].cursed)
+ const paused=await api(0,'pause',{step:used.step})
+ wait(day)
+ const rejoined=await api(1,'rejoin')
+ assert(rejoined.players[1].cursed)
+ assert.deepEqual(rejoined.hand,[])
+ assert(!JSON.stringify(rejoined).includes('hidden-item'))
+ const resume=await api(0,'resume',{step:paused.step})
+ await api(1,'shuffleNow',{match:v.match,cardId:'hidden-item'},400)
+ await api(1,'play',{step:resume.step,slots:[0]},400)
+ const flipped=await api(1,'blind',{step:resume.step})
+ assert(flipped.players[1].cursed)
+ assert.equal(flipped.top,'now')
+ assert.equal(flipped.players[1].count,0)
 })

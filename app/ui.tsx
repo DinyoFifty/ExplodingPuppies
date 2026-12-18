@@ -135,7 +135,7 @@ function Switch({name,hint,on,disabled,click,children}:{name:string;hint:string;
 }
 export function DeckList({r}:{r:View}){
  const n=Math.max(2,r.players.length)
- const pool=counts(r.packs,n,r.full,r.revive,r.phase!=='lobby'&&!r.balanced)
+ const pool=counts(r.packs,n,r.full,r.revive,r.phase!=='lobby'&&!r.balanced,r.curse)
  const keys=Object.keys(pool) as Key[]
  const total=Object.values(pool).reduce((s,q)=>s+q,0)
  const reserve=pool.tower?towerSize:0
@@ -149,7 +149,7 @@ export function DeckList({r}:{r:View}){
 }
 export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;busy:boolean}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(r.packs), locked=!host||busy
- const size=Object.values(counts(r.packs,Math.max(n,2),r.full,r.revive)).reduce((a,b)=>a+b,0)
+ const size=Object.values(counts(r.packs,Math.max(n,2),r.full,r.revive,false,r.curse)).reduce((a,b)=>a+b,0)
  return <section className="lobby">
   <div className="paper roster">
    <Share r={r}/>
@@ -172,6 +172,7 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
    <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} disabled={locked} click={()=>send({action:'revive'})}><CardArt k="zombie"/></Switch>
    <div className="tag">Expansions</div>
    {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} disabled={locked} click={()=>send({action:'pack',pack:k})}><CardArt k={k==='good'?'arm':k}/></Switch>)}
+   <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} disabled={locked} click={()=>send({action:'curse'})}><CardArt k="curse"/></Switch>
    <details className="more"><summary>More settings</summary>
      <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} click={()=>send({action:'meter'})} disabled={locked}/>
      <Switch name="Special combos" hint="Play matching pairs and triples. Defuses are save-only." on={r.combos} click={()=>send({action:'combos'})} disabled={locked}/>
@@ -215,6 +216,15 @@ export function Help({r}:{r:View|null}){
  <li><strong>Make a match.</strong> Pick a dog and a matching card to steal. A Feral Dog can stand in for any matching dog. Special combos allow other matching pairs and let you name a card with three of a kind. You can’t spend a Defuse or Zombie Defuse in a pair or triple, even with Clone. Choose a target before you commit. A combo skips the printed actions.</li>
  <li><strong>React fast.</strong> When someone plays a card, check who they targeted. You have up to {r?.reaction??10} seconds to play Nope or pass. A second Nope cancels the first. Use Nope preferences to pick which plays ask you.</li>
  </ol>
+ <details className="more"><summary>Curse of the Dog Butt · {r?.curse?'On':'Optional'}</summary>
+  <div className="helpintro"><CardArt k="curse"/><strong>The host can turn this on in Game setup. One copy for 2 to 5 players, two for 6 to 10.</strong></div>
+  <p>Choose a living rival who isn’t cursed. They can Nope it first. If it lands, their hand gets shuffled and hidden. Attacking or skipping won’t lift it.</p>
+  <p><b>Play blind.</b> Draw normally or risk a random card. A legal play works as usual. You lose an invalid card. Outside your turn you can try a random NOW card. To react, try a blind Nope or Clairvoyance, or pass to keep your hand.</p>
+  <p><b>Break the curse.</b> Draw safely or save yourself. If you explode, flip one card at a time until you find a save or run out. Flipping a hidden bomb means you need another save. A face-down Imploding Puppy clears the curse when you put it back. A face-up one still kills you.</p>
+  <p><b>Zombie rules.</b> Death and revival leave you cursed. Play blind while out. Grave Robber takes a random card. Cards from Feed the Dead stay hidden. After revival you still need a successful draw.</p>
+  <p><b>Special cards.</b> A random Clone copies a legal top discard. God Dog lets you choose a legal action or saves you automatically on a blind save. You can’t select it yourself. Armageddon plays normally. Winning God Dog won’t cure you.</p>
+  <p><b>Passing cards.</b> Give and contribute at random. You can see a Favor or intercepted card briefly. Passing your own draw to I’ll Take That breaks the curse. Marks, God Dog, face-up Barking Puppies and the Tower stay visible to rivals.</p>
+ </details>
  <details className="more"><summary>Expansions and timing</summary>
  <p><b>Imploding Puppies.</b> Hide the first one face up. The next person to draw it dies immediately.</p>
  <p><b>Streaking Puppies.</b> Hide one Exploding Puppy in your hand. If your Streaking Puppy leaves, you must save yourself. The second bomb still goes off.</p>

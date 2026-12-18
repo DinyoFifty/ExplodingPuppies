@@ -2,7 +2,9 @@
 import {useEffect,useRef,useState} from 'react'
 import {type View,type Command,type Stats,type SavedRoom,label} from '../game/model'
 import {Header,Scene,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
-import {Board,HistoryPanel,Winner,type ReceivedView} from './play'
+import {Reviews} from './reviews'
+import {cueSound} from './effects'
+import {Board,HistoryPanel,Winner,outFor,type ReceivedView} from './play'
 import {Preferences,options,type Options} from './preferences'
 
 const read=(k:string)=>{try{return localStorage.getItem('ep.'+k)||''}catch{return ''}}
@@ -21,7 +23,7 @@ function chime(notes:number[]){
   })
  }catch{}
 }
-const titles:Record<string,string>={help:'How to play',stats:'My stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',prefs:'Nope preferences'}
+const titles:Record<string,string>={help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',prefs:'Nope preferences'}
 export default function Home(){
  const [prefs,setPrefs]=useState<Options>(()=>options())
  function remember(o:Options){setPrefs(o);save('preferences',JSON.stringify(o))}
@@ -42,8 +44,11 @@ export default function Home(){
    }
    if(!prev||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt||v.prompt)show('')
    if(audioOn.current&&v.pausedAt==null){
+    const cue=prev?.match===v.match&&prev?.pausedAt==null&&prev?.phase==='play'
+       ?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq||0)).reverse().map(cueSound).find(Boolean):undefined
     if(v.phase==='end'&&v.phase!==prev?.phase)chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
     else if(v.prompt?.kind==='danger')chime([240,170,110])
+    else if(cue)chime(cue)
     else if(v.prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))chime([523,784])
     else if(v.players.length!==prev?.players.length)chime([392,523])
    }
@@ -138,9 +143,11 @@ export default function Home(){
   return()=>{stop=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll)}
  },[r?.code])
  useEffect(()=>{
-  if(modal!=='stats')return
+  if(modal!=='stats'&&modal!=='review')return
   setFail(false);setStats(null)
-  request<Stats>({action:'stats'}).then(setStats).catch(()=>setFail(true))
+  let current=true
+  request<Stats>({action:'stats'}).then(s=>{if(current)setStats(s)}).catch(()=>{if(current)setFail(true)})
+  return ()=>{current=false}
  },[modal])
  useEffect(()=>{if(error&&r){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,r?.code])
  const close=()=>show('')
@@ -149,10 +156,14 @@ export default function Home(){
   <Header room={r} show={show} sound={sound} toggle={()=>{if(!sound)chime([523,784]);save('mute',sound?'1':'0');audioOn.current=!sound;setSound(!sound)}}/>
   {!r?home&&!resume?<Landing send={send} name0={home.name} dog0={home.dog} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><img src="/puppies.webp" alt="Exploding Puppies"/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={busy} home={reset} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board key={r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal'} r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}
-   {modal==='stats'&&<StatsPanel s={stats} fail={fail}/>}
+   {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
+   {modal==='review'&&(stats?<Reviews list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
+     const data=await request<Stats>({action:'rate',match,rating})
+     setStats(data)
+   }}/>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
    {modal==='prefs'&&<Preferences initial={prefs} busy={busy} onSave={async o=>{
      if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
    }}/>}
@@ -160,7 +171,8 @@ export default function Home(){
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {r&&modal==='history'&&<HistoryPanel r={r}/>}
-   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?'Out · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
+   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
+    {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
     {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left</small>}
     {p.claim&&<small className="historyRow"><CardArt k="take"/>Next draw goes to {p.claim.by===r.me?'you':r.players.find(q=>q.id===p.claim?.by)?.name}</small>}
     {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up</small>}

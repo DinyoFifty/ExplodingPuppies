@@ -9,8 +9,8 @@ export const inks: Record<Key,string> = {
   clone:'#08aeb5', dig:'#dd8b3b', bottom:'#80b73b', swap:'#efa233',
   boom:'#fc423f', implode:'#8854dd', up:'#ff3882', zombie:'#22b66e', defuse:'#10b27b',
   streak:'#f074af', arm:'#f15c24', god:'#f1b91a', devil:'#f3453f',
-  dog4:'#e88721', dog5:'#927872', dog6:'#83bd23', dog7:'#975cb5', feral:'#ee6389',
-  grave:'#8052ba', feed:'#30ba96', garbage:'#9cbd3c', mark:'#faaf38',
+  dog4:'#e88721', dog5:'#30ba87', dog6:'#83bd23', dog7:'#975cb5', feral:'#ee6389',
+  curse:'#a638d4',grave:'#8052ba', feed:'#30ba96', garbage:'#9cbd3c', mark:'#faaf38',
   heck:'#ff7a31',take:'#9752dc',bark:'#fa633a',tower:'#677ce0',personal:'#fd942c',share:'#18bcac',alterNow:'#0babe5',potluck:'#e45989'
 }
 const lines:Partial<Record<Key,string>>={
@@ -19,7 +19,7 @@ const lines:Partial<Record<Key,string>>={
   alter:'Alter the\nFuture',alter5:'Alter the\nFuture',alterNow:'Alter the\nFuture',
   take:'I’ll Take\nThat',heck:'Raising\nHeck',tower:'Tower of\nPower',share:'Share the\nFuture',
   swap:'Swap Top\nand Bottom',bottom:'Draw from\nthe Bottom',
-  dog4:'Dog-O-\nLantern',dog5:'De-Dog-\nIpated',dog7:'Vampire\nDog'
+  dog4:'Dog-O-\nLantern',dog5:'Franken\nDog',dog6:'Electro\nDog',curse:'Curse of the\nDog Butt',dog7:'Vampire\nDog'
 }
 export function cardPrint(k:Key,revive:boolean){
   const name=label(k,revive)

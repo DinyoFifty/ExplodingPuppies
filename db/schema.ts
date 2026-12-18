@@ -12,5 +12,8 @@ export const results = sqliteTable("results", {
   score: integer("score").notNull(),
   draws: integer("draws").notNull(),
   blasts: integer("blasts").notNull(),
-  tricks: integer("tricks").notNull()
-}, (r)=>[primaryKey({columns:[r.guest,r.match]})]);
+  tricks: integer("tricks").notNull(),
+  review: text("review"),
+  feedback: text("feedback"),
+  finished: integer("finished")
+}, (r)=>[primaryKey({columns:[r.guest,r.match]}),index("results_match").on(r.match),index("results_recent").on(r.guest,r.finished)]);

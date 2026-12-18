@@ -1,7 +1,22 @@
 import {createRoom,roomCode,view,apply,tick,id,Invalid,check,shiftClocks,type Room} from './engine.ts'
-import {saveDays,type Command,type SavedRoom} from './model.ts'
+import {report} from './rounds.ts'
+import {saveDays,tags,type Review,type Recent,type Command,type SavedRoom} from './model.ts'
 const lifetime=saveDays*86400000
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
+type Entry={match:string;review:string;finished:number;feedback:string|null;votes:string}
+async function recent(db:D1Database,guest:string,solo:boolean){
+ // Never return anyone else's hand usage, guest ID or individual results.
+ // A solo practice streak shouldn't displace the last 30 games with friends.
+ const rows=await db.prepare(`SELECT r.match,r.finished,r.review,r.feedback,
+   (SELECT json_group_array(v.feedback) FROM results v WHERE v.match=r.match AND v.feedback IS NOT NULL) AS votes
+   FROM results r WHERE r.guest=? AND r.finished IS NOT NULL
+   AND (json_extract(r.review,'$.people')=1)=? ORDER BY r.finished DESC LIMIT 30`)
+   .bind(guest,Number(solo)).all<Entry>()
+ return rows.results.map(({match,review,finished,feedback,votes}):Recent=>({
+   ...JSON.parse(review),match,finished,mine:feedback?JSON.parse(feedback):undefined,
+   ratings:JSON.parse(votes).map((s:string)=>JSON.parse(s))
+ }))
+}
 export async function handle(request:Request,db:D1Database){
  try{
   check(request.headers.get('content-type')?.startsWith('application/json'),'JSON required.')
@@ -26,8 +41,19 @@ export async function handle(request:Request,db:D1Database){
     ORDER BY touched DESC LIMIT 12`).bind(now-lifetime,guest,guest).all<SavedRoom>()
    return send({rooms:found.results})
   }
-  if(c.action==='stats'){
-   return send(await db.prepare('SELECT COUNT(*) games, COALESCE(SUM(win),0) wins, COALESCE(SUM(draws),0) draws, COALESCE(SUM(score),0) saves, COALESCE(SUM(tricks),0) tricks, COALESCE(SUM(blasts),0) deaths FROM results WHERE guest=?').bind(guest).first())
+  if(c.action==='rate'){
+   check(typeof c.match==='string'&&c.match.length===36,'Choose a completed game.')
+   const row=await db.prepare('SELECT review FROM results WHERE guest=? AND match=?').bind(guest,c.match).first<{review:string|null}>()
+   check(row?.review,'Choose a game you played.')
+   const summary:Review=JSON.parse(row.review),vote=c.rating
+   check(vote===null||vote&&typeof vote.tag==='string'&&Object.hasOwn(tags,vote.tag)&&summary.pool.includes(vote.card),'Choose a card and a reason from this game.')
+   const raw=vote?JSON.stringify({card:vote.card,tag:vote.tag}):null
+   await db.prepare('UPDATE results SET feedback=? WHERE guest=? AND match=?').bind(raw,guest,c.match).run()
+  }
+  if(c.action==='stats'||c.action==='rate'){
+   const lifetimeStats=await db.prepare('SELECT COUNT(*) games, COALESCE(SUM(win),0) wins, COALESCE(SUM(draws),0) draws, COALESCE(SUM(score),0) saves, COALESCE(SUM(tricks),0) tricks, COALESCE(SUM(blasts),0) deaths FROM results WHERE guest=?').bind(guest).first()
+   const [friends,solo]=await Promise.all([recent(db,guest,false),recent(db,guest,true)])
+   return send({...lifetimeStats,recent:[...friends,...solo].sort((a,b)=>b.finished-a.finished)})
   }
   if(c.action==='create'){
    for(let n=0;n<4;n++){
@@ -77,8 +103,9 @@ export async function handle(request:Request,db:D1Database){
    if(before==='play'&&r.phase==='end'){
     // A losing concurrent request cannot record results for its own alternative outcome.
     for(const p of r.players.filter(q=>!q.bot)){
-     writes.push(db.prepare('INSERT OR IGNORE INTO results(guest,match,win,score,draws,blasts,tricks) SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM rooms WHERE code=? AND stamp=?)')
-      .bind(p.guest,r.match,Number(r.winner===p.id),p.saves,p.draws,p.deaths,p.played,r.code,stamp))
+     const review=report(r,p)
+     writes.push(db.prepare('INSERT OR IGNORE INTO results(guest,match,win,score,draws,blasts,tricks,review,finished) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM rooms WHERE code=? AND stamp=?)')
+      .bind(p.guest,r.match,Number(r.winner===p.id),p.saves,p.draws,p.deaths,p.played,review?JSON.stringify(review):null,review?now:null,r.code,stamp))
     }
    }
    const [out]=await db.batch(writes)

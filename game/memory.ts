@@ -1,0 +1,44 @@
+import type {Room,Seat} from './engine.ts'
+import type {Key} from './model.ts'
+
+// A bot owns one sparse map of positions it has actually seen. Neither
+// deducing a missing card from the server deck nor sharing maps is allowed.
+export type Memory=Record<string,Record<number,Key>>
+export function remember(r:Room,p:Seat,keys:Key[],offset=0){
+ if(!p.bot&&!p.away)return
+ const map=(r.known??={})[p.id]??={}
+ keys.forEach((k,i)=>{map[offset+i]=k})
+}
+export function remap(r:Room,move:(i:number)=>number){
+ for(const [who,known] of Object.entries(r.known||{})){
+  const next:Record<number,Key>={}
+  for(const [pos,k] of Object.entries(known)){
+   const i=move(Number(pos))
+   if(i>=0)next[i]=k
+  }
+  r.known![who]=next
+ }
+}
+export function placement(r:Room,at:number,k:Key,witnesses:string[]){
+ for(const who of Object.keys(r.known||{}))if(!witnesses.includes(who))delete r.known![who]
+ remap(r,i=>i>=at?i+1:i)
+ for(const p of r.players)if(witnesses.includes(p.id))remember(r,p,[k],at)
+}
+export function known(r:Room,p:Seat,i=0):Key|undefined{
+ if(!i&&r.deck[0]==='up')return 'up'
+ return r.known?.[p.id]?.[i]
+}
+export const hazard=(k?:Key)=>k==='up'||k==='boom'
+export function threatens(p:Seat,k?:Key){
+ return k==='up'||(k==='boom'&&(!p.hand.some(c=>c.k==='streak')||p.hand.some(c=>c.k==='boom')))
+}
+export function arrange(p:Seat,shown:Key[],owed:number){
+ // Leave the first danger for the next player. A pending draw claim
+ // changes who will receive the first card, even in an attack chain.
+ const safe:number[]=[],danger:number[]=[]
+ shown.forEach((k,i)=>(hazard(k)?danger:safe).push(i))
+ danger.sort((a,b)=>Number(shown[b]==='up')-Number(shown[a]==='up'))
+ const gift=p.claim?danger.splice(0,1):[]
+ const mine=safe.splice(0,Math.max(0,owed-gift.length))
+ return [...gift,...mine,...danger.reverse(),...safe]
+}
