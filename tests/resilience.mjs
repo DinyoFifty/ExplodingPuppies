@@ -3,12 +3,43 @@ import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket} from '../app/transport.ts'
 import {guardClicks,stopRepeat} from '../app/input.ts'
+import {preserveRoomScroll} from '../app/room-scroll.ts'
 
 function env(){
  globalThis.document=Object.assign(new EventTarget(),{hidden:false})
  globalThis.window=new EventTarget()
  return async type=>{window.dispatchEvent(new Event(type));await Promise.resolve()}
 }
+test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
+ const fire=env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ globalThis.ResizeObserver=class{observe(){} disconnect(){}}
+ t.after(()=>{delete globalThis.getComputedStyle;delete globalThis.ResizeObserver})
+ const board=Object.assign(new EventTarget(),{clientWidth:393,clientHeight:659,scrollHeight:868,scrollTop:209})
+ const dispose=preserveRoomScroll(board)
+ // Some engines report the clamped scroll before dispatching resize.
+ board.clientHeight=1010
+ board.scrollTop=0
+ board.dispatchEvent(new Event('scroll'))
+ await fire('resize')
+ board.clientHeight=740
+ await fire('resize')
+ assert.equal(board.scrollTop,128)
+ board.clientHeight=659
+ await fire('resize')
+ assert.equal(board.scrollTop,209)
+ await fire('touchmove')
+ board.scrollTop=0
+ board.dispatchEvent(new Event('scroll'))
+ await fire('resize')
+ assert.equal(board.scrollTop,0)
+ board.scrollTop=130
+ board.dispatchEvent(new Event('scroll'))
+ dispose()
+ board.scrollTop=0
+ await fire('resize')
+ assert.equal(board.scrollTop,0)
+})
 test('Gesture recovery retries blocked audio, recovers on visibility, and drops scheduled notes on mute and exit',async()=>{
  const gesture=env()
  let calls=0,closed=0,playing=0,nodes=0

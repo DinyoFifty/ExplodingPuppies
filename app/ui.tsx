@@ -82,9 +82,11 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  }
  function go(){
   if(full||busy)return
-  if(!name.trim()){setWarn('Enter a name or roll the dice.');nameBox.current?.focus();return}
+  const nickname=limitName((nameBox.current?.value??name).trim())
+  if(!nickname){setWarn('Enter a name or roll the dice.');nameBox.current?.focus();return}
   if(join&&code.length!==7){setWarn('Enter the 7-character room code.');return}
-  setWarn('');send({action:join?'join':'create',name:name.trim(),dog,code:join?code:undefined})
+  if(nickname!==name.trim())rename(nickname)
+  setWarn('');send({action:join?'join':'create',name:nickname,dog,code:join?code:undefined})
  }
  return <section className="landing">
   <div className="hero"><h1><Logo/></h1>
@@ -104,7 +106,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    {join&&used.length>0&&!full&&<small className="fine">Taken pups are skipped.</small>}
    <label htmlFor="name">Nickname</label>
    <div className="inbox">
-   <input id="name" type="text" autoComplete="off" maxLength={100} placeholder="Enter your name" ref={nameBox} value={name} onChange={e=>rename(limitName(e.target.value))}/>
+   <input id="name" name="nickname" type="text" autoComplete="nickname" maxLength={100} placeholder="Enter your name" ref={nameBox} value={name} onChange={e=>rename(limitName(e.target.value))}/>
    <button className="roll" aria-label="Random nickname" type="button" onClick={()=>rename(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10))}><Dices/></button></div>
    {join&&<><label htmlFor="code">Room code</label><div className="inbox"><input id="code" className="codeInput" autoComplete="off" maxLength={24} placeholder="7 characters" value={code} onChange={e=>{setWarn('');setCode(normalizeCode(e.target.value).replace(/[^A-Z0-9]/g,'').slice(0,7))}}/></div></>}
    {(warn||error)&&<div role="alert" className="warning">{warn||error}</div>}

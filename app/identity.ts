@@ -15,6 +15,13 @@ export const remove=(k:string)=>{try{localStorage.removeItem('ep.'+k)}catch{}}
 const profileKey=(id:string)=>'profile.'+id
 const pendingKey=(id:string)=>'pendingProfile.'+id
 
+// A personal bookmark can prefill a fresh private tab. Never import a
+// player ID, a seat or any other profile field from the address bar.
+export function nicknameDraft(nickname:string,hash:string){
+ if(nickname||!hash.startsWith('#nickname='))return nickname
+ return limitName(cleanName(new URLSearchParams(hash.slice(1)).get('nickname')))
+}
+
 function parse(value:string,allowIdOnly=false):PlayerProfile|undefined{
  try{
   const data=decodeLocal(value)

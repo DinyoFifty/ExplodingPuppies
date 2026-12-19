@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {loadProfile,openProfile,rememberProfile,ProfileSession,save} from '../app/identity.ts'
+import {loadProfile,openProfile,rememberProfile,ProfileSession,save,nicknameDraft} from '../app/identity.ts'
 import {roomLink,retryDelay,clockOffset,remainingMs} from '../app/transport.ts'
 import {SavedRooms} from '../app/saved-rooms.ts'
 
@@ -20,6 +20,22 @@ function browser(){
 }
 const sample=()=>({playerId:crypto.randomUUID(),nickname:'Pup 🐾 + ß',avatarId:9})
 const cookie=()=>JSON.parse(decodeURIComponent(document.raw.split(';')[0].slice(11)))
+
+test('A nickname bookmark prefills a new tab without adopting a seat or overwriting a saved name',()=>{
+ browser()
+ const old=sample()
+ rememberProfile(old)
+ browser() // Safari isolates new private tabs, including both stores.
+ const fresh=loadProfile().profile
+ const hash='#nickname='+encodeURIComponent('  Maple   🐾  ')+'&playerId='+old.playerId
+ assert.equal(nicknameDraft(fresh.nickname,hash),'Maple 🐾')
+ assert.equal(nicknameDraft(old.nickname,hash),old.nickname)
+ assert.deepEqual(loadProfile().profile,fresh)
+ assert.notEqual(fresh.playerId,old.playerId)
+ assert.equal(nicknameDraft('','#room=ABCDEFG'),'')
+ assert.equal(nicknameDraft('','#nickname=12345678901234567'),'1234567890123456')
+ assert.equal(roomLink('',hash),'')
+})
 
 test('Legacy guests keep the same ID, name and pup on restart and loss of either store',()=>{
  const entries=browser(),profile=sample()

@@ -589,6 +589,17 @@ html{scrollbar-gutter:stable}
 :root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
+ /* The artwork can extend under browser chrome without adding travel to the
+    title. Only real overflow (saved rooms, a short screen or zoom) can scroll. */
+ html:has(main.home .landing),body:has(main.home .landing){
+  overflow:hidden;overscroll-behavior-y:none
+ }
+ main.home:has(.landing){
+  height:100dvh;min-height:0;overflow-y:auto;overscroll-behavior-y:none;
+  padding-bottom:var(--safe-bottom);scroll-padding-bottom:var(--safe-bottom)
+ }
+ main.home:has(dialog[open]){overflow-y:hidden}
+ main.home .nav{flex:none}
  /* Paint through the mobile viewport, including the area beyond the hand. */
  html:has(main.play,main.lobby){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
  body:has(main.play,main.lobby){background:transparent}
@@ -600,8 +611,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
-  /* Give the artwork real space behind both Safari bars. Only the hidden
-     outer canvas has an alignment point. Menu, lobby and board scroll freely. */
+  /* Only the hidden outer canvas aligns the artwork behind Safari's bars. */
   html:has(main .scene){
    --menu-top:80px;--toolbar:min(180px,30svh);
    position:relative;overflow:hidden;scroll-snap-type:y mandatory
@@ -617,7 +627,9 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   /* Continue the dotted glass above the fixed controls under Safari's status bar. */
   main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
   /* Opening a saved room must not inherit the title screen's scroll position. */
-  body:has(main.home .scene),
+  body:has(main.home .scene){
+   padding-block:var(--menu-top) var(--toolbar)
+  }
   :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
    height:calc(100dvh + var(--menu-top) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
@@ -656,6 +668,15 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   }
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
+}
+@media(max-width:735px){
+ /* Shrink only the logo before letting a tall form scroll. */
+ .landing{min-height:0;justify-content:flex-start;padding-bottom:0}
+ .landing .hero{display:flex;flex-direction:column;min-height:88px}
+ .landing h1{min-height:0;width:100%;aspect-ratio:1}
+ .landing .hero img{height:100%!important;object-fit:contain}
+ .landing .playerRange{flex:none;white-space:nowrap}
+ .landing .entry{flex:none;margin-bottom:14px}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}

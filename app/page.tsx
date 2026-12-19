@@ -12,8 +12,9 @@ import {options,type Options,type PreferenceCommand,type PreferenceRecord} from 
 import {PreferenceStore} from './preference-store'
 import {GameAudio} from './audio'
 import {guardClicks,stopRepeat} from './input'
+import {preserveRoomScroll} from './room-scroll'
 
-import {read,save,openProfile,ProfileSession} from './identity'
+import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
 import {SavedRooms} from './saved-rooms'
 import {acceptSnapshot,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
@@ -216,7 +217,12 @@ function Game(){
   if(c.action==='choose'&&c.v==='pass')audio.effect('pass')
   else if(c.action!=='arrange')audio.chime([380])
   try{
-   if(!prev)void identity.current!.flush()
+   if(!prev){
+    const profile=identity.current!
+    // Bookmark and browser autofill drafts can reach submit without a keystroke.
+    if((c.action==='create'||c.action==='join')&&!profile.latest().nickname)profile.edit({nickname:c.name})
+    void profile.flush()
+   }
    // Bind the tap to the decision the user saw, even if a bot-only
    // render is waiting for the next animation frame.
    const numbered=prev?.leaseEpoch&&!claim&&!prev.spectator
@@ -277,7 +283,10 @@ function Game(){
    }
    const muted=read('mute')==='1'
    const disposeAudio=audio.mount(!muted)
-   const visibility=()=>debug('visibilitychange',document.visibilityState)
+   const visibility=()=>{
+    debug('visibilitychange',document.visibilityState)
+    if(document.hidden)void session?.flush()
+   }
    document.addEventListener('visibilitychange',visibility)
    function network(){setDisconnected(!navigator.onLine)}
    window.addEventListener('offline',network)
@@ -295,7 +304,10 @@ function Game(){
     const initial=code&&(!cache.dismissed(code)||watching)?code:''
     if(code&&!initial)replaceUrl(basePath)
     const ready=!initial&&(!known||profile.nickname!==''||profile.avatarId!==0)
-    if(ready)setHome({...profile,initial})
+    const showHome=({nickname,avatarId}:PlayerProfile)=>setHome({
+     nickname:code?nickname:nicknameDraft(nickname,location.hash),avatarId,initial
+    })
+    if(ready)showHome(profile)
     window.addEventListener('pagehide',session.flush)
     window.addEventListener('online',session.flush)
     if(known&&!totals.current)void request<Stats>({action:'stats'}).then(s=>{
@@ -321,7 +333,7 @@ function Game(){
       if(v&&!v.spectator&&data?.code===v.code&&data.epoch>(v.leaseEpoch??0))supersede()
      }
     }catch{} // Private webviews can disable both storage events and channels.
-    if(!ready)setHome({...session.profile,initial})
+    if(!ready)showHome(session.profile)
     if(initial){
      setResume(true)
      try{
@@ -373,6 +385,13 @@ function Game(){
    }
  },[audio,request,reset,shownext,supersede,leaseKey,stopReads,syncStats])
  const roomCode=r?.code
+ const screen=useRef<HTMLElement>(null)
+ useLayoutEffect(()=>{
+  const main=screen.current
+  if(!main||!roomCode||mirror||outdated)return
+  const scroller=main.querySelector('.hand')?main:main.querySelector<HTMLElement>('.lobbyScroll')
+  if(scroller)return preserveRoomScroll(scroller)
+ },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated])
  useEffect(()=>{
    if(!home)return
    const cache=rooms.current!
@@ -560,7 +579,7 @@ function Game(){
   {error&&<p role="alert">{error}</p>}
  </section></main>
  const soundControls={sound,toggle:()=>{audio.toggle(!sound);save('mute',sound?'1':'0');setSound(!sound)}}
- return <main {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+ return <main ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Recovery room={r}>
   {home&&!resume&&<Scene home={!r}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
