@@ -1,16 +1,20 @@
 # Exploding Puppies
 
-Exploding Puppies is a multiplayer card game for 2 to 10 players. Play in your browser with friends or bots. [Play the published game](https://exploding-puppies.memorableclematis5.chatgpt.site).
+A browser card game for 2 to 10 players with private rooms, bots and saved games.
 
-## Edit together in Codex
+[Game address](https://dinyofifty.github.io/ExplodingPuppies/) · [Repository](https://github.com/DinyoFifty/ExplodingPuppies)
 
-Connect the GitHub account that has collaborator access to this repository. In ChatGPT, choose Codex and work in Cloud. Start a task with this prompt, replacing the change in brackets.
+## Hosting
 
-> Check out DinyoFifty/exploding-puppies from the latest main branch. Create a new branch and implement [change]. Keep existing card rules unless the change requires it. Run npm test and npm run build. Open a pull request against main and explain how to test the change.
+GitHub Pages serves the client under `/ExplodingPuppies/`. Invitations use `/ExplodingPuppies/?room=CODE`. The service worker is scoped to this path. On a new origin, players start with fresh browser storage.
 
-If the repository is missing from the picker, clone it with GitHub Desktop while signed in as the invited collaborator. Open the local folder in Codex on your computer.
+Cloudflare runs `worker/cloudflare.ts`. Each room code selects a SQLite GameRoom Durable Object. The PlayerDirectory object stores profiles, preferences, saved-room summaries and round reports. Wrangler creates both namespaces from the v1 migration. No separate database setup is required. The client uses HTTPS for actions and WSS for snapshots. Only the game server can read the room’s private data.
 
-Use one branch per change. Pull the latest main before starting. Check the diff together before merging. A GitHub merge updates this repository only. The site owner publishes the reviewed changes separately from the original Exploding Puppies project in ChatGPT Sites. To publish, ask ChatGPT on the owner account to compare the merged pull request with the current site, apply the approved changes, keep the existing hosting identity, database and audience, test, and publish.
+Build both parts with `npm run build`. The Worker build uses Wrangler’s dry run. Deploy with `npx wrangler deploy --config wrangler.toml` after local verification. Use the HTTPS origin from the deployment output as the Actions repository variable `VITE_BACKEND_URL`. Each push to main builds Pages and checks the Worker’s health, CORS and build tag before publishing. A manual run is also available. Without the variable a local Pages build shows an offline message and CI refuses to publish.
+
+The client shows the first eight characters of the build below the nickname form and in Match preferences. The full tag appears in the game-build meta tag, service worker, /health response and X-Game-Build header. Build both parts from the same checkout. A mismatch blocks game requests.
+
+For local diagnostics, set `EP_DEBUG=1` when starting development or building a local Pages preview with `--mode development`. Phase, turn, visibility and audio transitions appear in the debug console. Release builds disable these logs.
 
 ## Version 11
 
@@ -77,36 +81,26 @@ Full deck uses five-player counts for the two new cards. The limit for Attack of
 
 The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If everyone closes their tabs, the server also suspends the clock after a short disconnect grace period.
 
-Use the same device and browser profile. Open **Resume game** on the home screen or use the original invite. For a paused table the host chooses **Resume play** when everyone is back. **Other rooms** lists additional recent seats. Use the remove button to forget a room. Unsaved solo bot tables expire after a minute without a heartbeat. Saved rooms and multiplayer tables expire after 30 inactive days.
+Use the same device and browser profile. Open **Resume game** on the home screen or use the original invite. For a paused table the host chooses **Resume play** when everyone is back. **Other rooms** lists additional recent seats. Use the remove button to forget a room. After inactivity, lobbies expire in 2 hours, active or paused matches in 24 hours and finished rounds in 48 hours. Spectators do not extend those deadlines.
 
 **Leave with a bot** keeps the round going and hands hosting to another human if the host leaves. In a lobby, **Leave room** gives up the seat. A room code grants entry to an open lobby. The browser's private guest key identifies returning players. Clearing it removes access to previous seats and stats.
 
+
 ## Run locally
 
-Use Node.js 24 and npm. In a fresh clone, run these commands from the project root.
-
-~~~sh
-npm ci
-npm test
-npm run build
-npm run db:local
-npm run dev
-~~~
-
-If you already have a local database from version 8, run `npm run build` and then `npm run db:reviews` once before restarting development. A fresh database gets both migrations via `npm run db:local`.
-
-The build produces the local worker configuration. Run the database command once per fresh development database. Open the local address printed by the dev server. Create a room and add a bot. For another human seat, use another browser profile and enter the room code. For additional test coverage, run `npm run simulate` to play 704 bot rounds across player counts and expansion settings.
+Use Node.js 24. Run `npm ci` and `npm run dev` to serve the Pages build and local Wrangler runtime together. Visit `http://127.0.0.1:4173/ExplodingPuppies/`. For backend-only development use `npm run dev:worker`. Run `npm test`, `npm run build` and `npm run test:worker` for the local checks.
 
 ## Where to make changes
+
 
 | Area | Files |
 | --- | --- |
 | Card definitions, deck scaling, shared types | `game/model.ts` |
 | Rules, actions, private views and bots | `game/engine.ts`, `game/memory.ts` |
 | Round reports and table effects | `game/rounds.ts`, `app/reviews.tsx`, `app/effects.tsx` |
-| Guest authentication and saved room state | `game/service.ts`, `app/api/game/route.ts`, `app/identity.ts` |
+| Guest authentication and saved room state | `game/service.ts`, `worker/cloudflare.ts`, `app/identity.ts` |
 | Home screen, lobby, table and prompts | `app/page.tsx`, `app/ui.tsx`, `app/play.tsx` |
 | Layout and artwork | `app/globals.css`, `app/artwork.ts`, `public/cards/`, `public/dogs.webp` |
-| Schema and tests | `db/`, `drizzle/`, `tests/` |
+| Schema and tests | `worker/sqlite.ts`, `tests/` |
 
 The local database starts empty. This repo contains source and assets only. Live player records, guest keys, deployment access, and production project IDs stay outside GitHub. Keep secret files and local databases out of commits.

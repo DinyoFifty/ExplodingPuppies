@@ -15,6 +15,34 @@
       "when": 1797592334670,
       "tag": "0001_round_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797658119507,
+      "tag": "0002_player_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797658674313,
+      "tag": "0003_room_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797660623861,
+      "tag": "0004_player_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797661552883,
+      "tag": "0005_game_limits",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { releaseId } from "./scripts/release.mjs";
 import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
@@ -44,6 +45,7 @@ export default defineConfig(async ({ command }) => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    define: { __EP_BUILD__: JSON.stringify(command === "build" ? releaseId() : "local"), __EP_DEBUG__: command === "serve" && process.env.EP_DEBUG === "1" },
     server: {
       ...(managedLinux
         ? { host: "0.0.0.0", allowedHosts: ["terminal.local"] }

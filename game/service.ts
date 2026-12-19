@@ -1,19 +1,16 @@
-import {createRoom,roomCode,uniquePups,view,apply,tick,id,Invalid,check,shiftClocks,type Room} from './engine.ts'
+import type {GameDatabase} from './database.ts'
+import {inventory,assertInventory,checkHandIds,boundEvents} from './integrity.ts'
+import {digest,permitted,slowDown} from './limits.ts'
+import {decodeOptions,options} from './preferences.ts'
+import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
+import {createRoom,roomCode,uniquePups,apply,tick,id,Invalid,check,shiftClocks} from './engine.ts'
 import {report} from './rounds.ts'
-import {saveDays,soloGraceMs,tags,type Review,type Recent,type Command,type SavedRoom} from './model.ts'
-const lifetime=saveDays*86400000
-// A closed tab cannot reliably send a final request. Renew on active polls,
-// then collect abandoned bot tables on the next list, create or room request.
-// Explicit saves and paused games keep the normal 30-day lifetime.
-const expired=`(touched<=? OR (touched<=? AND json_extract(data,'$.pausedAt') IS NULL
- AND NOT coalesce(json_extract(data,'$.saved'),0)
- AND json_array_length(data,'$.players')>1
- AND (SELECT count(*) FROM json_each(data,'$.players') AS seat
-      WHERE NOT json_extract(seat.value,'$.bot') AND NOT json_extract(seat.value,'$.away'))<=1))`
-const sweep=(db:D1Database,now:number)=>db.prepare('DELETE FROM rooms WHERE '+expired).bind(now-lifetime,now-soloGraceMs)
+import {tags,idleCapMs,validRoomCode,type Review,type Recent,type SavedRoom} from './model.ts'
+import {readCommand,Oversize} from './protocol.ts'
+import {connected,expiresAt,ownsLease,playerView,presence,quarantine,sleeping,snapshot,sweep,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
 type Entry={match:string;review:string;finished:number;feedback:string|null;votes:string}
-async function recent(db:D1Database,guest:string,solo:boolean,match?:string){
+async function recent(db:GameDatabase,guest:string,solo:boolean,match?:string){
  // Never return anyone else's hand usage, guest ID or individual results.
  // A solo practice streak shouldn't displace the last 30 games with friends.
  const rows=await db.prepare(`SELECT r.match,r.finished,r.review,r.feedback,
@@ -27,39 +24,74 @@ async function recent(db:D1Database,guest:string,solo:boolean,match?:string){
    ratings:JSON.parse(votes).map((s:string)=>JSON.parse(s))
  }))
 }
-export async function handle(request:Request,db:D1Database){
+export type Input=Awaited<ReturnType<typeof readCommand>>
+export async function handle(request:Request,db:GameDatabase){
  try{
-  check(request.headers.get('content-type')?.startsWith('application/json'),'JSON required.')
-  const text=await request.text()
-  check(text.length<10000,'Invalid request.')
-  const c=JSON.parse(text) as Command&{token:string}
-  check(c&&typeof c.token==='string'&&/^[a-f0-9-]{36}$/.test(c.token),'Missing guest key.')
-  // Only an entire hand of private card IDs can exceed a normal command.
-  check(text.length<1500||c.action==='arrange','Invalid request.')
-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(c.token))
-  const guest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('')
+  check(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/json','JSON required.')
+  const c=await readCommand(request)
+  // Older tabs use token. Both spellings address the same existing stats and seats.
+  const playerId=c?.playerId??c?.token
+  check(validPlayerId(playerId)&&(!c.token||c.token===playerId),'Missing guest key.')
+  const guest=await digest(playerId)
   const now=Date.now()
+  if(!['view','spectate'].includes(c.action)&&
+    !await permitted(db,c.action,guest,request.headers.get('CF-Connecting-IP'),now))return slowDown()
+  return await dispatch(db,c,guest,now)
+ }catch(e){return failure(e)}
+}
+
+// The Worker validates identity and admission before routing. A room may
+// create only its own assigned code, even if another room already exists.
+export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string){
+ try{
+  const playerId=c.playerId??c.token
+  if(!assignedCode&&(c.action==='getPreferences'||(!c.prefs&&['create','join','rejoin'].includes(c.action)))){
+   const row=await db.prepare('SELECT settings FROM player_preferences WHERE guest=?').bind(guest).first<{settings:string}>()
+   const settings=row&&decodeOptions(row.settings)
+   if(c.action==='getPreferences')return send(settings?{playerId,settings}:null)
+   if(settings)c.prefs=settings.reactions
+  }
+  if(c.action==='savePreferences'){
+   check(c.settings,'Missing preferences.')
+   const settings=options(c.settings)
+   await db.prepare(`INSERT INTO player_preferences(guest,settings) VALUES(?,?)
+    ON CONFLICT(guest) DO UPDATE SET settings=excluded.settings`).bind(guest,JSON.stringify(settings)).run()
+   return send({playerId,settings})
+  }
+  if(c.action==='profile'){
+   const profile=await db.prepare('SELECT nickname,avatar_id AS avatarId FROM player_profiles WHERE guest=?')
+    .bind(guest).first<ProfileFields>()
+   return send(profile?{playerId,...profile}:null)
+  }
+  if(c.action==='saveProfile'){
+   const nickname=cleanName(c.nickname)
+   check(typeof c.nickname==='string'&&nickname===limitName(nickname)&&validAvatar(c.avatarId),'Choose a valid nickname and pup.')
+   await db.prepare(`INSERT INTO player_profiles(guest,nickname,avatar_id) VALUES(?,?,?)
+    ON CONFLICT(guest) DO UPDATE SET nickname=excluded.nickname,avatar_id=excluded.avatar_id`)
+    .bind(guest,nickname,c.avatarId).run()
+   return send({playerId,nickname,avatarId:c.avatarId})
+  }
   if(c.action==='saved'){
    // A room code or matching nickname is never proof of seat ownership.
    // List metadata only, without running the game clock or waking bots.
-   await sweep(db,now).run()
-   const found=await db.prepare(`SELECT rooms.code AS code,
-     json_extract(data,'$.phase') AS phase, json_extract(data,'$.turn') AS turn,
-     json_extract(data,'$.round') AS round, json_extract(data,'$.pausedAt') AS pausedAt,
-     json_array_length(data,'$.players') AS total, json_extract(p.value,'$.name') AS name,
-     json_extract(p.value,'$.dog') AS dog
-    FROM rooms JOIN json_each(rooms.data,'$.players') AS p
-    WHERE touched>? AND instr(data,?)>0 AND json_extract(p.value,'$.guest')=?
-     AND NOT coalesce(json_extract(p.value,'$.removed'),0)
-     AND (json_extract(data,'$.phase')='play' OR NOT json_extract(p.value,'$.away'))
-    ORDER BY touched DESC`).bind(now-lifetime,guest,guest).all<SavedRoom>()
-   const invites=await db.prepare(`SELECT rooms.code AS code, 'lobby' AS phase,
-      json_array_length(data,'$.players') AS total, json_extract(p.value,'$.name') AS name,
-      json_extract(p.value,'$.dog') AS dog
-     FROM rooms JOIN json_each(rooms.data,'$.invites') AS p
-     WHERE json_extract(data,'$.phase')='lobby' AND json_extract(p.value,'$.guest')=?
-     ORDER BY touched DESC`).bind(guest).all<SavedRoom>()
-   return send({rooms:found.results,invites:invites.results.map(s=>({...s,invite:true}))})
+   await sweep(db,now)
+   const found=await db.prepare(`SELECT * FROM rooms WHERE quarantined=0
+     AND (instr(data,?) OR instr(checkpoint,?))
+     AND NOT EXISTS (SELECT 1 FROM room_dismissals d WHERE d.code=rooms.code AND d.guest=?)
+    ORDER BY touched DESC`).bind(guest,guest,guest).all<Row>()
+   const rooms:SavedRoom[]=[]
+   for(const row of found.results){
+    const {room:r}=snapshot(row)
+    if(!r){await quarantine(db,row,now);continue}
+    if(now>=expiresAt(r.phase,row.touched))continue
+    const seat=r.players.find(s=>s.guest===guest&&!s.removed&&!s.bot&&!s.away)
+    if(!seat)continue
+    const {code,phase,turn,round}=r
+    const state=presence(row)
+    rooms.push({code,phase,turn,round,pausedAt:r.pausedAt??undefined,total:r.players.length,
+     name:seat.name,dog:seat.dog,leaseEpoch:state.seats[seat.id]?.epoch,sleeping:sleeping(state,row.touched,now)})
+   }
+   return send({rooms,invites:[]})
   }
   if(c.action==='report'){
    check(typeof c.match==='string'&&c.match.length===36,'Choose a completed game.')
@@ -89,73 +121,137 @@ export async function handle(request:Request,db:D1Database){
      recent:[...friends,...solo].sort((a,b)=>b.finished-a.finished)})
   }
   if(c.action==='create'){
-   for(let n=0;n<4;n++){
-    const r=createRoom(roomCode(),guest,c,now)
-    const result=await db.batch([sweep(db,now),
-     db.prepare('INSERT OR IGNORE INTO rooms(code,stamp,data,touched) VALUES(?,?,?,?)').bind(r.code,id(),JSON.stringify(r),now)])
-    if(result[1].meta.changes)return send(view(r,guest,now))
+   check(!c.code,'Choose Create room from the home screen.')
+   if(!assignedCode)await sweep(db,now)
+   for(let n=0;n<(assignedCode?1:4);n++){
+    const r=createRoom(assignedCode??roomCode(),guest,c,now),state=presence()
+    touch(r,state,r.players[0],c,now)
+    const json=JSON.stringify(r)
+    const result=await db.prepare(`INSERT OR IGNORE INTO rooms(code,stamp,data,checkpoint,touched,expires_at,presence)
+      VALUES(?,?,?,?,?,?,?)`).bind(r.code,id(),json,json,now,expiresAt(r.phase,now),JSON.stringify(state)).run()
+    if(result.meta.changes)return send(playerView(r,guest,state,now,1))
    }
+   if(assignedCode)return send({error:'Room code in use.'},409)
    throw new Invalid('Try creating the room again.')
   }
-  check(typeof c.code==='string'&&/^[A-HJ-NP-Z2-9]{7}$/.test(c.code),'Enter a valid 7-character room code.')
-  for(let i=0;i<4;i++){
-   const row=await db.prepare('SELECT data, stamp, touched FROM rooms WHERE code=? AND touched>?').bind(c.code,now-lifetime).first<{data:string;stamp:string;touched:number}>()
-   if(!row)return send({error:'Room not found. Check the code. Rooms expire after '+saveDays+' days of inactivity.'},404)
-   const r:Room=JSON.parse(row.data)
-   if(now-row.touched>=soloGraceMs){
-    const gone=await db.prepare('DELETE FROM rooms WHERE code=? AND stamp=? AND '+expired)
-     .bind(c.code,row.stamp,now-lifetime,now-soloGraceMs).run()
-    if(gone.meta.changes)return send({error:'This room expired.'},404)
+  check(c.code&&validRoomCode(c.code),'Enter a valid 7-character room code.')
+  const broken=()=>send({error:'This save is damaged. Choose another room or create a new one.'},422)
+  const stale=()=>send({error:'Another tab controls this seat.',superseded:true},409)
+  for(let i=0;i<10;i++){
+   const row=await db.prepare('SELECT * FROM rooms WHERE code=?').bind(c.code).first<Row>()
+   if(!row)return send({error:'Room not found or expired. Check the code or choose Create room.'},404)
+   const {room:r,recovered}=snapshot(row)
+   const deadline=r?expiresAt(r.phase,row.touched):row.expires_at??row.touched+idleCapMs
+   if(now>=deadline){
+    const gone=await db.prepare('DELETE FROM rooms WHERE code=? AND stamp=? AND touched=?')
+     .bind(c.code,row.stamp,row.touched).run()
+    if(!gone.meta.changes)continue
+    transition('delete',row.code,now,'expired')
+    return send({error:'This room expired.'},404)
    }
-   const member=r.players.find(q=>q.guest===guest)
-   if(c.action==='pups')return send({taken:r.players.filter(q=>q!==member).map(q=>q.dog)})
-   const forget=c.action==='forget'
-   const invited=r.invites?.some(p=>p.guest===guest)
-   if(forget&&(invited||member?.away)){
-    if(member)member.removed=true
-    if(invited)r.invites=r.invites!.filter(p=>p.guest!==guest)
-    const gone=await db.prepare('UPDATE rooms SET data=?,stamp=? WHERE code=? AND stamp=?')
-     .bind(JSON.stringify(r),id(),r.code,row.stamp).run()
-    if(gone.meta.changes)return send({left:true})
+   if(row.quarantined)return broken()
+   if(!r){
+    if(await quarantine(db,row,now))return broken()
     continue
    }
-   if(c.action!=='join'&&(!member||(member.away&&c.action!=='rejoin')))return send({error:'This browser has no active seat in this room.'},403)
+   const state=presence(row)
+   if(recovered){
+    const result=await db.prepare('UPDATE rooms SET data=checkpoint,version=version+1,stamp=? WHERE code=? AND stamp=?')
+     .bind(id(),r.code,row.stamp).run()
+    if(result.meta.changes)transition('recover',r.code,now,'checkpoint')
+    continue
+   }
+   const member=r.players.find(q=>!q.bot&&q.guest===guest)
+   if(c.action==='pups')return send({taken:r.players.filter(q=>q!==member).map(q=>q.dog),playing:r.phase==='play',palette:r.palette})
+   const waking=sleeping(state,row.touched,now)
+   if(c.action==='spectate'){
+    check(r.phase!=='lobby','This room is still in the lobby.')
+    return send({...playerView(r,null,state,now,row.version),sleeping:waking})
+   }
+   const leaving=c.action==='forget'||c.action==='leave'
+   if(c.action==='rejoin'||leaving){
+    const dismissed=member?.removed||member?.away||r.invites?.some(p=>p.guest===guest)||
+     await db.prepare('SELECT 1 FROM room_dismissals WHERE code=? AND guest=?').bind(r.code,guest).first()
+    if(dismissed)return leaving?send({left:true}):send({error:'You left this room.'},410)
+   }
+   if(c.action!=='join'&&(!member||member.away||member.removed))return send({error:'This browser has no active seat in this room.'},403)
+   const peer=member&&state.seats[member.id]
+   if(member&&(!ownsLease(peer,c)||!peer&&r.leaseCounter&&!c.tabId))return stale()
+   if(member&&peer&&peer.tab===c.tabId&&(c.visibilitySeq??0)<peer.seq)return send({ignored:true})
+   // A monotonically increasing action number belongs to one seat lease.
+   // Check after ownership, on every CAS retry, before timers or side effects.
+   const numbered=c.actionSeq!=null
+   if(member&&peer?.tab&&['play','draw','choose','blind','bark'].includes(c.action)){
+    check(numbered,'Missing action number.')
+   }
+   if(numbered){
+    check(member&&peer?.tab&&c.leaseEpoch===peer.epoch&&c.tabId===peer.tab,'Missing action lease.')
+    if(c.actionSeq! <= (peer.actionSeq??0))return send({...playerView(r,guest,state,now,row.version),duplicate:true})
+   }
+   const disconnect=c.action==='disconnect'
+   if(disconnect&&(!peer||peer.hidden))return send({disconnected:true})
+   const legacy=member?.hand.some(card=>!card.id)
    const repaired=uniquePups(r)
    if(repaired)r.step++
-   const before=r.phase
-   // Sparse heartbeats let us suspend elapsed time when everyone closes the tab.
-   // A player still watching the table keeps the existing timers running.
+   const before=r.phase,previousHost=r.host
    const running=r.phase==='play'&&r.pausedAt==null
-   const heartbeat=r.queue[0]?.until!=null?1000:5000
-   const gap=now-row.touched
-   const waking=running&&gap>heartbeat*2+1500
-   if(waking)shiftClocks(r,gap)
+   const previousAbsence=state.absent
+   const freeze=waking&&running&&!disconnect
+   if(freeze)shiftClocks(r,now-(state.sleep??row.touched))
+   const startSleep=state.sleep
+   if(freeze)delete state.sleep
+   const heartbeat=r.queue[0]?.until!=null?1000:2500
    const inTime=c.action==='choose'&&r.queue[0]?.until&&now<r.queue[0].until
    // A confirmed NOW card gets the gap before the next bot move, even
    // if the bot became due in transit. apply validates the exact held card.
+   const expected=before==='play'?inventory(r):undefined
    const advanced=['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
-   if(!advanced){
-    if(c.action==='view'){
-     const legacy=member!.hand.some(card=>!card.id)
-     if(!waking&&!legacy&&!repaired){
-      if(gap>=(running?heartbeat:15000))await db.prepare('UPDATE rooms SET touched=? WHERE code=? AND stamp=? AND touched=?').bind(now,r.code,row.stamp,row.touched).run()
-      const queued=r.shuffles?.find(x=>x.who===member!.id)?.cardId
-      return send(c.step===r.step&&(c.botTier??0)===(r.botTier??0)&&c.queuedShuffle===queued?{same:true,now}:view(r,guest,now))
-     }
-     if(legacy&&!waking)r.step++
-    }else apply(r,guest,c,now)
-    if(waking&&['view','join','rejoin','preferences'].includes(c.action))r.step++
+   if(!advanced&&!disconnect&&c.action!=='view')apply(r,guest,c,now)
+   const seat=r.players.find(q=>q.guest===guest)
+   if(seat){
+    touch(r,state,seat,c,now)
+    if(numbered)state.seats[seat.id].actionSeq=c.actionSeq
    }
-   if((forget||c.action==='leave')&&!r.players.some(p=>!p.bot&&!p.removed&&(r.phase==='play'||!p.away))){
+   for(const key of Object.keys(state.seats))if(!r.players.some(p=>!p.bot&&p.id===key))delete state.seats[key]
+   if(leaving&&member?.id===previousHost){
+    const next=r.players.find(q=>connected(state,q,now))
+    if(next)r.host=next.id
+    delete state.absent
+   }
+   const transferred=updateHost(r,state,now,waking)
+   if(transferred||freeze||legacy)r.step++
+   if(c.action==='view'&&!advanced&&!waking&&!legacy&&!repaired&&!transferred&&
+      peer&&!peer.hidden&&peer.seq===(c.visibilitySeq??0)&&now-peer.at<heartbeat&&
+      state.absent===previousAbsence){
+    const queued=r.shuffles?.find(x=>x.who===member!.id)?.cardId
+    return send((c.version==null||c.version===row.version)&&c.step===r.step&&(c.botTier??0)===(r.botTier??0)&&c.queuedShuffle===queued?
+     {same:true,now,version:row.version,leaseEpoch:peer.epoch}:playerView(r,guest,state,now,row.version))
+   }
+   if(leaving&&!r.players.some(p=>!p.bot&&!p.away&&!p.removed)){
     const deleted=await db.prepare('DELETE FROM rooms WHERE code=? AND stamp=?').bind(r.code,row.stamp).run()
-    if(deleted.meta.changes)return send({left:true})
+    if(deleted.meta.changes){transition('delete',r.code,now,'last player left');return send({left:true})}
     continue
    }
    // Assign private IDs once per stay in a hand, including old saved games.
    // Cards transferred to another player are new hand items.
-   for(const p of r.players)if(!p.bot)for(const card of p.hand)card.id??=id()
+   checkHandIds(r,true)
+   boundEvents(r)
+   if(expected)assertInventory(r,expected)
    const stamp=id()
-   const writes=[db.prepare('UPDATE rooms SET data=?, stamp=?, touched=? WHERE code=? AND stamp=?').bind(JSON.stringify(r),stamp,now,r.code,row.stamp)]
+   const at=Math.max(now,row.touched)
+   const heartbeatOnly=(c.action==='view'||disconnect)&&!advanced&&!freeze&&!repaired&&!legacy&&!transferred&&row.checkpoint!=null
+   const data=heartbeatOnly?'':JSON.stringify(r)
+   const writes=[heartbeatOnly?
+    db.prepare('UPDATE rooms SET version=version+1,stamp=?,touched=?,expires_at=?,presence=? WHERE code=? AND stamp=?')
+     .bind(stamp,at,expiresAt(r.phase,at),JSON.stringify(state),r.code,row.stamp):
+    db.prepare('UPDATE rooms SET data=?,checkpoint=?,version=version+1,stamp=?,touched=?,expires_at=?,presence=? WHERE code=? AND stamp=?')
+     .bind(data,data,stamp,at,expiresAt(r.phase,at),JSON.stringify(state),r.code,row.stamp)]
+   // A stale leave/join must never win a race against a newer room version.
+   // The tombstone and the seat change commit together, or neither does.
+   if(leaving)writes.push(db.prepare(`INSERT OR IGNORE INTO room_dismissals(code,guest)
+     SELECT code,? FROM rooms WHERE code=? AND stamp=?`).bind(guest,r.code,stamp))
+   if(c.action==='join')writes.push(db.prepare(`DELETE FROM room_dismissals WHERE guest=? AND code=?
+     AND EXISTS (SELECT 1 FROM rooms WHERE code=? AND stamp=?)`).bind(guest,r.code,r.code,stamp))
    if(before==='play'&&r.phase==='end'){
     // A losing concurrent request cannot record results for its own alternative outcome.
     for(const p of r.players.filter(q=>!q.bot)){
@@ -166,12 +262,32 @@ export async function handle(request:Request,db:D1Database){
     }
    }
    const [out]=await db.batch(writes)
-   if(out.meta.changes)return send(c.action==='leave'||forget||c.action==='save'?{left:true}:view(r,guest,now))
+   if(!out.meta.changes){
+    // On a busy table, stagger retries so competing seats do not all
+    // read the next stamp together. Revalidate the lease on every retry.
+    if(i>0)await new Promise(resolve=>setTimeout(resolve,Math.random()*8*i))
+    continue
+   }
+   if(disconnect||leaving)transition('disconnect',r.code,now,c.action)
+   if(startSleep==null&&state.sleep!=null||c.action==='pause')transition('pause',r.code,now,c.action)
+   if(waking&&!disconnect&&state.sleep==null){
+    if(startSleep==null){
+     transition('disconnect',r.code,row.touched,'heartbeat gap')
+     transition('pause',r.code,row.touched,'heartbeat gap')
+    }
+    transition('wake',r.code,now,c.action)
+   }
+   if(transferred)transition('host',r.code,now,'grace expired')
+   if(disconnect)return send({disconnected:true,sleeping:state.sleep!=null})
+   return send(leaving||c.action==='save'?{left:true}:playerView(r,guest,state,now,row.version+1))
   }
   return send({error:'The table changed. Try again.'},409)
- }catch(e){
+ }catch(e){return failure(e)}
+}
+export function failure(e:unknown){
+  if(e instanceof Oversize)return send({error:e.message},413)
   if(e instanceof Invalid||e instanceof SyntaxError)return send({error:e instanceof Invalid?e.message:'Invalid request.'},400)
+  if(e instanceof Error&&/SQLITE_BUSY|database is locked|overloaded/i.test(e.message))return send({error:'Room busy. Reconnecting…'},503)
   console.error('Room request failed',e instanceof Error?e.name:'error')
   return send({error:'Could not update the table. Try again.'},500)
- }
 }

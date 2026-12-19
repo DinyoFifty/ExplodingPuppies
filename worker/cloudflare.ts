@@ -1,0 +1,259 @@
+import {DurableObject} from 'cloudflare:workers'
+import {tag} from '../scripts/worker-tag.js'
+import {check,roomCode} from '../game/engine.ts'
+import {normalizeCode,validRoomCode,presenceGraceMs,type SavedRoom} from '../game/model.ts'
+import {validPlayerId} from '../game/profile.ts'
+import {decodeOptions} from '../game/preferences.ts'
+import {readCommand} from '../game/protocol.ts'
+import {digest,permitted,slowDown} from '../game/limits.ts'
+import {expiresAt,presence,snapshot,type Row} from '../game/lifecycle.ts'
+import {dispatch,failure,type Input} from '../game/service.ts'
+import {allowedOrigin,gameResponse} from './origin.ts'
+import {ObjectDatabase} from './sqlite.ts'
+
+type Env={
+ ROOMS:DurableObjectNamespace<GameRoom>
+ DIRECTORY:DurableObjectNamespace<PlayerDirectory>
+ GAME_DRAIN?:string
+}
+type SeatIndex={guest:string;summary:SavedRoom}
+type Score={guest:string;match:string;win:number;score:number;draws:number;blasts:number;tricks:number;review:string;finished:number}
+type Change={code:string;touched:number;expires:number;seats:SeatIndex[];scores:Score[]}
+type Connection={code:string;build:string;since:number;frames:number}
+const directory=(env:Env)=>env.DIRECTORY.getByName('players-v1')
+const globalActions=new Set(['profile','saveProfile','getPreferences','savePreferences','saved','stats','report','rate'])
+const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Game-Build':tag}})
+const missing=()=>json({error:'Room not found or expired. Check the code or choose Create room.'},404)
+
+async function identity(c:Input){
+ const player=c.playerId??c.token
+ check(validPlayerId(player)&&(!c.token||c.token===player),'Missing guest key.')
+ return digest(player)
+}
+
+// Only the Worker and bound room objects can invoke these RPC methods.
+// The directory contains player data and public room summaries, never a hand or deck.
+export class PlayerDirectory extends DurableObject<Env>{
+ private db=new ObjectDatabase(this.ctx.storage,'directory')
+ async admit(action:string,guest:string|undefined,ip:string|null,needsPreferences:boolean){
+  if(!await permitted(this.db,action,guest,ip,Date.now()))return {ok:false}
+  if(needsPreferences&&guest){
+   const row=await this.db.prepare('SELECT settings FROM player_preferences WHERE guest=?').bind(guest).first<{settings:string}>()
+   if(row)return {ok:true,prefs:decodeOptions(row.settings)?.reactions}
+  }
+  return {ok:true}
+ }
+ async account(c:Input,guest:string):Promise<Response>{
+  const now=Date.now()
+  if(c.action!=='saved')return dispatch(this.db,c,guest,now)
+  const rows=this.db.sql.exec<{summary:string;touched:number}>(
+   'SELECT summary,touched FROM seats WHERE guest=? AND expires>? ORDER BY touched DESC',guest,now)
+  const rooms=rows.toArray().map(row=>{
+   const seat=JSON.parse(row.summary) as SavedRoom
+   return {...seat,sleeping:seat.sleeping||now-row.touched>=presenceGraceMs}
+  })
+  return json({rooms,invites:[]})
+ }
+ async publish(change:Change){
+  const {code,seats,scores,touched,expires}=change
+  const sql=this.db.sql
+  this.ctx.storage.transactionSync(()=>{
+   sql.exec('DELETE FROM seats WHERE code=?',code)
+   for(const {guest,summary} of seats)sql.exec('INSERT INTO seats VALUES(?,?,?,?,?)',code,guest,JSON.stringify(summary),touched,expires)
+   // Replay after a crash is idempotent and preserves player feedback.
+   for(const s of scores)sql.exec(`INSERT OR IGNORE INTO results
+    (guest,match,win,score,draws,blasts,tricks,review,finished) VALUES(?,?,?,?,?,?,?,?,?)`,
+    s.guest,s.match,s.win,s.score,s.draws,s.blasts,s.tricks,s.review,s.finished)
+  })
+ }
+}
+
+export class GameRoom extends DurableObject<Env>{
+ private store?:ObjectDatabase
+ private tail:Promise<void>=Promise.resolve()
+ private lastPublished=''
+ private lastSync=0
+ constructor(ctx:DurableObjectState,env:Env){
+  super(ctx,env)
+  ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'))
+ }
+ // Serialize the HTTP, socket and alarm paths, including the directory ack.
+ private serial<T>(work:()=>Promise<T>){
+  const result=this.tail.then(work)
+  this.tail=result.then(()=>{},()=>{})
+  return result
+ }
+ private database(){
+  return this.store??=new ObjectDatabase(this.ctx.storage,'room')
+ }
+ private row(){
+  return this.database().sql.exec<Row>('SELECT * FROM rooms LIMIT 1').toArray()[0]
+ }
+ private async sync(code:string,row:Row|undefined){
+  const sql=this.database().sql
+  const scores=sql.exec<Score>('SELECT guest,match,win,score,draws,blasts,tricks,review,finished FROM results').toArray()
+  const seats:SeatIndex[]=[]
+  const room=row&&!row.quarantined?snapshot(row).room:null
+  if(room){
+   const state=presence(row)
+   const {phase,turn,round,pausedAt,players}=room
+   for(const p of players)if(!p.bot&&!p.away&&!p.removed)seats.push({guest:p.guest,summary:{
+    code,phase,turn,round,pausedAt,total:players.length,name:p.name,dog:p.dog,
+    leaseEpoch:state.seats[p.id]?.epoch,sleeping:state.sleep!=null
+   }})
+  }
+  const key=JSON.stringify(seats)
+  if(row&&key===this.lastPublished&&!scores.length&&row.touched-this.lastSync<60000)return
+  await directory(this.env).publish({code,seats,scores,touched:row?.touched??0,expires:row?.expires_at??0})
+  if(scores.length)sql.exec('DELETE FROM results')
+  this.lastPublished=key
+  this.lastSync=row?.touched??0
+ }
+ private async flush(code:string,row:Row|undefined){
+  try{await this.sync(code,row)}
+  catch{
+   // The room commit is already durable. Retry the index from the snapshot
+   // and locally queued scores without replaying the player's action.
+   await this.ctx.storage.setAlarm(Math.min(row?.expires_at??Infinity,Date.now()+15000))
+   return false
+  }
+  return true
+ }
+ private async purge(code:string){
+  for(const ws of this.ctx.getWebSockets())ws.close(1000,'Room closed')
+  if(!await this.flush(code,undefined))return
+  await this.ctx.storage.deleteAlarm()
+  await this.ctx.storage.deleteAll()
+  this.store=undefined
+  this.lastPublished=''
+ }
+ async alarm(){
+  await this.serial(async()=>{
+   const row=this.row()
+   const code=row?.code??this.ctx.id.name
+   if(!code)return
+   if(!row||!row.expires_at||Date.now()>=row.expires_at){
+    await this.purge(code)
+    return
+   }
+   // A heartbeat may have extended the deadline since this alarm was set.
+   await this.ctx.storage.setAlarm(row.expires_at)
+   await this.flush(code,row)
+  })
+ }
+ async command(code:string,c:Input,guest:string):Promise<Response>{
+  return this.serial(async()=>{
+   const now=Date.now()
+   if(!this.ctx.id.equals(this.env.ROOMS.idFromName(code))||globalActions.has(c.action)||
+      (c.action==='create'?!!c.code:c.code!==code))return json({error:'Wrong room.'},400)
+   if(c.action!=='create'&&!this.store&&await this.ctx.storage.getAlarm()===null)return missing()
+   const before=this.row()
+   if(before?.expires_at&&now>=before.expires_at){
+    await this.purge(code)
+    return c.action==='create'?json({error:'Retry allocation.'},409):missing()
+   }
+   if(c.action==='create'){
+    if(before)return json({error:'Room code in use.'},409)
+    await this.ctx.storage.setAlarm(expiresAt('lobby',now))
+   }else if(!before)return missing()
+   const answer=await dispatch(this.database(),c,guest,now,code)
+   const after=this.row()
+   if(!after){await this.purge(code);return answer}
+   if(after.version!==before?.version||after.quarantined!==before?.quarantined){
+    const deadline=after.expires_at!
+    const scheduled=await this.ctx.storage.getAlarm()
+    if(!scheduled||scheduled>deadline||before&&after.expires_at!-after.touched!==before.expires_at!-before.touched)
+     await this.ctx.storage.setAlarm(deadline)
+    await this.flush(code,after)
+   }
+   return answer
+  })
+ }
+ async fetch(request:Request){
+  const url=new URL(request.url)
+  const code=normalizeCode(url.searchParams.get('room'))
+  if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response(null,{status:426})
+  if(!allowedOrigin(request)||!validRoomCode(code)||!this.ctx.id.equals(this.env.ROOMS.idFromName(code)))return new Response(null,{status:403})
+  return this.serial(async()=>{
+   if(!this.store&&await this.ctx.storage.getAlarm()===null)return missing()
+   const row=this.row()
+   if(!row||Date.now()>=(row.expires_at??0))return missing()
+   const [client,server]=Object.values(new WebSocketPair())
+   this.ctx.acceptWebSocket(server)
+   server.serializeAttachment({code,build:tag,since:Date.now(),frames:0} satisfies Connection)
+   return new Response(null,{status:101,webSocket:client})
+  })
+ }
+ async webSocketMessage(ws:WebSocket,message:string|ArrayBuffer){
+  const state=ws.deserializeAttachment() as Connection
+  if(!state||state.build!==tag||this.env.GAME_DRAIN==='1'){ws.close(1012,'Reconnect');return}
+  if(typeof message!=='string'||message.length>2048||new TextEncoder().encode(message).length>2048){
+   ws.close(1009,'Payload too large');return
+  }
+  const now=Date.now()
+  if(now-state.since>=1000){state.since=now;state.frames=0}
+  if(++state.frames>20){ws.close(1008,'Slow down');return}
+  ws.serializeAttachment(state)
+  try{
+   const c=await readCommand(new Request('https://room.invalid/',{method:'POST',body:message}))
+   if(!['view','spectate'].includes(c.action)||c.code!==state.code){ws.close(1008,'Invalid snapshot request');return}
+   const response=await this.command(state.code,c,await identity(c))
+   if(ws.readyState===1)ws.send(JSON.stringify({status:response.status,data:await response.json()}))
+  }catch{ws.close(1008,'Invalid message')}
+ }
+ webSocketClose(ws:WebSocket,code:number){ws.close(code===1000?1000:1001)}
+ webSocketError(ws:WebSocket){ws.close(1011,'Reconnect')}
+}
+
+async function route(request:Request,env:Env){
+ const url=new URL(request.url)
+ const ip=request.headers.get('CF-Connecting-IP')
+ if(url.pathname==='/health')return json({build:tag,ready:env.GAME_DRAIN!=='1'},env.GAME_DRAIN==='1'?503:200)
+ if(!['/api/game','/api/game/socket'].includes(url.pathname))return json({error:'Unknown endpoint.'},404)
+ if(env.GAME_DRAIN==='1')return json({error:'Game server is restarting.'},503)
+ if(url.searchParams.get('build')!==tag)return json({error:'Game updated. Reload this room.',reload:true},409)
+ if(url.pathname.endsWith('/socket')){
+  const code=normalizeCode(url.searchParams.get('room'))
+  if(!allowedOrigin(request))return new Response(null,{status:403})
+  if(!validRoomCode(code))return json({error:'Invalid room.'},400)
+  if(!(await directory(env).admit('socket',undefined,ip,false)).ok)return slowDown()
+  return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(request)
+ }
+ if(request.method!=='POST')return json({error:'POST required.'},405)
+ check(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/json','JSON required.')
+ const c=await readCommand(request)
+ const guest=await identity(c)
+ if(!['view','spectate'].includes(c.action)){
+  const admission=await directory(env).admit(c.action,guest,ip,!c.prefs&&['create','join','rejoin'].includes(c.action))
+  if(!admission.ok)return slowDown()
+  if(admission.prefs)c.prefs=admission.prefs
+ }
+ if(globalActions.has(c.action))return directory(env).account(c,guest)
+ if(c.action==='create'){
+  check(!c.code,'Choose Create room from the home screen.')
+  for(let n=0;n<4;n++){
+   const code=roomCode()
+   const response=await env.ROOMS.get(env.ROOMS.idFromName(code)).command(code,c,guest)
+   if(response.status!==409)return response
+   await response.body?.cancel()
+  }
+  return json({error:'Try creating the room again.'},503)
+ }
+ check(c.code&&validRoomCode(c.code),'Enter a valid 7-character room code.')
+ return env.ROOMS.get(env.ROOMS.idFromName(c.code)).command(c.code,c,guest)
+}
+
+const worker={
+ async fetch(request:Request,env:Env){
+  const origin=allowedOrigin(request)
+  if(request.headers.has('Origin')&&!origin)return new Response(null,{status:403})
+  if(request.method==='OPTIONS')return gameResponse(new Response(null,{status:204}),origin)
+  const response=await route(request,env).catch(failure)
+  if(response.status===101)return response
+  const output=gameResponse(response,origin)
+  output.headers.set('X-Game-Build',tag)
+  return output
+ }
+}
+
+export default worker

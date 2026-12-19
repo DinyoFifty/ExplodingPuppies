@@ -1,0 +1,21 @@
+name = "exploding-puppies"
+main = "worker/cloudflare.ts"
+compatibility_date = "2026-05-15"
+workers_dev = true
+preview_urls = false
+
+[build]
+command = "node scripts/write-release.mjs"
+watch_dir = ["app", "game", "worker", "public", "scripts/release.mjs"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "GameRoom"
+
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "PlayerDirectory"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoom", "PlayerDirectory"]

@@ -11,8 +11,14 @@ export type Pack = keyof typeof packs
 export const packList=Object.keys(packs) as Pack[]
 export const turnMs=120000
 export const revealMs=3000
-export const saveDays=30
-export const soloGraceMs=60_000
+export const hourMs=3600000
+export const roomHours={lobby:2,play:24,end:48} as const
+export const idleCapMs=48*hourMs
+export const presenceGraceMs=8000
+export const hostGraceMs=30000
+export const normalizeCode=(code:unknown)=>typeof code==='string'?code.trim().toUpperCase():''
+export const validRoomCode=(code:string)=>/^[A-HJ-NP-Z2-9]{7}$/.test(code)
+export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normalizeCode(code)].reduce((n,c)=>n+c.charCodeAt(0),0)%3]
 export const capacity=()=>10
 // Name, effect, card family, illustrated pup
 const entry=(name:string,desc:string,tone:number,dog:number)=>({name,desc,tone,dog})
@@ -192,7 +198,7 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
 }
 export type Cue={seq:number;from:string;to:string;k?:Key;kind:'move'|'play'|'nope'|'save'|'out'|'revive'|'shuffle'}
 export type Link={by?:string;to:string;k?:Key;added:number;remaining:number}
-export type Player={cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;claim?:{by:string;card:Key}}
+export type Player={connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;claim?:{by:string;card:Key}}
 // The room clock gates each bot decision. Polls only wake the clock.
 export const botPaces=[
  {name:'Normal',move:2100,response:950,poll:680},
@@ -200,7 +206,7 @@ export const botPaces=[
  {name:'Super',move:400,response:240,poll:210},
  {name:'Ultra',move:100,response:80,poll:120}
 ] as const
-export type Table={botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
+export type Table={palette?:string;botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
 type SeatedTable=Table&{players:Player[]}
 export function botsRemaining(r:SeatedTable){
@@ -230,7 +236,7 @@ export type Option={v:string;label:string;dog?:number;card?:Key}
 export type Prompt={kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
 export type Note={text:string;key?:Key;seq:number;revealUntil?:number;placement?:{slot:number;total:number;watch:boolean}}
 export type Steal={seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
-export type View=Table&{players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
+export type View=Table&{version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
   risk:string;waiting:string;legal:boolean[];choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}
@@ -240,8 +246,8 @@ export type Rating={card:Key;tag:keyof typeof tags}
 export type Recent=Review&{match:string;finished:number;mine?:Rating;ratings:Rating[]}
 export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{summaryOnly?:boolean}
 export type Stats={history?:RoundSummary[];recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
-export type SavedRoom=Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
-export type Command={botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; match?:string; queuedShuffle?:string}
+export type SavedRoom={leaseEpoch?:number;sleeping?:boolean}&Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
+export type Command={version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.
 export function stackOrder(hand:Item[],slots:number[],top?:Key|null){
@@ -280,3 +286,6 @@ export function handSlots(hand:Item[],revive:boolean,sorted:boolean,order:string
  const rank=(i:number)=>ranks.get(hand[i].id??'')??order.length
  return slots.sort((a,b)=>rank(a)-rank(b))
 }
+
+// A schema tag is independent of deck balance and of the live snapshot version.
+export const roomSchema=1

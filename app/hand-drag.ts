@@ -12,19 +12,21 @@ type Gesture={
 // press (or a keyboard click) should immediately work as usual.
 function suppressRelease(){
  const guard=new AbortController()
- const stop=()=>guard.abort()
+ const timer=window.setTimeout(stop,450)
+ function stop(){window.clearTimeout(timer);guard.abort()}
  window.addEventListener('click',e=>{
   if(e.detail){e.preventDefault();e.stopImmediatePropagation()}
   stop()
  },{capture:true,signal:guard.signal})
  window.addEventListener('pointerdown',stop,{capture:true,signal:guard.signal})
- window.setTimeout(stop,450)
+ return stop
 }
 
-export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void){
+export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void,dragging:(active:boolean)=>void){
  const listeners=new AbortController()
  const {signal}=listeners
  let g:Gesture|undefined
+ let settling:number|undefined,release:(()=>void)|undefined
 
  function preview(s:Gesture,to:number){
   if(s.to===to)return
@@ -33,7 +35,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   const centers=s.centers
   order.forEach((card,i)=>{
    const old=centers[s.cards.indexOf(card)]
-   card.style.translate=(centers[i].x-old.x)+'px '+(centers[i].y-old.y)+'px'
+   card.style.transform='translate3d('+(centers[i].x-old.x)+'px,'+(centers[i].y-old.y)+'px,0)'
   })
   s.lifted!.classList.toggle('outside',to<0)
  }
@@ -59,13 +61,13 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   ghost.className='handFloat'
   ghost.setAttribute('aria-hidden','true')
   ghost.style.width=s.card.offsetWidth+'px'
-  ghost.appendChild(s.card.querySelector('.face')!.cloneNode(true))
+  for(const child of s.card.children)ghost.appendChild(child.cloneNode(true))
+  s.centers=s.cards.map(c=>({x:c.offsetLeft+c.offsetWidth/2,y:c.offsetTop+c.offsetHeight/2}))
   rack.appendChild(ghost)
   s.lifted=ghost
+  dragging(true)
   rack.dataset.arranging=''
   s.card.dataset.gap=''
-  // Layout coordinates ignore hover, selection and preview transforms.
-  s.centers=s.cards.map(c=>({x:c.offsetLeft+c.offsetWidth/2,y:c.offsetTop+c.offsetHeight/2}))
   function frame(){
    if(g!==s)return
    paint(s,true)
@@ -82,10 +84,16 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   if(s.frame!==undefined)cancelAnimationFrame(s.frame)
   if(drop)paint(s,false)
   s.lifted.remove()
+  // Do not animate the preview offsets back from the new DOM positions.
+  rack.dataset.settling=''
+  if(settling!==undefined)cancelAnimationFrame(settling)
+  settling=requestAnimationFrame(()=>{settling=requestAnimationFrame(()=>{delete rack.dataset.settling})})
   delete rack.dataset.arranging
   delete s.card.dataset.gap
-  for(const c of s.cards)c.style.removeProperty('translate')
-  suppressRelease()
+  for(const c of s.cards)c.style.removeProperty('transform')
+  dragging(false)
+  release?.()
+  release=suppressRelease()
   if(drop&&s.to>=0&&s.from!==s.to)commit(s.from,s.to)
  }
  function start(target:EventTarget|null,point:Point,id:number,touch:boolean){
@@ -146,8 +154,19 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  rack.addEventListener('contextmenu',e=>{if(g?.touch||g?.lifted)e.preventDefault()},{signal})
  rack.addEventListener('dragstart',e=>e.preventDefault(),{signal})
  window.addEventListener('blur',cancel,{signal})
- window.addEventListener('resize',cancel,{signal})
+ // Mobile browser chrome changes the viewport height while auto-scrolling.
+ let width=rack.clientWidth
+ window.addEventListener('resize',()=>{
+  if(rack.clientWidth!==width)cancel()
+  width=rack.clientWidth
+ },{signal})
  document.addEventListener('visibilitychange',cancel,{signal})
  window.addEventListener('keydown',e=>{if(e.key==='Escape')cancel()},{signal})
- return ()=>{listeners.abort();cancel()}
+ return ()=>{
+  listeners.abort()
+  cancel()
+  if(settling!==undefined)cancelAnimationFrame(settling)
+  delete rack.dataset.settling
+  release?.()
+ }
 }

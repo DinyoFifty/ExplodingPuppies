@@ -1,5 +1,5 @@
 'use client'
-import {useEffect,useRef} from 'react'
+import {useEffect,useLayoutEffect,useRef} from 'react'
 import {ChevronRight,Flame} from 'lucide-react'
 import {type Cue,type View,type Key,label} from '../game/model'
 import {Back,CardArt,Face} from './ui'
@@ -23,16 +23,34 @@ export function cueSound(c:Cue){
 
 // The animation layer never takes focus, changes layout or gates an action.
 // Incoming transfers stay face down, including on the recipient's screen.
-export function Flights({r}:{r:View}){
+export function Flights({r,paused}:{r:View;paused:boolean}){
  const layer=useRef<HTMLDivElement>(null)
  const seen=useRef(r.cues?.at(-1)?.seq||0)
+ useLayoutEffect(()=>{
+   const root=layer.current!
+   const cancel=()=>{
+    for(const animation of root.getAnimations?.({subtree:true})??[])animation.cancel()
+   }
+   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+   reduced.addEventListener?.('change',cancel)
+   document.addEventListener('visibilitychange',cancel)
+   return ()=>{
+    cancel()
+    reduced.removeEventListener?.('change',cancel)
+    document.removeEventListener('visibilitychange',cancel)
+   }
+ },[r.turn,r.match,paused,r.botTier])
  useEffect(()=>{
    const root=layer.current
    if(!root)return
    const fresh=r.cues?.filter(c=>c.seq>seen.current)||[]
    if(!fresh.length)return
    seen.current=fresh.at(-1)!.seq
-   if(document.hidden||root.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
+   if(r.botTier===3){
+    for(const animation of root.getAnimations?.({subtree:true})??[])animation.cancel()
+    if(r.prompt)return
+   }
+   if(paused||document.hidden||root.closest('[data-dragging]')||root.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
    const spot=(id:string)=>{
      const el=root.parentElement?.querySelector<HTMLElement>('[data-spot="'+(id===r.me?'hand':id)+'"]')
      if(!el)return
@@ -40,9 +58,12 @@ export function Flights({r}:{r:View}){
      return [Math.max(20,Math.min(innerWidth-20,rect.left+rect.width/2)),
        Math.max(28,Math.min(innerHeight-28,rect.top+rect.height/2))]
    }
-   fresh.slice(-4).forEach((c,i)=>{
+   const moves=fresh.slice(r.botTier===3?-1:-4).map(c=>{
      const a=spot(c.from),b=spot(c.to)
      const card=root.querySelector<HTMLElement>('[data-event="'+c.seq+'"]')
+     return {card,a,b}
+   })
+   moves.forEach(({card,a,b},i)=>{
      if(!card||!a||!b)return
      const pose=(x:number,y:number,angle:number,size:number)=>'translate3d('+x+'px,'+y+'px,0) translate(-50%,-50%) rotate('+angle+'deg) scale('+size+')'
      const tilt=b[0]>a[0]?1:-1
@@ -51,15 +72,15 @@ export function Flights({r}:{r:View}){
        {opacity:1,offset:.18},
        {opacity:1,transform:pose((a[0]+b[0])/2,(a[1]+b[1])/2-27,7*tilt,1.08),offset:.52},
        {opacity:0,transform:pose(b[0],b[1],16*tilt,.58)}
-     ],{duration:390,delay:i*105,easing:'cubic-bezier(.25,.66,.38,1)'})
+     ],{duration:r.botTier===3?120:300,delay:i*75,easing:'cubic-bezier(.2,.7,.3,1)'})
    })
- },[r])
+ },[r,paused])
  return <div className="flights" ref={layer} aria-hidden="true">{r.cues?.map(c=>
   <div className="flyingCard" data-event={c.seq} key={c.seq}>{c.k?<Face k={c.k} revive={r.revive}/>:<Back/>}</div>)}</div>
 }
 export function Chain({r,open}:{r:View;open?:()=>void}){
  const strip=useRef<HTMLSpanElement>(null)
- useEffect(()=>{if(strip.current)strip.current.scrollLeft=strip.current.scrollWidth},[r.chain?.length])
+ useEffect(()=>{if(strip.current)strip.current.scrollLeft=strip.current.scrollWidth},[r.chain?.length,r.debt,r.top])
  if(!r.chain?.length||!r.attacked||r.phase!=='play')return null
  const name=(id?:string)=>id===r.me?'You':r.players.find(p=>p.id===id)?.name||'Earlier turns'
  const paid=r.chain.reduce((n,l)=>n+l.added-l.remaining,0)

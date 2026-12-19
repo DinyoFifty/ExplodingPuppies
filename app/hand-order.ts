@@ -1,3 +1,4 @@
+import {decodeLocal,encodeLocal} from './storage.ts'
 export {handSlots} from '../game/model.ts'
 
 export function moveSlot<T>(items:T[],from:number,to:number){
@@ -11,9 +12,9 @@ type Layout={match:string;seat:string;ids:string[]}
 const key='ep.handLayouts'
 function layouts(){
  try{
-  const rows=JSON.parse(localStorage.getItem(key)||'[]')
-  if(Array.isArray(rows))return rows.filter((v):v is Layout=>typeof v?.match==='string'&&
-   typeof v.seat==='string'&&Array.isArray(v.ids)&&v.ids.every((id:unknown)=>typeof id==='string'))
+  const rows=decodeLocal(localStorage.getItem(key)||'[]')
+  if(Array.isArray(rows))return rows.slice(0,24).filter((v):v is Layout=>typeof v?.match==='string'&&
+   typeof v.seat==='string'&&Array.isArray(v.ids)&&v.ids.length<=320&&new Set(v.ids).size===v.ids.length&&v.ids.every((id:unknown)=>typeof id==='string'))
  }catch{}
  return []
 }
@@ -23,7 +24,7 @@ export function loadLayout(match:string,seat:string){
 export function saveLayout(match:string,seat:string,ids:string[]){
  const others=layouts().filter(l=>l.match!==match||l.seat!==seat)
  if(ids.length)others.unshift({match,seat,ids})
- try{localStorage.setItem(key,JSON.stringify(others.slice(0,24)))}catch{}
+ try{localStorage.setItem(key,encodeLocal(others.slice(0,24)))}catch{}
 }
 
 // Rows are centered, so the last row may have fewer cards. Pick a row

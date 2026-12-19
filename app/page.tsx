@@ -1,181 +1,502 @@
 'use client'
-import {useCallback,useEffect,useRef,useState} from 'react'
-import {botPace,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Recovery} from './recovery'
+import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
+import {botPace,normalizeCode,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {cueSound} from './effects'
-import {Board,Reveals,HistoryPanel,Winner,outFor,type ReceivedView} from './play'
-import {Preferences,options,type Options} from './preferences'
+import {Board,Spectator,Reveals,HistoryPanel,Winner,outFor,type ReceivedView} from './play'
+import {Preferences} from './preferences'
+import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
+import {PreferenceStore} from './preference-store'
+import {GameAudio} from './audio'
+import {guardClicks,stopRepeat} from './input'
 
-import {read,save,openProfile,rememberProfile} from './identity'
-let audio:AudioContext|undefined
-function chime(notes:number[]){
- try{
-  audio??=new AudioContext()
-  if(audio.state==='suspended')void audio.resume()
-  const ctx=audio
-  notes.forEach((hz,i)=>{
-   const t=ctx.currentTime+i*.08,osc=ctx.createOscillator(),g=ctx.createGain()
-   osc.type='sine';osc.frequency.value=hz;osc.connect(g);g.connect(ctx.destination)
-   g.gain.setValueAtTime(.001,t);g.gain.exponentialRampToValueAtTime(.055,t+.009);g.gain.exponentialRampToValueAtTime(.0001,t+.17)
-   osc.start(t);osc.stop(t+.18)
-  })
- }catch{}
+import {read,save,openProfile,ProfileSession} from './identity'
+import {SavedRooms} from './saved-rooms'
+import {acceptSnapshot,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
+import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
+function replaceUrl(url:string){
+ try{history.replaceState(null,'',url)}catch{} // Some embedded frames deny history access.
 }
 class RequestError extends Error{
- constructor(message:string,readonly status:number){super(message)}
+ constructor(message:string,readonly status:number,readonly superseded=false){super(message)}
 }
-const titles:Record<string,string>={help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',prefs:'Nope preferences'}
+const titles:Record<string,string>={help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
 export default function Home(){
+ if(!configured)return <main className="home"><Scene home/><section className="paper finish">
+  <h2>Exploding Puppies</h2>
+  <p role="alert">Multiplayer is offline. The game server hasn’t been configured.</p>
+  <small className="buildStamp" title={gameBuild}>Build {gameBuild.slice(0,8)}</small>
+ </section></main>
+ return <Recovery><Game/></Recovery>
+}
+function Game(){
+ const [outdated,updateRequired]=useState(false)
  const [prefs,setPrefs]=useState<Options>(()=>options())
- function remember(o:Options){setPrefs(o);save('preferences',JSON.stringify(o))}
+ const preferences=useRef<PreferenceStore|null>(null)
+ const [audio]=useState(()=>new GameAudio())
+ const [guard]=useState(guardClicks)
+ function remember(o:Options){setPrefs(o);void preferences.current?.update(o)}
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[busy,setBusy]=useState(false)
- const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(true),[offline,setOffline]=useState(false)
- const [home,setHome]=useState<{name:string;dog:number;initial:string}|null>(null)
- const token=useRef(''),current=useRef<View|null>(null),lock=useRef(false),audioOn=useRef(true)
- const [resume,setResume]=useState(false)
+ const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(()=>read('mute')!=='1'),[offline,setOffline]=useState(false)
+ const [disconnected,setDisconnected]=useState(()=>typeof window!=='undefined'&&!navigator.onLine)
+ const [home,setHome]=useState<(ProfileFields&{initial:string})|null>(null)
+ const identity=useRef<ProfileSession|null>(null),rooms=useRef<SavedRooms|null>(null)
+ const playerId=useRef(''),current=useRef<ReceivedView|null>(null),lock=useRef<symbol|null>(null),actions=useRef(0)
+ const [resume,setResume]=useState(false),[waking,setWaking]=useState(false),[mirror,setMirror]=useState(false)
+ const [exhausted,setExhausted]=useState(false)
+ const blocked=offline||disconnected||waking||exhausted
+ const broadcasts=useRef<BroadcastChannel|null>(null)
+ const tab=useRef(''),sequence=useRef(0),socket=useRef<RoomSocket|null>(null),revoked=useRef(false)
+ const reads=useRef(new Set<AbortController>())
+ const stopReads=useCallback(()=>{
+  for(const ctl of reads.current)ctl.abort()
+  reads.current.clear()
+ },[])
+ const leaseKey=useCallback((code:string)=>'lease.'+playerId.current+'.'+normalizeCode(code),[])
+ const lost=useCallback((v:View)=>!v.spectator&&(revoked.current||Number(read(leaseKey(v.code)))>(v.leaseEpoch??0)),[leaseKey])
  const [saved,setSaved]=useState<SavedRoom[]>([]),[loadFailed,setLoadFailed]=useState(false),[refresh,setRefresh]=useState(0)
- function shownext(next:View){
-   const v={...next,receivedAt:Date.now()}
+ // Authoritative state advances immediately. Only bot-only paints may wait
+ // for the next frame. A response, room switch or reset supersedes that frame.
+ const frame=useRef<number|undefined>(undefined)
+ const cancelPaint=useCallback(()=>{
+  if(frame.current!==undefined)cancelAnimationFrame(frame.current)
+  frame.current=undefined
+ },[])
+ useEffect(()=>cancelPaint,[cancelPaint])
+ const supersede=useCallback(()=>{
+  audio.exit();cancelPaint();stopReads();lock.current=null;setBusy(false)
+  revoked.current=true;setMirror(true);setWaking(false);show('');socket.current?.stop()
+ },[audio,cancelPaint,stopReads])
+ const paint=useCallback((v:ReceivedView,coalesce=false)=>{
+  current.current=v
+  if(!coalesce){
+   cancelPaint()
+   setRoom(v)
+  }else if(frame.current===undefined){
+   frame.current=requestAnimationFrame(()=>{
+    frame.current=undefined
+    setRoom(current.current)
+   })
+  }
+ },[cancelPaint])
+ const shownext=useCallback((next:View&{offset?:number},claim=false)=>{
+   if(!next.spectator&&rooms.current?.dismissed(next.code))return
    const prev=current.current
-   if(prev&&v.code===prev.code&&prev.step>=v.step){
-    if(prev.step===v.step&&(prev.botTier!==v.botTier||prev.queuedShuffle!==v.queuedShuffle||prev.layout?.join(',')!==v.layout?.join(','))){
-     current.current=v;setRoom(v)
-    }
+   if(!acceptSnapshot(prev,next,claim))return
+   if(prev?.phase!==next.phase)debug('phase',prev?.phase??'home',next.phase)
+   if(prev?.active!==next.active||prev?.turn!==next.turn)debug('turn',next.turn,'active',next.active)
+   const v={...boundedView(next),receivedAt:Date.now()}
+   if(claim){revoked.current=false;setMirror(false);setExhausted(false)}
+   if(lost(v)){paint(v);supersede();return}
+   if(!v.spectator&&v.leaseEpoch&&claim){
+    save(leaseKey(v.code),String(v.leaseEpoch))
+    try{broadcasts.current?.postMessage({code:v.code,epoch:v.leaseEpoch})}catch{}
+   }
+   if(prev?.code===v.code&&prev.step===v.step&&prev.match===v.match&&!claim){
+    paint(v)
     return
    }
-   if(!prev||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt||v.prompt)show('')
-   if(audioOn.current&&v.pausedAt==null){
+   const fastBot=v.botTier===3&&v.phase==='play'&&v.pausedAt==null&&!v.prompt&&
+    v.active!==v.me&&v.players.some(p=>p.id===(v.focus||v.active)&&p.bot)
+   if(!prev||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt){
+    show(key=>v.phase==='end'&&prev?.match===v.match&&['history','breakdown','discard'].includes(key)?key:'')
+   }
+   const rollover=prev?.match!==v.match||prev.turn!==v.turn||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt
+   if(rollover){audio.cancel();setError('')}
+   if(v.pausedAt==null&&!document.hidden){
     const cue=prev?.match===v.match&&prev?.pausedAt==null&&prev?.phase==='play'
        ?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq||0)).reverse().map(cueSound).find(Boolean):undefined
-    if(v.phase==='end'&&v.phase!==prev?.phase)chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
-    else if(v.prompt?.kind==='danger')chime([240,170,110])
-    else if(cue)chime(cue)
-    else if(v.prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))chime([523,784])
-    else if(v.players.length!==prev?.players.length)chime([392,523])
+    if(v.phase==='end'&&v.phase!==prev?.phase)audio.chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
+    else if(v.prompt?.kind==='danger')audio.chime([240,170,110])
+    else if(v.prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))audio.chime([523,784])
+    else if(cue)audio.chime(cue,v.botTier===3)
+    else if(v.players.length!==prev?.players.length)audio.chime([392,523])
    }
-   current.current=v;setRoom(v)
-   const who=v.players.find(p=>p.id===v.me)!
-   const last=prev?.players.find(p=>p.id===prev.me)
-   if(last?.name!==who.name||last.dog!==who.dog)rememberProfile({token:token.current,name:who.name,dog:who.dog})
-   if(location.search!=='?room='+v.code)history.replaceState(null,'','/?room='+v.code)
- }
- function reset(){
-   const me=current.current?.players.find(p=>p.id===current.current?.me)
-   current.current=null;setRoom(null);show('');setOffline(false);setError('')
-   setSaved([]);history.replaceState(null,'','/')
-   setHome({name:me?.name||read('name'),dog:me?.dog??(Number(read('dog'))||0),initial:''})
- }
- async function request<T=View&{left?:boolean}>(cmd:Command):Promise<T>{
-   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000)
+   paint(v,fastBot&&!claim&&prev?.match===v.match&&prev.phase===v.phase&&prev.pausedAt==null&&!prev.prompt)
+   if(!v.spectator&&(claim||prev?.code!==v.code||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt))rooms.current?.remember(v)
+   const query='?room='+v.code+(v.spectator?'&watch=1':'')
+   if(location.search!==query||location.hash)replaceUrl(basePath+query)
+ },[audio,leaseKey,lost,paint,supersede])
+ const reset=useCallback(()=>{
+   socket.current?.stop()
+   lock.current=null;setBusy(false)
+   stopReads()
+   sequence.current++
+   audio.exit()
+   revoked.current=false;setMirror(false);setWaking(false);setExhausted(false)
+   if(current.current)debug('phase',current.current.phase,'home')
+   cancelPaint();current.current=null;setRoom(null);show('');setOffline(false);setError('')
+   replaceUrl(basePath)
+   setSaved(rooms.current!.list())
+   setHome({...identity.current!.latest(),initial:''})
+ },[audio,cancelPaint,stopReads])
+ const request=useCallback(async function request<T=View&{left?:boolean;offset?:number;same?:boolean}>(cmd:Command|ProfileCommand|PreferenceCommand):Promise<T>{
+   let start=Date.now()
+   const action=cmd.action,room=current.current
+   const claim=['create','join','rejoin'].includes(action)
+   const bound='code' in cmd&&!!cmd.code&&action!=='pups'&&action!=='forget'&&action!=='spectate'
+   if(room&&bound&&!claim&&lost(room))throw new RequestError('Another tab controls this seat.',409,true)
+   const lease=claim||bound?{tabId:tab.current,visibilitySeq:sequence.current,leaseEpoch:claim?undefined:room?.leaseEpoch}:{}
+   const body=JSON.stringify({...cmd,...lease,playerId:playerId.current})
+   const polling=action==='view'||action==='spectate'&&room?.spectator
+   const seq=sequence.current
+   const channel=socket.current
+   const reply=polling?await channel?.read(body):undefined
+   if(polling&&(channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
+   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),polling?6500:12000)
+   const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
+   if(background)reads.current.add(ctl)
    try{
-    const res=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...cmd,token:token.current}),keepalive:!['view','saved','stats','pups','report'].includes(cmd.action),signal:ctl.signal,cache:'no-store'})
-    const data=await res.json() as T&{error?:string}
-    if(!res.ok)throw new RequestError(data.error||'Could not connect.',res.status)
-    return data
-   }finally{clearTimeout(timer)}
- }
+    let status:number,data:{reload?:boolean;error?:string;now?:number;offset?:number;superseded?:boolean}
+    if(reply){status=reply.status;data=reply.data as typeof data}
+    else{
+     start=Date.now()
+     const res=await fetch(gameUrl,{method:'POST',headers:{'Content-Type':'application/json'},body,
+      keepalive:!background,signal:ctl.signal,cache:'no-store'})
+     status=res.status;data=await res.json()
+    }
+    if(data?.reload){socket.current?.stop();updateRequired(true)}
+    if(status>=400)throw new RequestError(data?.error||'Could not connect.',status,!!data?.superseded)
+    if(data?.now!=null)data.offset=clockOffset(data.now,start,Date.now())
+    return data as T
+   }finally{clearTimeout(timer);reads.current.delete(ctl)}
+ },[lost])
  async function send(c:Command){
-  if(lock.current)return
-  lock.current=true;setBusy(true);setError('')
+  if(lock.current||document.hidden||!navigator.onLine||disconnected||current.current&&blocked&&!revoked.current)return
+  const claim=['join','create','rejoin','spectate'].includes(c.action)
+  if(!claim&&current.current&&(waking||lost(current.current))){
+   if(lost(current.current))supersede()
+   return
+  }
+  const ticket=Symbol()
+  lock.current=ticket;setBusy(true);setError('')
   const prev=current.current
-  if(audioOn.current)chime([380])
+  if(c.action!=='arrange')audio.chime([380])
   try{
-   const data=await request({code:prev?.code,step:prev?.step,...(['create','join','rejoin'].includes(c.action)?{prefs:prefs.reactions}:{}),...c})
-   if(c.action==='forget'){setSaved(a=>a.filter(s=>s.code!==c.code));setRefresh(n=>n+1)}
-   else if(data.left||c.action==='pause'&&data.pausedAt!=null)reset()
-   else if(data.code)shownext(data)
+   if(!prev)void identity.current!.flush()
+   // Bind the tap to the decision the user saw, even if a bot-only
+   // render is waiting for the next animation frame.
+   const numbered=prev?.leaseEpoch&&!claim&&!prev.spectator
+   const data=await request({code:prev?.code,step:r?.step,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,
+    actionSeq:numbered?++actions.current:undefined})
+   if(lock.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
+   if(c.action==='forget'||c.action==='leave'){
+    setSaved(rooms.current!.drop(c.code||prev!.code,true))
+    if(prev)reset()
+    else setRefresh(n=>n+1)
+   }else if(data.left||c.action==='pause'&&data.pausedAt!=null){
+    if(data.code)rooms.current!.remember(data)
+    reset()
+   }else if(data.code){
+    if(c.action==='join'||c.action==='create')rooms.current!.joined(data.code)
+    shownext(data,claim)
+    if(c.action==='botSpeed')window.dispatchEvent(new Event('ep-pace'))
+   }
    setOffline(false)
    return true
   }catch(e){
-   if(!(e instanceof RequestError)){setError('Connection interrupted. Try again.');return}
-   if(c.action==='leave'&&(e.status===403||e.status===404))reset()
-   else {
-    if(['rejoin','forget','join'].includes(c.action)&&(e.status===403||e.status===404))setSaved(a=>a.filter(s=>s.code!==c.code))
-    setError(e.message)
+   if(lock.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
+   if(!(e instanceof RequestError)||e.status>=500){
+    if(prev&&!revoked.current)setOffline(true)
+    else setError('Connection interrupted. Try again.')
+    return
    }
-  }finally{lock.current=false;setBusy(false)}
+   if(e.superseded){
+    if(prev)supersede()
+    else{setRefresh(n=>n+1);setError('This room changed in another tab. Please try again.')}
+    return
+   }
+   const code=c.code||prev?.code
+   if(code&&[403,404,410,422].includes(e.status)){
+    const leaving=c.action==='forget'||c.action==='leave'
+    setSaved(rooms.current!.drop(code,leaving||e.status===410))
+    if(prev)reset()
+    if(leaving)return true
+   }
+   setError(e.message)
+  }finally{if(lock.current===ticket){lock.current=null;setBusy(false)}}
  }
- useEffect(()=>{
+ useLayoutEffect(()=>{
    let live=true
-   void openProfile().then(({known,token:key,name,dog,persistent})=>{
-    if(!live)return
-    setPrefs(options(read('preferences')))
-    token.current=key
-    if(!persistent)setError('Browser storage is off. Enable site data to keep your nickname, rooms and stats.')
-    setSound(audioOn.current=read('mute')!=='1')
-    const code=new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0,7)||''
-    setHome({initial:code,name,dog})
-    if(code&&known){
-     setResume(true)
-     request({action:'rejoin',code}).then(v=>{if(live&&v.code)shownext(v)}).catch(e=>{
-      if(live&&e.status!==403)setError(e.status?e.message:'Could not reconnect. Try joining again.')
-     }).finally(()=>{if(live)setResume(false)})
+   let session:ProfileSession|undefined,store:PreferenceStore|undefined
+   let retryTimer:ReturnType<typeof setTimeout>|undefined
+   const updated=(event:MessageEvent)=>{
+    if(event.data?.type==='ep-build'&&event.data.build!==gameBuild){
+     socket.current?.stop()
+     updateRequired(true)
     }
-   })
-   return()=>{live=false}
- },[])
+   }
+   if(gameBuild!=='local'){
+    try{navigator.serviceWorker?.addEventListener('message',updated)}catch{}
+    try{
+     void navigator.serviceWorker.register(basePath+'sw.js?build='+gameBuild,{scope:basePath,updateViaCache:'none'}).catch(()=>{})
+    }catch{}
+   }
+   const muted=read('mute')==='1'
+   const disposeAudio=audio.mount(!muted)
+   const visibility=()=>debug('visibilitychange',document.visibilityState)
+   document.addEventListener('visibilitychange',visibility)
+   function network(){setDisconnected(!navigator.onLine)}
+   window.addEventListener('offline',network)
+   window.addEventListener('online',network)
+   const start=async({profile,persistent,recovered}:Awaited<ReturnType<typeof openProfile>>)=>{
+    if(!live)return
+    tab.current||=crypto.randomUUID()
+    playerId.current=profile.playerId
+    identity.current=session=new ProfileSession(profile,cmd=>request<PlayerProfile|null>(cmd))
+    preferences.current=store=new PreferenceStore(profile.playerId,cmd=>request<PreferenceRecord|null>(cmd))
+    const loadSettings=store.sync().catch(()=>{if(live)diagnostic('preferences')})
+    setPrefs(store.value)
+    // Do not mount the editable form, validate links or poll until the
+    // profile has settled. Network failure keeps the synchronous copy.
+    try{await session.sync(recovered)}catch{
+     if(live)setError('Couldn’t sync your profile. Using this browser’s saved details.')
+    }
+    await loadSettings
+    if(!live)return
+    setPrefs(store.value)
+    window.addEventListener('online',store.flush)
+    window.addEventListener('pagehide',store.flush)
+    if(!persistent)setError('Browser storage is off. Enable site data to keep your nickname, rooms and stats.')
+    window.addEventListener('pagehide',session.flush)
+    window.addEventListener('online',session.flush)
+    try{
+     const channel=broadcasts.current=new BroadcastChannel('ep.lease.'+profile.playerId)
+     channel.onmessage=({data})=>{
+      const v=current.current
+      if(v&&!v.spectator&&data?.code===v.code&&data.epoch>(v.leaseEpoch??0))supersede()
+     }
+    }catch{} // Private webviews can disable both storage events and channels.
+    const cache=rooms.current=new SavedRooms(profile.playerId)
+    const code=roomLink(location.search,location.hash)
+    const watching=new URLSearchParams(location.search).get('watch')==='1'
+    const initial=code&&(!cache.dismissed(code)||watching)?code:''
+    if(code&&!initial)replaceUrl(basePath)
+    setHome({...session.profile,initial})
+    if(initial){
+     setResume(true)
+     try{
+      const baseline=read(leaseKey(initial))
+      for(let attempt=0;live;attempt++){
+       try{
+        const v=await request({action:watching?'spectate':'rejoin',code:initial,prefs:watching?undefined:store.reactions})
+        if(live&&v.code)shownext(v,true)
+        break
+       }catch(e){
+        if(!live)return
+        if(attempt>=2||e instanceof RequestError&&e.status<500)throw e
+        await new Promise<void>(resolve=>{retryTimer=setTimeout(resolve,retryDelay(attempt))})
+        if(cache.dismissed(initial)||read(leaseKey(initial))!==baseline)break
+       }
+      }
+     }catch(e){
+      if(!live)return
+      if(e instanceof RequestError&&[404,410,422].includes(e.status)){
+       cache.drop(initial,e.status===410)
+       reset()
+       if(e.status!==410)setError(e.message)
+      }else if(!(e instanceof RequestError&&e.status===403))setError('Could not reconnect. Try joining again.')
+     }finally{if(live)setResume(false)}
+    }
+   }
+   const local=openProfile()
+   if(local instanceof Promise)void local.then(start)
+   else void start(local)
+   return()=>{
+    live=false
+    try{navigator.serviceWorker?.removeEventListener('message',updated)}catch{}
+    clearTimeout(retryTimer)
+    stopReads()
+    document.removeEventListener('visibilitychange',visibility)
+    disposeAudio()
+    window.removeEventListener('online',network)
+    window.removeEventListener('offline',network)
+    if(store){
+     window.removeEventListener('online',store.flush)
+     window.removeEventListener('pagehide',store.flush)
+    }
+    broadcasts.current?.close();broadcasts.current=null
+    if(session){
+     void session.flush()
+     window.removeEventListener('pagehide',session.flush)
+     window.removeEventListener('online',session.flush)
+    }
+   }
+ },[audio,request,reset,shownext,supersede,leaseKey,stopReads])
  const roomCode=r?.code
  useEffect(()=>{
+   if(!home)return
+   const cache=rooms.current!
+   const changed=(e:StorageEvent)=>{
+    const store=preferences.current
+    if(store&&e.key==='ep.'+store.key&&e.newValue)setPrefs(store.reload())
+    const room=current.current
+    if(room&&e.key==='ep.'+leaseKey(room.code)&&lost(room)){supersede();return}
+    const code=cache.changed(e.key)
+    if(!code)return
+    if(cache.dismissed(code)){
+     setSaved(cache.drop(code))
+     if(current.current?.code===code)reset()
+    }
+    setRefresh(n=>n+1)
+   }
+   window.addEventListener('storage',changed)
+   return()=>window.removeEventListener('storage',changed)
+ },[home,leaseKey,lost,reset,supersede])
+ useEffect(()=>{
    if(!home||roomCode||resume)return
-   let live=true
+   const cache=rooms.current!
+   let live=true,version=0
    let timer:ReturnType<typeof setTimeout>
-   const load=()=>request<{rooms:SavedRoom[];invites:SavedRoom[]}>({action:'saved'}).then(v=>{
-    if(!live)return
-    setSaved([...v.rooms,...v.invites])
-    setLoadFailed(false)
+   const load=async()=>{
+    const seq=++version
     clearTimeout(timer)
-    if(v.rooms.length||v.invites.length)timer=setTimeout(load,60000)
-   }).catch(()=>{if(live)setLoadFailed(true)})
+    try{
+     const v=await request<{rooms:SavedRoom[]}>({action:'saved'})
+     if(!live||seq!==version||current.current)return
+     setSaved(cache.sync(v.rooms))
+     setLoadFailed(false)
+    }catch{
+     if(!live||seq!==version||current.current)return
+     setSaved(cache.list())
+     setLoadFailed(true)
+    }
+    if(!document.hidden)timer=setTimeout(load,60000)
+   }
    const visible=()=>{if(!document.hidden)void load()}
    void load()
    document.addEventListener('visibilitychange',visible)
    return()=>{live=false;clearTimeout(timer);document.removeEventListener('visibilitychange',visible)}
- },[home,roomCode,resume,refresh])
+ },[home,roomCode,resume,refresh,request])
  useEffect(()=>{
-  if(!roomCode)return
-  let stop=false, timer:ReturnType<typeof setTimeout>,inFlight=false
+  if(!roomCode||mirror||outdated)return
+  const channel=socket.current=new RoomSocket(roomCode)
+  let stop=false,timer:ReturnType<typeof setTimeout>,inFlight=false,failures=0,hidden=false,full=true
   const poll=async()=>{
-   if(stop||inFlight)return
+   if(stop||hidden||inFlight||revoked.current)return
    clearTimeout(timer)
    const old=current.current
    if(!old)return
+   const seq=sequence.current
    try{
     if(!lock.current&&!document.hidden){
      inFlight=true
-     const data=await request({code:old.code,step:old.step,action:'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle})
-     if(!stop&&!lock.current&&current.current===old){setOffline(false);if(data.code)shownext(data)}
+     const data=await request({code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
+      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle})
+     if(!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
+      if(data.code){
+       shownext(data)
+       full=false
+      }else if(data.same&&data.version===old.version&&data.leaseEpoch===old.leaseEpoch&&data.offset!=null){
+       const previous=old
+       if(Math.abs((previous.offset??0)-data.offset)>150){
+        const synced={...previous,offset:data.offset,now:data.now,receivedAt:Date.now()}
+        paint(synced)
+       }
+      }
+      if(failures)void preferences.current?.flush()
+      failures=0;setOffline(false);setWaking(false)
+     }
     }
    }catch(e){
-    if(!stop&&!lock.current){
-     if(e instanceof RequestError&&(e.status===404||e.status===403)){reset();setError(e.message)}
-     else setOffline(true)
+    if(stop||seq!==sequence.current||current.current!==old||lock.current||revoked.current)return
+    if(e instanceof RequestError&&e.superseded){supersede();return}
+    if(e instanceof RequestError&&([403,404,410,422].includes(e.status)||old.spectator&&e.status===400)){
+     if(!old.spectator)rooms.current!.drop(roomCode,e.status===410)
+     reset();setError(e.message)
+    }else{
+     failures++;full=true;setOffline(true);diagnostic('transport')
+     if(failures>=retryLimit){setExhausted(true);channel.stop()}
     }
    }finally{
     inFlight=false
     const room=current.current
-    if(!stop&&room)timer=setTimeout(poll,document.hidden?5000:room.phase==='play'&&room.pausedAt==null?botPace(room).poll:1250)
+    if(!stop&&!hidden&&!revoked.current&&room&&failures<retryLimit){
+     const pace=room.spectator?1500:room.phase==='play'&&room.pausedAt==null?botPace(room).poll:1250
+     timer=setTimeout(poll,seq!==sequence.current?0:failures?retryDelay(failures-1):pace)
+    }
    }
   }
-  timer=setTimeout(poll,400)
-  document.addEventListener('visibilitychange',poll)
-  return()=>{stop=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll)}
- },[roomCode])
+  function hide(){
+   if(hidden||stop)return
+   hidden=true;sequence.current++;clearTimeout(timer);channel.stop();cancelPaint()
+   const room=current.current
+   if(room&&!room.spectator&&!lost(room))void request({action:'disconnect',code:roomCode}).catch(()=>{})
+  }
+  function paceChanged(){
+   if(stop||hidden||inFlight||failures)return
+   clearTimeout(timer)
+   timer=setTimeout(poll,0)
+  }
+  function drop(){
+   sequence.current++;clearTimeout(timer);channel.stop();stopReads();cancelPaint();audio.cancel()
+   hidden=true;full=true;setOffline(true)
+  }
+  function wake(){
+   if(document.hidden||stop||revoked.current||!navigator.onLine)return
+   if(hidden)sequence.current++
+   hidden=false;full=true;failures=0;channel.retry();setExhausted(false);setWaking(true);void poll()
+  }
+  const visible=()=>document.hidden?hide():wake()
+  if(!navigator.onLine)drop()
+  else if(document.hidden)hide()
+  else timer=setTimeout(poll,400)
+  document.addEventListener('visibilitychange',visible)
+  window.addEventListener('pagehide',hide)
+  window.addEventListener('pageshow',wake)
+  window.addEventListener('offline',drop)
+  window.addEventListener('online',wake)
+  window.addEventListener('ep-pace',paceChanged)
+  window.addEventListener('ep-retry',wake)
+  return()=>{
+   stop=true;clearTimeout(timer);channel.stop()
+   if(socket.current===channel)socket.current=null
+   document.removeEventListener('visibilitychange',visible)
+   window.removeEventListener('pagehide',hide)
+   window.removeEventListener('pageshow',wake)
+   window.removeEventListener('offline',drop)
+   window.removeEventListener('online',wake)
+   window.removeEventListener('ep-pace',paceChanged)
+   window.removeEventListener('ep-retry',wake)
+  }
+ },[roomCode,mirror,outdated,audio,cancelPaint,stopReads,lost,paint,request,reset,shownext,supersede])
  useEffect(()=>{
   if(modal!=='stats'&&modal!=='review')return
   let current=true
   request<Stats>({action:'stats'}).then(s=>{if(current){setStats(s);setFail(false)}}).catch(()=>{if(current){setStats(null);setFail(true)}})
   return ()=>{current=false;setStats(null);setFail(false)}
- },[modal,r?.phase])
+ },[modal,r?.phase,request])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
- const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[])
+ const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[request])
+ function backHome(){
+  if(roomCode&&!revoked.current)void request({action:'disconnect',code:roomCode}).catch(()=>{})
+  reset()
+ }
  const close=()=>show('')
- return <main className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
-  <Scene home={!r}/>
-  <Header room={r} show={show} sound={sound} toggle={()=>{if(!sound)chime([523,784]);save('mute',sound?'1':'0');audioOn.current=!sound;setSound(!sound)}}/>
-  {!r?home&&!resume?<Landing taken={async code=>(await request<{taken:number[]}>({action:'pups',code})).taken} send={send} name0={home.name} dog0={home.dog} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
-    r.pausedAt!=null?<Paused r={r} send={send} busy={busy} home={reset} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+ const input={onKeyDownCapture:stopRepeat,onClickCapture:guard}
+ const unavailable=busy||blocked
+ if(outdated)return <main><section className="paper finish">
+  <h2>Game updated</h2><p>Reload to use the new version and reconnect.</p>
+  <button className="big gold" onClick={()=>location.reload()}>Reload room</button>
+ </section></main>
+ if(mirror)return <main {...input}><section className="paper finish paused">
+  <h2>Playing in another tab</h2>
+  <p>This tab has stopped sending moves.</p>
+  {roomCode&&<button className="big gold" disabled={busy||disconnected} onClick={()=>send({action:'rejoin',code:roomCode})}>Play here</button>}
+  <button className="big plain" onClick={reset}>Back to home</button>
+  {error&&<p role="alert">{error}</p>}
+ </section></main>
+ return <main {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+  <Recovery room={r}>
+  {home&&!resume&&<Scene home={!r}/>}
+  {home&&!resume&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} sound={sound} toggle={()=>{audio.toggle(!sound);save('mute',sound?'1':'0');setSound(!sound)}}/>}
+  {!r?home&&!resume?<Landing taken={code=>request<{taken:number[];playing:boolean}>({action:'pups',code})} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+    r.spectator?<Spectator r={r} home={reset}/>:
+    r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}
@@ -184,13 +505,13 @@ export default function Home(){
      const data=await request<Stats>({action:'rate',match,rating})
      setStats(data)
    }}/>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
-   {modal==='prefs'&&<Preferences initial={prefs} busy={busy} onSave={async o=>{
+   {modal==='prefs'&&<Preferences initial={prefs} busy={unavailable} onSave={async o=>{
      if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
    }}/>}
-   {r&&modal==='exit'&&<ExitOptions r={r} busy={busy} send={send} home={reset} close={close}/>}
+   {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
-   {r&&modal==='history'&&<HistoryPanel r={r}/>}
+   {r&&['history','breakdown','discard'].includes(modal)&&<HistoryPanel r={r} section={modal} key={r.match}/>}
    {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
     {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
     {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left{p.dead?' · Inactive':''}</small>}
@@ -199,6 +520,10 @@ export default function Home(){
     {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
     {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}
   </Modal>}
-  {r&&(error||offline)&&<div className="toast" role="alert">{error||'Reconnecting…'}</div>}
+  {r&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={reset}>Home</button></Modal>}
+  {(disconnected||r&&!exhausted&&(error||offline||waking))&&<div className="toast" role="status">
+   {disconnected?'Offline. Waiting for a connection…':offline||waking?'Reconnecting…':error}
+  </div>}
+  </Recovery>
  </main>
 }

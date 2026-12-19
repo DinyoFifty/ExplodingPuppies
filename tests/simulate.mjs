@@ -1,4 +1,6 @@
 import {createRoom,apply,tick,view} from '../game/engine.ts'
+import {inventory,assertInventory,checkHandIds} from '../game/integrity.ts'
+import {snapshot} from '../game/lifecycle.ts'
 import {counts,packList} from '../game/model.ts'
 import assert from 'node:assert/strict'
 function sum(v){return Object.values(v).reduce((x,y)=>x+y,0)}
@@ -8,6 +10,7 @@ for(let n=2;n<=10;n++){
  assert.equal(c.nope,[0,0,2,3,5,5,6,7,8,9,10][n])
 }
 const curse=process.argv.includes('--curse')
+const checkSaves=process.argv.includes('--snapshots')
 let moves=0,rounds=0
 for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);config++){
  const r=createRoom('SHHHHHH','secret',{name:'Test',dog:0},0)
@@ -19,6 +22,7 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
  if(config&32)act('full')
  if(curse)act('curse')
  act('start')
+ const baseline=inventory(r)
  const pool=counts(r.packs,n,r.full,!!z,false,curse)
  if(curse)assert.equal([...r.players.flatMap(p=>p.hand.map(c=>c.k)),...r.deck].filter(k=>k==='curse').length,n<=5?1:2)
  assert(r.players.every(p=>p.hand.length===8&&p.hand.some(c=>c.k==='zombie')))
@@ -34,6 +38,19 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
  for(;r.phase==='play'&&i<1500;i++){
    const now=r.time+2500
    tick(r,now)
+   checkHandIds(r,true)
+   assertInventory(r,baseline)
+   if(r.attacked)assert.equal(r.chain.reduce((n,l)=>n+l.remaining,0),r.debt)
+   if(checkSaves){
+     // The simulation drives the host with AI. A real room always has a
+     // human host. Keep the simulated table untouched while checking saves.
+     const players=[{...r.players[0],bot:false},...r.players.slice(1)]
+     const data=JSON.stringify({...r,players})
+     const {room}=snapshot({code:r.code,data})
+     assert(room,'A valid match could not be restored')
+     assert.equal(room.step,r.step)
+     assert.equal(room.palette,r.palette)
+   }
    assert(r.players.some(p=>!p.dead))
    assert(!r.deck.includes(undefined))
    if(pool.streak)for(const p of r.players)if(!p.dead){

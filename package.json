@@ -7,16 +7,22 @@
   },
   "scripts": {
     "install:ci": "node scripts/install-ci.mjs",
-    "dev": "node scripts/run-framework.mjs dev",
-    "build": "node scripts/run-framework.mjs build",
-    "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
+    "dev": "node scripts/dev.mjs",
+    "build:pages": "vite build --config vite.pages.ts",
+    "build": "npm run build:worker && npm run build:pages",
+    "start": "npm run dev",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
-    "test": "node --test tests/artwork.mjs tests/board-ui.mjs tests/cards.mjs tests/identity.mjs tests/profile-ui.mjs tests/rules.mjs tests/service.mjs",
+    "test": "node --test tests/artwork.mjs tests/board-ui.mjs tests/cards.mjs tests/identity.mjs tests/profile-ui.mjs tests/resilience.mjs tests/rules.mjs tests/service.mjs",
+    "test:worker": "node --test tests/durable.mjs",
     "simulate": "node tests/simulate.mjs",
-    "db:local": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_nosy_beast.sql && npm run db:reviews",
+    "downtime": "node tests/downtime.mjs",
+    "db:local": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0000_nosy_beast.sql && node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_round_reviews.sql && node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0002_player_profiles.sql && node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0003_room_recovery.sql && node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0004_player_preferences.sql && node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0005_game_limits.sql",
     "db:reviews": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js d1 execute DB --local --config dist/server/wrangler.json --persist-to .wrangler/state --file drizzle/0001_round_reviews.sql",
-    "downtime": "node tests/downtime.mjs"
+    "dev:worker": "node scripts/wrangler-local.mjs dev --config wrangler.toml --local",
+    "build:worker": "node scripts/wrangler-local.mjs deploy --config wrangler.toml --dry-run --outdir work/worker-bundle",
+    "build:legacy": "node scripts/run-framework.mjs build",
+    "test:legacy": "node --test tests/worker.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

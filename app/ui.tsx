@@ -1,9 +1,12 @@
 'use client'
 import {useState,useEffect,useRef,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
+import {basePath,gameBuild} from '../game/build'
+import {diagnostic} from './transport'
 import {inks,cardPrint} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
-import {saveDays,towerSize,type SavedRoom} from '../game/model'
+import {normalizeCode,roomHours,towerSize,type SavedRoom} from '../game/model'
+import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
@@ -11,7 +14,7 @@ export const devices=['Pongo','Biscuit','Rex','Nugget','Boba','Waffles','Bean','
 export function Avatar({dog}:{dog:number}){
  return <span className="pup" style={{backgroundPosition:(dog%4)*100/3+'% '+Math.floor(dog/4)*50+'%'}} role="img" aria-label={pups[dog]}/>
 }
-export function Logo(){return <img src="/puppies.webp" alt="Exploding Puppies" width={1040} height={1040} style={{height:'auto'}} loading="eager" fetchPriority="high"/>}
+export function Logo(){return <img src={basePath+'puppies.webp'} alt="Exploding Puppies" width={1040} height={1040} style={{height:'auto'}} loading="eager" fetchPriority="high"/>}
 export function Back(){return <div className="back"><div><PawPrint fill="currentColor"/><b>✦</b><b>✦</b></div></div>}
 export function Scene({home}:{home:boolean}){
  return <div className={'scene '+(home?'bright':'')} aria-hidden="true">
@@ -23,7 +26,7 @@ export function Scene({home}:{home:boolean}){
  </div>
 }
 export function Header({room,sound,toggle,show}:{room:View|null;sound:boolean;toggle:()=>void;show:(s:string)=>void}){
- const canSave=room&&room.pausedAt==null&&(room.phase!=='play'||room.me===room.host)
+ const canSave=room&&!room.spectator&&room.pausedAt==null&&(room.phase!=='play'||room.me===room.host)
  return <header className="nav"><div className="navgroup">{room?<><button className="glass exitButton" onClick={()=>show('exit')} aria-label={canSave?'Save or leave room':'Leave room'}>{canSave?<Save size={19}/>:<LogOut size={19}/>}<span>{canSave?'Save':'Leave'}</span></button>
  <button className="glass roomid" onClick={()=>show('share')} title="Room details"><Link2 size={17}/>{room.code}</button></>:
  <button className="glass" onClick={()=>show('help')}><BookOpen/> How to play</button>}</div>
@@ -33,25 +36,16 @@ export function Header({room,sound,toggle,show}:{room:View|null;sound:boolean;to
  <button className="glass sound" onClick={toggle} title={sound?'Mute sounds':'Enable sounds'} aria-label={sound?'Mute sounds':'Enable sounds'}>{sound?<Volume2/>:<VolumeX/>}</button>
  </div></header>
 }
-export function Modal({title,close,children,wide=false}:{title:string;close?:()=>void;children:ReactNode;wide?:boolean}){
- const ref=useRef<HTMLDivElement>(null)
- useEffect(()=>{const el=ref.current;el?.focus({preventScroll:true});const orig=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=orig}},[])
- return <div className="shade" onMouseDown={e=>{if(e.target===e.currentTarget)close?.()}} onKeyDown={e=>{if(e.key==='Escape')close?.()}}>
-  <div role="dialog" aria-modal="true" aria-label={title} className={'paper modal '+(wide?'wide':'')} tabIndex={-1} ref={ref}>
-   <div className="modalHead"><h2>{title}</h2>{close&&<button className="circle little" aria-label="Close" onClick={close}><X/></button>}</div>
-   {children}
-  </div>
- </div>
-}
+export {Modal} from './modal'
 function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean}){
- const row=(s:SavedRoom)=><div className="savedEntry" key={s.code}><button className="savedRow" disabled={busy} type="button" onClick={()=>send(s.invite?{action:'join',code:s.code,name:s.name,dog:s.dog}:{action:'rejoin',code:s.code})}>
+ const row=(s:SavedRoom)=><div className="savedEntry" key={s.code}><button className="savedRow" disabled={busy} type="button" onClick={()=>send({action:'rejoin',code:s.code})}>
   <Avatar dog={s.dog}/><span>
-    <strong>{s.invite?'Rejoin lobby':s.phase==='lobby'?'Return to lobby':s.phase==='end'?'View results':'Resume game'}</strong>
-    <small>{s.code} · {s.phase==='play'?(s.pausedAt!=null?'Paused':'Turn '+s.turn):s.total+(s.total===1?' player':' players')}</small>
+    <strong>{s.phase==='lobby'?'Return to lobby':s.phase==='end'?'View results':'Resume game'}</strong>
+    <small>{s.code} · {s.phase==='play'?(s.pausedAt!=null||s.sleeping?'Paused':'Turn '+s.turn):s.total+(s.total===1?' player':' players')}</small>
   </span><ChevronRight/>
  </button>
  <button type="button" className="circle little" aria-label={'Remove room '+s.code} disabled={busy} onClick={()=>{
-   if(window.confirm('Remove '+s.code+' from your list? '+(s.invite?'You can still join by code.':'You’ll leave the room. Solo games will be deleted. Your stats will stay.')))void send({action:'forget',code:s.code})
+   if(window.confirm('Leave '+s.code+' and remove it from your list? Solo rooms will be deleted. Your stats will stay.'))void send({action:'forget',code:s.code,leaseEpoch:s.leaseEpoch})
  }}><X/></button></div>
  return <div className="savedGames">
   {row(saved[0])}
@@ -59,31 +53,33 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
    <div>{saved.slice(1).map(row)}</div></details>}
  </div>
 }
-export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry}:{taken:(code:string)=>Promise<number[]>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
- const [name,setName]=useState(name0),[dog,setDog]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial),[warn,setWarn]=useState('')
- const [availability,setAvailability]=useState<{code:string;ids:number[]}>()
+export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit}:{edit:(change:Partial<ProfileFields>)=>void;taken:(code:string)=>Promise<{taken:number[];playing:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
+ const [name,setName]=useState(name0),[chosen,setChosen]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial),[warn,setWarn]=useState('')
+ const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean}>()
  const used=join&&availability?.code===code?availability.ids:[]
+ // A temporarily occupied pup changes only the proposed seat, never the profile.
+ const dog=used.includes(chosen)?Math.max(0,pups.findIndex((_,i)=>!used.includes(i))):chosen
  const full=used.length>=capacity()
+ function rename(nickname:string){setName(nickname);edit({nickname});setWarn('')}
  const nameBox=useRef<HTMLInputElement>(null)
  const lookup=useRef(taken)
  useEffect(()=>{
   if(!join||code.length!==7)return
   let live=true
-  lookup.current(code).then(ids=>{
+  lookup.current(code).then(({taken:ids,playing})=>{
    if(!live)return
-   setAvailability({code,ids})
-   setDog(d=>ids.includes(d)?Math.max(0,pups.findIndex((_,i)=>!ids.includes(i))):d)
+   setAvailability({code,ids,playing})
   }).catch(()=>{if(live)setAvailability(undefined)})
   return()=>{live=false}
  },[join,code])
  function cycle(by:number){
   for(let n=1;n<pups.length;n++){
    const i=(dog+n*by+pups.length)%pups.length
-   if(!used.includes(i)){setDog(i);break}
+   if(!used.includes(i)){setChosen(i);edit({avatarId:i});break}
   }
  }
  function go(){
-  if(full)return
+  if(full||busy)return
   if(!name.trim()){setWarn('Enter a name or roll the dice.');nameBox.current?.focus();return}
   if(join&&code.length!==7){setWarn('Enter the 7-character room code.');return}
   setWarn('');send({action:join?'join':'create',name:name.trim(),dog,code:join?code:undefined})
@@ -106,12 +102,14 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    {join&&used.length>0&&!full&&<small className="fine">Taken pups are skipped.</small>}
    <label htmlFor="name">Nickname</label>
    <div className="inbox">
-   <input id="name" type="text" autoComplete="off" maxLength={16} placeholder="Enter your name" ref={nameBox} value={name} onChange={e=>{setName(e.target.value);setWarn('')}}/>
-   <button className="roll" aria-label="Random nickname" type="button" onClick={()=>{setName(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10));setWarn('')}}><Dices/></button></div>
-   {join&&<><label htmlFor="code">Room code</label><div className="inbox"><input id="code" className="codeInput" autoComplete="off" maxLength={7} placeholder="7 characters" value={code} onChange={e=>{setWarn('');setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}}/></div></>}
+   <input id="name" type="text" autoComplete="off" maxLength={100} placeholder="Enter your name" ref={nameBox} value={name} onChange={e=>rename(limitName(e.target.value))}/>
+   <button className="roll" aria-label="Random nickname" type="button" onClick={()=>rename(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10))}><Dices/></button></div>
+   {join&&<><label htmlFor="code">Room code</label><div className="inbox"><input id="code" className="codeInput" autoComplete="off" maxLength={24} placeholder="7 characters" value={code} onChange={e=>{setWarn('');setCode(normalizeCode(e.target.value).replace(/[^A-Z0-9]/g,'').slice(0,7))}}/></div></>}
    {(warn||error)&&<div role="alert" className="warning">{warn||error}</div>}
    <button className="big gold" disabled={busy||full} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':join?'Join room':'Create room'}</button>
+   {join&&availability?.code===code&&availability.playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
    {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><KeyRound/> Join room</button>}
+   <small className="buildStamp" title={gameBuild}>Build {gameBuild.slice(0,8)}</small>
   </form>
  </section>
 }
@@ -126,28 +124,32 @@ export function Paused({r,send,busy,home,show}:SaveProps&{show:(s:string)=>void}
   {r.me===r.host&&<button className="big gold" onClick={()=>send({action:'resume'})} disabled={busy}><Play fill="currentColor"/>Resume play</button>}
   <button className="big mint" onClick={()=>show('share')}><Link2/>Share room link</button>
   <button className="big plain" disabled={busy} onClick={home}><House/>Back to home</button>
-  <small>Return from this browser within {saveDays} days.</small>
+  <small>Reopen in this browser within {roomHours.play} hours after everyone disconnects.</small>
  </section>
 }
 export function ExitOptions({r,busy,send,home,close}:SaveProps&{close:()=>void}){
  const playing=r.phase==='play',paused=r.pausedAt!=null
  const canPause=playing&&!paused&&r.me===r.host
- const canLeave=!paused&&(!playing||r.players.some(q=>q.id!==r.me&&!q.bot&&!q.away))
+ const canLeave=!playing||r.players.some(q=>q.id!==r.me&&!q.bot&&!q.away)
  return <>
-  <p>{paused?'The game will stay paused.':canPause?'Save & exit pauses the game for everyone. Your hand, turn and timers stay where they are.':playing?'The host can pause the game for everyone. If you leave now, a bot plays your hand until you return.':r.phase==='lobby'?'Save & exit keeps your seat and room settings. Leave room gives up your seat. You can rejoin while the lobby is open.':'Return home to keep the results and your seat for the next round.'}</p>
-  {r.players.some(p=>p.bot)&&r.players.every(p=>p.bot||p.id===r.me)&&!paused&&<p>Use Save &amp; exit to keep a solo game. Unsaved bot rooms expire after a minute of inactivity.</p>}
-  <p>Return from this browser on this device. Rooms expire after {saveDays} days of inactivity.</p>
+  <p>{paused?'The game will stay paused. Back to home keeps your seat.':canPause?'Save & exit pauses the game for everyone. Your hand, turn and timers stay where they are.':playing?'The host can pause the game for everyone. If you leave, a bot takes your seat for the rest of the round.':r.phase==='lobby'?'Save & exit keeps your seat and room settings. Leave room gives up your seat. You can rejoin while the lobby is open.':'Return home to keep the results and your seat for the next round.'}</p>
+  <p>Return in this browser within {roomHours[r.phase]} hours after everyone disconnects.</p>
   {(canPause||!playing||paused)&&<button className="big gold" disabled={busy} onClick={canPause?()=>send({action:'pause'}):paused?home:()=>send({action:'save'})}><Save/>{paused?'Back to home':'Save & exit'}</button>}
-  {canPause&&canLeave&&<p className="fine">To keep playing without you, let a bot take over. Another player becomes host.</p>}
+  {canPause&&canLeave&&<p className="fine">If you leave, a bot takes your seat for the rest of the round. Another player becomes host.</p>}
   {canLeave&&<button className="big plain" disabled={busy} onClick={()=>send({action:'leave'})}>{playing?<><Bot/>Leave with a bot</>:'Leave room'}</button>}
   <button className="big plain" disabled={busy} onClick={close}>Stay</button>
  </>
 }
 export function Share({r}:{r:View}){
  const [copied,setCopied]=useState(''),[manual,setManual]=useState('')
- const url=typeof location==='undefined'?'':location.origin+'/?room='+r.code
+ const url=typeof location==='undefined'?'':location.origin+basePath+'?room='+r.code
+ useEffect(()=>{
+  if(!copied)return
+  const timer=setTimeout(()=>setCopied(''),1800)
+  return ()=>clearTimeout(timer)
+ },[copied])
  async function copy(value:string,what:string){
-  try{await navigator.clipboard.writeText(value);setCopied(what);setTimeout(()=>setCopied(''),1800)}catch{setManual(value)}
+  try{await navigator.clipboard.writeText(value);setCopied(what)}catch{setManual(value)}
  }
  return <div className="share">
   <div className="tag">Private room code</div>
@@ -185,14 +187,14 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
    <div className="row"><h3>Players <span className="num">{n}/{limit}</span></h3>{host&&n<limit&&<button className="pill" onClick={()=>send({action:'bot'})} disabled={busy}><Bot/> Add bot</button>}</div>
    <div className="playerlist">
    {r.players.map(p=><div className="playerline" key={p.id}>
-    <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48"/>:p.bot&&<Bot size={17}/>}
+    <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}{p.connected===false?' · Away':''}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48"/>:p.bot&&<Bot size={17}/>}
     {p.wins>0&&<span className="wins"><Trophy size={14}/>{p.wins}</span>}
     {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} onClick={()=>send({action:'kick',target:p.id})} disabled={busy}><X size={17}/></button>}
    </div>)}
    </div>
    {n<2&&<p className="waiting">Invite a friend or add a bot to start.</p>}
    {host?<button className="big gold start" onClick={()=>send({action:'start'})} disabled={n<2||busy}><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting">Waiting for the host to start…</div>}
-   <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Nope preferences</button>
+   <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
   <div className="paper rules">
    <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/>{size} cards</button></div>
@@ -213,8 +215,11 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
   </div>
  </section>
 }
+const missingArt=new Set<Key>()
 export function CardArt({k}:{k:Key}){
- return <img loading="eager" className="cardArt" alt="" aria-hidden="true" draggable={false} width={308} height={308} src={'/cards/'+k+'.webp'}/>
+ const [failed,fail]=useState<Key>()
+ if(failed===k||missingArt.has(k))return <PawPrint aria-hidden="true" className="cardArt artFallback"/>
+ return <img onError={()=>{missingArt.add(k);fail(k);diagnostic('art')}} loading="eager" className="cardArt" alt="" aria-hidden="true" draggable={false} width={308} height={308} src={basePath+'cards/'+k+'.webp'}/>
 }
 export function Face({k,revive,marked=false}:{k:Key;revive:boolean;marked?:boolean}){
  const {name,heading,badge}=cardPrint(k,revive)
@@ -238,13 +243,13 @@ export function Help({r}:{r:View|null}){
  <div className="helpintro"><Avatar dog={0}/><h3>Last pup standing wins.</h3></div>
  <ol className="help">
  <li><strong>Get everyone in.</strong> Pick a pup and enter a nickname. Create a room, copy the invite link, then share it with your friends. The host starts once everyone joins.</li>
- <li><strong>Save a game.</strong> The host can tap Save, then Save &amp; exit to pause all turns and timers. Reopen the game in the same browser on this device and tap Resume game. The host taps Resume play when everyone is back. Rooms expire after {saveDays} days of inactivity. Clearing site data removes access to your seat.</li>
+ <li><strong>Save a game.</strong> The host can tap Save, then Save &amp; exit to pause all turns and timers. Reopen the game in the same browser on this device and tap Resume game. The host taps Resume play when everyone is back. After everyone disconnects, lobbies last {roomHours.lobby} hours and matches pause for up to {roomHours.play} hours. Clearing site data removes access to your seat.</li>
  <li><strong>Play or pass.</strong> Tap a teal card to see its effect, then confirm the play. Gold outlines show matches. Tap again to deselect. Draw to end your turn.</li>
  <li><strong>Arrange your hand.</strong> Drag a card with your mouse or hold and drag on a phone. You can also focus a card and press Alt with the left or right arrow. Moving a card turns off automatic sorting. New cards go at the end. A pair lets a rival pick a slot in your manual order. Slots lock when the picker opens. Sorting only changes your view. Tap Sort hand to group cards, My order to switch back or Reset order to restore the deal.</li>
  <li><strong>Dodge the blast.</strong> Use a {label('zombie',rev)} and secretly choose where to put the Exploding Puppy back. {rev?'If anyone is dead, you must also revive one of them. While dead you can still use Nope and NOW cards.':'Zombie art stays on Defuses. Anyone who explodes is out for the round.'}</li>
  <li><strong>Make a match.</strong> Pick a dog and a matching card to choose a slot in a rival’s hand. A Feral Dog can stand in for any matching dog. Special combos allow other matching pairs and let you name a card with three of a kind. You can’t spend a Defuse or Zombie Defuse in a pair or triple, even with Clone. Choose a target before you commit. A combo skips the printed actions.</li>
  <li><strong>Check a steal.</strong> You and the other player see which card changed hands or which request missed. Tap the notice or the discard pile to review your private card history for this round.</li>
- <li><strong>React fast.</strong> When someone plays a card, check who they targeted. You have up to {r?.reaction??10} seconds to play Nope or pass. A second Nope cancels the first. Use Nope preferences to pick which plays ask you.</li>
+ <li><strong>React fast.</strong> When someone plays a card, check who they targeted. You have up to {r?.reaction??10} seconds to play Nope or pass. A second Nope cancels the first. Use Match preferences to pick which plays ask you.</li>
  </ol>
  <details className="more"><summary>Curse of the Dog Butt · {r?.curse?'On':'Optional'}</summary>
   <div className="helpintro"><CardArt k="curse"/><strong>The host can turn this on in Game setup. One copy for 2 to 5 players, two for 6 to 10.</strong></div>

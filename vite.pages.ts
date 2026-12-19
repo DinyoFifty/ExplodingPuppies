@@ -1,0 +1,28 @@
+import {defineConfig} from 'vite'
+import react from '@vitejs/plugin-react'
+import {releaseId,serverOrigin} from './scripts/release.mjs'
+import {cleanupScript} from './worker/cache.ts'
+
+export default defineConfig(({mode})=>{
+ const preview=mode==='development'&&!process.env.CI
+ const base='/ExplodingPuppies/'
+ const build=releaseId()
+ const local=preview&&process.env.EP_LOCAL_PREVIEW==='1'
+ const server=serverOrigin((process.env.VITE_BACKEND_URL??process.env.GAME_ORIGIN)?.trim(),preview)
+ if(process.env.CI&&!server)throw Error('Configure VITE_BACKEND_URL before publishing Pages.')
+ return {
+  base,build:{outDir:'out',emptyOutDir:true},
+  define:{
+   __EP_BASE__:JSON.stringify(base),__EP_BUILD__:JSON.stringify(build),
+   __EP_SERVER__:local?'window.location.origin':JSON.stringify(server),__EP_DEBUG__:preview&&process.env.EP_DEBUG==='1'
+  },
+  plugins:[react(),{
+   name:'pages-release',
+   transformIndexHtml(html){return html.replace('EP_RELEASE_TAG',build)},
+   generateBundle(){
+    this.emitFile({type:'asset',fileName:'sw.js',source:cleanupScript(build)})
+    this.emitFile({type:'asset',fileName:'.nojekyll',source:''})
+   }
+  }]
+ }
+})

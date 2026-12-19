@@ -522,7 +522,15 @@ test('A queued shuffle can be canceled or lost without spending a different copy
   act(1,'shuffleNow',req)
   assert.deepEqual(s(1).prompt,before)
   if(mode==='cancel')act(1,'cancelShuffle',req)
-  if(mode==='leave'){act(1,'leave');act(1,'rejoin')}
+  if(mode==='leave'){
+   act(1,'leave')
+   assert.throws(()=>act(1,'rejoin'),Invalid)
+   assert(p[1].bot)
+   assert.equal(r.shuffles.length,0)
+   assert.deepEqual(p[1].hand.map(c=>c.id),['skip','first','second'])
+   assert.equal(p[1].played,0)
+   continue
+  }
   choose(1,mode==='give'?'1':'0')
   assert.equal(s(1).queuedShuffle,undefined)
   assert.equal(p[1].played,Number(mode==='keep'))
@@ -1765,10 +1773,10 @@ test('Physical Clone never gets off-turn or dead NOW privileges, including throu
   p[3].dead=true
   r.discard=[k]
   for(const i of [1,3]){
-   p[i].hand=[{k:'clone',id:'copy'}]
+   p[i].hand=[{k:'clone',id:'copy'+i}]
    assert.equal(s(i).legal[0],false)
    reject(()=>play(i,[0],undefined,p[3].id))
-   reject(()=>act(i,action,{match:r.match,cardId:'copy',target:p[3].id}))
+   reject(()=>act(i,action,{match:r.match,cardId:'copy'+i,target:p[3].id}))
   }
   p[0].hand=hand('clone')
   assert.equal(s(0).legal[0],k!=='watch')
@@ -2013,4 +2021,93 @@ test('Changing speed does not dismiss or shorten Future, Favor, target, defuse o
    assert(!tick(r,r.time+2999))
   }
  }
+})
+
+test('When playable never offers a second Clone over a Clone counter, even after a real Nope',()=>{
+ const {p,s,play,choose,r}=table()
+ p[0].hand=hand('see','clone','clone')
+ p[1].hand=hand('nope','clone')
+ p[2].hand=hand('nope')
+ play(0)
+ assert.equal(s(0).prompt,null)
+ choose(1,'nope')
+ assert.equal(s(0).top,'nope')
+ assert.equal(s(0).prompt.options[0].card,'clone')
+ choose(0,'nope')
+ assert.equal(s(0).top,'clone')
+ assert.equal(s(1).prompt,null)
+ assert.deepEqual(s(0).history.slice(0,3),['clone','nope','see'])
+ assert.equal(r.discard.at(-1),'clone')
+ choose(2,'nope')
+ assert.equal(s(0).prompt.options[0].card,'clone')
+})
+
+test('Attacks pay exactly one debt per draw or Skip, then clear on elimination',()=>{
+ const {p,r,play,act}=table(false)
+ p[0].hand=hand('attack');p[1].hand=hand('attack');p[2].hand=hand('skip')
+ r.deck=['see','boom']
+ play(0);play(1)
+ const debt=n=>{
+  assert.equal(r.debt,n)
+  assert.equal(r.chain.reduce((sum,link)=>sum+link.remaining,0),n)
+ }
+ debt(4)
+ act(2,'draw');debt(3)
+ play(2);debt(2)
+ act(2,'draw')
+ assert(p[2].dead)
+ assert.equal(r.active,p[3].id)
+ assert.equal(r.debt,1)
+ assert.equal(r.attacked,false)
+ assert.equal(r.chain,undefined)
+})
+test('Empty pile refills atomically or ends a tie. Short Alter choices preserve every face',()=>{
+ for(const n of [0,1,2]){
+  const {p,r,s,play,act,reject}=table()
+  r.deck=['see','skip'].slice(0,n)
+  p[0].hand=hand('alter')
+  if(!n){
+   reject(()=>play(0))
+   r.discard=['dog4','dog5']
+   act(0,'draw')
+   assert.deepEqual([...r.deck,p[0].hand.at(-1).k].sort(),['dog4','dog5'])
+   assert.equal(s(0).discard,0)
+   continue
+  }
+  play(0)
+  const cards=s(0).prompt.cards
+  assert.equal(cards.length,n)
+  reject(()=>act(0,'choose',{order:[0,1,2]}))
+  act(0,'choose',{order:cards.map((_,i)=>i).reverse()})
+  assert.deepEqual(r.deck,cards.slice().reverse())
+ }
+ const {r,act}=table()
+ r.deck=[];r.discard=[]
+ act(0,'draw')
+ assert.equal(r.phase,'end');assert.equal(r.winner,'');assert(!r.queue.length)
+})
+test('Stale Favor and steal decisions cannot target eliminated players in untimed games',()=>{
+ for(const type of ['request','steal','give']){
+  const {p,r,s,choose,reject}=table()
+  r.untimed=true;p[1].dead=true
+  r.queue=[{type,who:p[0].id,to:p[1].id,k:'favor',ids:['0']}]
+  assert.equal(s(0).prompt,null)
+  reject(()=>choose(0,'0'))
+  assert(tick(r,r.time+5))
+  assert.equal(r.queue.length,0)
+  assert.deepEqual(p[1].hand,hand('skip'))
+ }
+})
+test('Overdue bots take one legal fallback and never time out an untimed human',()=>{
+ const {p,r}=table()
+ r.untimed=true
+ p[0].bot=true;p[0].hand=hand('attack')
+ r.deck=['see','skip'];r.attacked=true;r.debt=2
+ assert(tick(r,r.time+6500))
+ assert.equal(p[0].draws,1)
+ assert.equal(r.debt,1)
+ assert.equal(r.active,p[0].id)
+ assert(tick(r,r.time+6500))
+ assert.equal(r.active,p[1].id)
+ assert(!tick(r,r.time+999999))
 })

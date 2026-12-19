@@ -1,0 +1,178 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {GameAudio} from '../app/audio.ts'
+import {diagnostics,RoomSocket} from '../app/transport.ts'
+import {guardClicks,stopRepeat} from '../app/input.ts'
+
+function env(){
+ globalThis.document=Object.assign(new EventTarget(),{hidden:false})
+ globalThis.window=new EventTarget()
+ return async type=>{window.dispatchEvent(new Event(type));await Promise.resolve()}
+}
+test('Gesture recovery retries blocked audio, recovers on visibility, and drops scheduled notes on mute and exit',async()=>{
+ const gesture=env()
+ let calls=0,closed=0,playing=0,nodes=0
+ window.AudioContext=class{
+  currentTime=1
+  state='suspended'
+  async resume(){
+   calls++
+   if(calls===1)throw Error('blocked')
+   this.state='running'
+  }
+  createGain(){
+   return {connect(){},disconnect(){nodes--},gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}}}
+  }
+  createOscillator(){
+   nodes+=2
+   return {frequency:{},connect(){},disconnect(){nodes--},start(){playing++},stop(at){if(!at)playing--}}
+  }
+  async close(){closed++}
+ }
+ const audio=new GameAudio(),unmount=audio.mount(true)
+ audio.chime([123])
+ assert.equal(calls,0)
+ await gesture('pointerdown')
+ assert.equal(calls,1)
+ audio.chime([123])
+ assert.equal(playing,0)
+ await gesture('touchstart')
+ await gesture('pointerdown')
+ assert.equal(calls,2)
+ audio.chime([330,440,550],true)
+ audio.chime([330,440,550],true)
+ assert.equal(playing,2)
+ audio.cancel()
+ assert.equal(playing,0)
+ assert.equal(nodes,0)
+ audio.chime([200,300,400])
+ document.hidden=true
+ document.dispatchEvent(new Event('visibilitychange'))
+ assert.equal(nodes,0)
+ document.hidden=false
+ document.dispatchEvent(new Event('visibilitychange'))
+ await gesture('pointerdown')
+ await gesture('touchstart')
+ assert.equal(calls,3)
+ audio.toggle(false)
+ await gesture('keydown')
+ assert.equal(calls,3)
+ audio.toggle(true)
+ assert.equal(calls,4)
+ audio.exit()
+ assert.equal(closed,2)
+ await gesture('keydown')
+ audio.chime([100])
+ unmount()
+ assert.equal(nodes,0)
+ assert.equal(closed,3)
+ document.dispatchEvent(new Event('visibilitychange'))
+ await gesture('pointerdown')
+ assert.equal(calls,5)
+})
+test('HTML audio fallback uses a local WAV and quietly retries a denied play',async()=>{
+ const gesture=env()
+ let plays=0
+ const elements=[]
+ globalThis.Audio=class{
+  constructor(src){
+   assert.match(src,/^data:audio\/wav;base64,/)
+   assert.equal(atob(src.split(',')[1]).slice(36,40),'data')
+   elements.push(this)
+  }
+  async play(){plays++;if(plays===1)throw Error('blocked');this.paused=false}
+  pause(){this.paused=true}
+ }
+ const audio=new GameAudio(),unmount=audio.mount(true)
+ await gesture('touchstart')
+ await gesture('pointerdown')
+ assert.equal(plays,2)
+ assert.equal(elements[0].muted,false)
+ audio.chime([123])
+ assert.equal(plays,3)
+ unmount()
+ assert.equal(elements[0].paused,true)
+})
+test('Stopping a socket settles the pending read, detaches listeners and closes it exactly once',async()=>{
+ globalThis.location={protocol:'https:',host:'test.local'}
+ let closed=0
+ const sockets=[]
+ globalThis.WebSocket=class{
+  readyState=1
+  constructor(){sockets.push(this)}
+  send(){}
+  close(){closed++}
+ }
+ const channel=new RoomSocket()
+ const pending=channel.read('view')
+ const [ws]=sockets
+ assert.equal(typeof ws.onmessage,'function')
+ channel.stop()
+ channel.stop()
+ assert.equal(await pending,undefined)
+ assert.equal(closed,1)
+ for(const k of ['onopen','onmessage','onclose','onerror'])assert.equal(ws[k],null)
+})
+test('Repeat guards stop held keys and double clicks, leaving other buttons available',()=>{
+ const guard=guardClicks()
+ const button={},other={}
+ const event=(el,key,repeat=true)=>({target:{closest:()=>el},key,repeat,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true}})
+ for(const key of [' ','Enter']){
+  const e=event(button,key)
+  stopRepeat(e)
+  assert(e.prevented&&e.stopped)
+  const first=event(button,key,false)
+  stopRepeat(first)
+  assert(!first.prevented)
+ }
+ const one=event(button),two=event(button),three=event(other)
+ guard(one);guard(two);guard(three)
+ assert(!one.prevented&&two.prevented&&two.stopped&&!three.prevented)
+})
+test('A diagnostic loop cannot emit more than once per category in 30 seconds',()=>{
+ const output=[],report=diagnostics(k=>output.push(k))
+ for(let i=0;i<30000;i++)report('transport',i)
+ report('art',1);report('transport',30000)
+ assert.deepEqual(output,['transport','art','transport'])
+})
+
+test('Snapshot order, lease and room guards survive reconnects and bound incoming logs',async()=>{
+ const {acceptSnapshot,boundedView}=await import('../app/transport.ts')
+ const v={me:'a',code:'ABCDEFG',version:10,step:4,leaseEpoch:30}
+ assert(acceptSnapshot(null,v,true))
+ for(const delta of [{version:9},{step:3},{version:undefined},{version:NaN},{leaseEpoch:29},{leaseEpoch:31},{code:'STUVWXY'},{me:'b'}]){
+  assert(!acceptSnapshot(v,{...v,...delta}))
+ }
+ assert(!acceptSnapshot(v,{...v,version:9},true))
+ assert(acceptSnapshot(v,{...v,version:11,leaseEpoch:31},true))
+ const list=Array.from({length:1000},(_,i)=>i)
+ const clipped=boundedView({...v,log:list,steals:list,cues:list,history:list})
+ assert.equal(clipped.log.length,55)
+ assert.equal(clipped.steals.length,128)
+ assert.equal(clipped.history.length,40)
+ assert.deepEqual(clipped.cues,list.slice(-8))
+})
+test('Room schema upgrades retain the original roster and reject unsupported saves and oversized queues',async()=>{
+ const {snapshot}=await import('../game/lifecycle.ts')
+ const {createRoom}=await import('../game/engine.ts')
+ const r=createRoom('ABCDEFG','a',{name:'Test'},123)
+ delete r.schemaVersion;delete r.palette
+ const load=(body,checkpoint=null)=>snapshot({code:r.code,data:JSON.stringify(body),checkpoint})
+ const migrated=load(r).room
+ assert.equal(migrated.schemaVersion,1)
+ assert.deepEqual(migrated.players,r.players)
+ assert(migrated.palette)
+ assert.equal(load({...r,schemaVersion:99}).room,undefined)
+ assert(load({...r,schemaVersion:99},JSON.stringify(migrated)).recovered)
+ assert.equal(load({...r,queue:Array(65).fill({type:'end',who:r.host})}).room,undefined)
+})
+test('A capped attack history keeps all unpaid turns and rejects duplicate card IDs',async()=>{
+ const {boundEvents,checkHandIds}=await import('../game/integrity.ts')
+ const r={log:Array(120),queue:[],cues:Array(50),steals:Array(500),players:[{hand:[{id:'dup'}]},{hand:[{id:'dup'}]}],
+  chain:Array.from({length:100},()=>({to:'a',added:3,remaining:2}))}
+ assert.throws(()=>checkHandIds(r),/duplicate/)
+ boundEvents(r)
+ assert.equal(r.chain.length,64)
+ assert.equal(r.chain.reduce((sum,l)=>sum+l.remaining,0),200)
+ assert.deepEqual([r.log.length,r.cues.length,r.steals.length],[55,8,128])
+})

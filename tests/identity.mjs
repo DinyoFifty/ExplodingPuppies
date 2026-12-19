@@ -1,55 +1,312 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {loadProfile,rememberProfile} from '../app/identity.ts'
+import {loadProfile,openProfile,rememberProfile,ProfileSession,save} from '../app/identity.ts'
+import {roomLink,retryDelay,clockOffset,remainingMs} from '../app/transport.ts'
+import {SavedRooms} from '../app/saved-rooms.ts'
 
 function browser(){
  const entries=new Map()
  let cookie=''
  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
-  getItem:k=>entries.get(k)??null,setItem:(k,v)=>entries.set(k,v)
+  getItem:k=>entries.get(k)??null,setItem:(k,v)=>entries.set(k,v),removeItem:k=>entries.delete(k)
  }})
  globalThis.location={protocol:'https:'}
  globalThis.document={
-  get cookie(){return 'other=1; '+cookie},
-  set cookie(value){cookie=value.split(';')[0]}
+  get cookie(){return 'other=1;'+cookie.split(';')[0]},
+  set cookie(value){cookie=value},
+  get raw(){return cookie}
  }
  return entries
 }
-test('Existing guest keeps the same seats after a tab restart and loss of either store',()=>{
- const entries=browser(),token=crypto.randomUUID()
- entries.set('ep.guest',token)
- const profile={token,name:'Pup 🐾 + ß',dog:9}
- entries.set('ep.name',profile.name)
+const sample=()=>({playerId:crypto.randomUUID(),nickname:'Pup 🐾 + ß',avatarId:9})
+const cookie=()=>JSON.parse(decodeURIComponent(document.raw.split(';')[0].slice(11)))
+
+test('Legacy guests keep the same ID, name and pup on restart and loss of either store',()=>{
+ const entries=browser(),profile=sample()
+ entries.set('ep.guest',profile.playerId)
+ entries.set('ep.name',profile.nickname)
  entries.set('ep.dog','9')
- const restored={...profile,persistent:true,known:true}
- assert.deepEqual(loadProfile(),restored)
+ const restored={profile,persistent:true,known:true,recovered:false}
+ assert.deepEqual(openProfile(),restored) // Returning browsers hydrate synchronously.
+ assert.deepEqual(JSON.parse(entries.get('ep.profile.'+profile.playerId)),{schemaVersion:1,data:profile})
  entries.clear()
- assert.deepEqual(loadProfile(),restored)
+ assert.deepEqual(loadProfile(),{...restored,recovered:true})
  document.cookie=''
  assert.deepEqual(loadProfile(),restored)
- rememberProfile({...profile,name:'New name'})
+ rememberProfile({...profile,nickname:'New name'})
  entries.clear()
- assert.equal(loadProfile().name,'New name')
+ assert.equal(loadProfile().profile.nickname,'New name')
+})
+test('The one-year cookie never includes room lists, preferences or status flags',()=>{
+ browser()
+ const profile=sample()
+ document.cookie='ep.profile='+encodeURIComponent(JSON.stringify({token:profile.playerId,name:profile.nickname,dog:9}))
+ assert.deepEqual(loadProfile().profile,profile)
+ rememberProfile({...profile,rooms:Array(1000).fill('ABCDEFG'),prefs:{},persistent:true,known:true})
+ assert.deepEqual(cookie(),profile)
+ assert.match(document.raw,/; Path=\/; SameSite=Lax; Max-Age=31536000; Secure$/)
+ assert(document.raw.length<512)
 })
 test('Cookie-only profiles persist, and unavailable storage is reported',()=>{
  browser()
  delete globalThis.localStorage
  const a=loadProfile()
  assert(a.persistent&&!a.known)
- assert.equal(loadProfile().token,a.token)
+ assert.equal(loadProfile().profile.playerId,a.profile.playerId)
  delete globalThis.document
  assert(!loadProfile().persistent)
 })
-test('Different devices with matching nicknames get different keys',()=>{
+test('Matching nicknames, mismatched cookies and corrupt data never combine identities',()=>{
  browser()
- const a=loadProfile()
- rememberProfile({...a,name:'Rex'})
+ const a=sample()
+ rememberProfile(a)
  const entries=browser()
- entries.set('ep.name','Rex')
+ entries.set('ep.name',a.nickname)
  entries.set('ep.guest','broken')
  document.cookie='ep.profile=%ZZ'
  const b=loadProfile()
- assert.notEqual(a.token,b.token)
+ assert.notEqual(a.playerId,b.profile.playerId)
  assert(!b.known)
- assert.equal(loadProfile().token,b.token)
+ assert.equal(loadProfile().profile.playerId,b.profile.playerId)
+ document.cookie='ep.profile='+encodeURIComponent(JSON.stringify(a))
+ entries.set('ep.profile.'+b.profile.playerId,'{')
+ assert.deepEqual(loadProfile().profile,{playerId:b.profile.playerId,nickname:'',avatarId:0})
+})
+test('Profile sync recovers a server-only profile and seeds a migrated profile without room data',async()=>{
+ const entries=browser(),profile=sample()
+ entries.set('ep.guest',profile.playerId)
+ const calls=[]
+ const session=new ProfileSession(loadProfile().profile,async cmd=>{calls.push(cmd);return profile})
+ await session.sync()
+ assert.deepEqual(calls,[{action:'profile'}])
+ assert.deepEqual(session.profile,profile)
+ assert.deepEqual(cookie(),profile)
+ const migrated=new ProfileSession(loadProfile().profile,async cmd=>{calls.push(cmd);return null})
+ await migrated.sync()
+ assert.deepEqual(calls.slice(1),[{action:'profile'},{action:'saveProfile',nickname:profile.nickname,avatarId:9}])
+})
+test('Edits survive an immediate tab close, a failed save and an older backend value',async()=>{
+ browser()
+ const profile=sample()
+ const session=new ProfileSession(profile,async()=>{throw Error('offline')})
+ session.edit({nickname:'Maple'})
+ session.edit({avatarId:5})
+ const changed={...profile,nickname:'Maple',avatarId:5}
+ assert.deepEqual(cookie(),changed)
+ assert.deepEqual(loadProfile().profile,changed)
+ await session.flush()
+ const calls=[]
+ const restored=new ProfileSession(loadProfile().profile,async cmd=>{calls.push(cmd);return profile})
+ await restored.sync()
+ assert.deepEqual(calls,[{action:'saveProfile',nickname:'Maple',avatarId:5}])
+ assert.deepEqual(restored.profile,changed)
+})
+test('A slow response never overwrites newer edits or writes preferences to the profile',async()=>{
+ browser()
+ const profile=sample(),calls=[]
+ let release
+ const slow=new Promise(resolve=>{release=resolve})
+ const session=new ProfileSession(profile,async cmd=>{calls.push(cmd);await slow;return profile})
+ const sync=session.sync()
+ session.edit({nickname:'First'})
+ const saveFirst=session.flush()
+ session.edit({nickname:'Second'})
+ save('preferences',JSON.stringify({nickname:'Wrong',avatarId:0,sorted:true}))
+ release()
+ await Promise.all([sync,saveFirst])
+ assert.deepEqual(calls.map(c=>c.nickname),[undefined,'First','Second'])
+ assert.deepEqual(loadProfile().profile,{...profile,nickname:'Second'})
+})
+test('Expiry prunes one banner and a per-player dismissal blocks stale lists and other tabs',()=>{
+ browser()
+ const profile=sample()
+ rememberProfile(profile)
+ const a={code:'ABCDEFG',phase:'lobby',name:'Old',dog:0,total:3,turn:0,round:0}
+ const b={...a,code:'HJKLMNP'}
+ const c={...a,code:'QRSTUVW'}
+ const cache=new SavedRooms(profile.playerId)
+ cache.sync([a,b,c])
+ const secondTab=new SavedRooms(profile.playerId)
+ assert.deepEqual(secondTab.list(),[a,b,c])
+ cache.sync([a,b])
+ assert.deepEqual(new SavedRooms(profile.playerId).list(),[a,b])
+ cache.drop(a.code,true)
+ assert.deepEqual(secondTab.sync([a,b]),[b])
+ assert.deepEqual(new SavedRooms(profile.playerId).sync([a,b]),[b])
+ const other=new SavedRooms(crypto.randomUUID())
+ assert.deepEqual(other.list(),[])
+ assert.deepEqual(other.sync([a]),[a])
+ assert.deepEqual(loadProfile().profile,profile)
+ assert.deepEqual(cookie(),profile)
+ cache.joined(a.code)
+ assert.deepEqual(cache.sync([a,b]),[a,b])
+})
+test('A room snapshot cannot replace the preferred pup, and a blocked store still honors dismissal',()=>{
+ browser()
+ const profile=sample()
+ rememberProfile(profile)
+ const cache=new SavedRooms(profile.playerId)
+ cache.remember({code:'ABCDEFG',phase:'play',turn:6,round:1,me:'seat',
+  players:[{id:'seat',name:'Old',dog:0}],hand:['private']})
+ assert.deepEqual(loadProfile().profile,profile)
+ assert.equal(cache.list()[0].dog,0)
+ assert(!JSON.stringify(cache.list()).includes('private'))
+ const snapshot=cache.list()
+ delete globalThis.localStorage
+ cache.drop('ABCDEFG',true)
+ assert.deepEqual(cache.sync(snapshot),[])
+ assert.deepEqual(loadProfile().profile,profile)
+})
+test('Cookie recovery keeps the last edit even if the tab closed before its network save',async()=>{
+ const entries=browser(),older=sample(),profile={...older,nickname:'Last edit',avatarId:2}
+ rememberProfile(profile)
+ entries.clear()
+ const restored=loadProfile(),calls=[]
+ const session=new ProfileSession(restored.profile,async cmd=>{calls.push(cmd);return older})
+ await session.sync(restored.recovered)
+ assert.deepEqual(session.profile,profile)
+ assert.deepEqual(cookie(),profile)
+ assert.deepEqual(calls.at(-1),{action:'saveProfile',nickname:'Last edit',avatarId:2})
+})
+test('A late profile read and returning from a match respect a newer edit in another tab',async()=>{
+ browser()
+ const old=sample(),newer={...old,nickname:'Another tab'}
+ rememberProfile(old)
+ const session=new ProfileSession(old,async()=>old)
+ const syncing=session.sync()
+ rememberProfile(newer)
+ await syncing
+ assert.deepEqual(session.profile,newer)
+ rememberProfile({...newer,avatarId:3})
+ assert.equal(session.latest().avatarId,3)
+ assert.equal(cookie().nickname,newer.nickname)
+})
+test('A damaged cookie with a valid player ID can still recover the backend profile',async()=>{
+ browser()
+ const profile=sample()
+ document.cookie='ep.profile='+encodeURIComponent(JSON.stringify({playerId:profile.playerId,avatarId:99}))
+ const local=loadProfile()
+ assert.equal(local.profile.playerId,profile.playerId)
+ const session=new ProfileSession(local.profile,async()=>profile)
+ await session.sync(local.recovered)
+ assert.deepEqual(cookie(),profile)
+})
+test('Private webviews that throw on every storage or cookie access can still use a session',async()=>{
+ browser()
+ const deny=()=>{throw new DOMException('Storage disabled','SecurityError')}
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,get:deny})
+ Object.defineProperty(document,'cookie',{configurable:true,get:deny,set:deny})
+ const local=await openProfile()
+ assert(!local.persistent)
+ const session=new ProfileSession(local.profile,async()=>null)
+ session.edit({nickname:'Pip',avatarId:1})
+ await session.flush()
+ assert.deepEqual(session.latest(),{...local.profile,nickname:'Pip',avatarId:1})
+ const rooms=new SavedRooms(local.profile.playerId)
+ rooms.drop(' abcdefg ',true)
+ assert(rooms.dismissed('ABCDEFG'))
+ browser()
+})
+test('Corrupted local room entries are isolated and alternate code spellings share one dismissal',()=>{
+ const entries=browser(),profile=sample(),key='ep.rooms.'+profile.playerId
+ rememberProfile(profile)
+ entries.set(key,'[{"code":')
+ assert.deepEqual(new SavedRooms(profile.playerId).list(),[])
+ assert(!entries.has(key))
+ const row={code:'ABCDEFG',phase:'play',name:'Old',dog:2,total:4,turn:10,round:1}
+ entries.set(key,JSON.stringify([row,null,{...row,code:'ABCDEFG',turn:{}},{...row,code:'  abcdefg ',deck:['secret']},
+  {...row,code:'HJKLMNP',total:{}}]))
+ const cache=new SavedRooms(profile.playerId)
+ assert.deepEqual(cache.list(),[row])
+ cache.drop(' abcdEFg ',true)
+ assert.deepEqual(new SavedRooms(profile.playerId).sync([row]),[])
+ assert.deepEqual(loadProfile().profile,profile)
+})
+test('Invite links normalize casing and whitespace before lookup and never substitute a different room',()=>{
+ for(const [search,hash] of [['?room=%20aBcDefg+',''],['','#abcdefg'],['','#room=%20abcdefg'],['','#/room/Abcdefg'],['?room=abcdefg','#HJKLMNP']]){
+  assert.equal(roomLink(search,hash),'ABCDEFG')
+ }
+ assert.equal(roomLink('?room=bad',''),'')
+ assert.equal(roomLink('','#%ZZ'),'')
+})
+test('Clock offset compensates for a fast or slow device and elapsed deadlines clamp to zero',()=>{
+ const server=1_800_000_000_000
+ for(const skew of [3600000,-3600000,0]){
+  const local=server+skew
+  const offset=clockOffset(server,local-75,local+75)
+  assert.equal(local+offset,server)
+  assert.equal(remainingMs(server+6000,offset,local+1500),4500)
+  assert.equal(remainingMs(server+6000,offset,local+9000),0)
+ }
+})
+test('Reconnect jitter has a lower bound and exponential retries reach a finite cap',()=>{
+ for(let i=0;i<=50;i++){
+  const ceiling=Math.min(15000,500*2**i)
+  assert.equal(retryDelay(i,0),ceiling*.75)
+  assert.equal(retryDelay(i,1),ceiling)
+ }
+})
+
+import {PreferenceStore} from '../app/preference-store.ts'
+import {options} from '../game/preferences.ts'
+const settings={sorted:true,tips:false,motion:false,reactions:{rules:{nope:'never',attack:'always'},delay:10}}
+test('Preferences migrate once to the original guest, independently of cookies, rooms and a second guest',async()=>{
+ const entries=browser(),profile=sample()
+ rememberProfile(profile)
+ save('preferences',JSON.stringify({...settings,nickname:'Not a profile'}))
+ save('rooms.'+profile.playerId,'saved')
+ loadProfile()
+ const writes=[]
+ const store=new PreferenceStore(profile.playerId,async cmd=>{
+  if(cmd.action==='getPreferences')return null
+  writes.push(cmd)
+  return {playerId:profile.playerId,settings:cmd.settings}
+ })
+ await store.sync()
+ assert.deepEqual(writes,[{action:'savePreferences',settings}])
+ assert(!entries.has('ep.preferences'))
+ assert.deepEqual(cookie(),profile)
+ assert.equal(entries.get('ep.rooms.'+profile.playerId),'saved')
+ assert.deepEqual(new PreferenceStore(sample().playerId,async()=>null).value,options())
+ assert.deepEqual(new PreferenceStore(profile.playerId,async()=>null).value,settings)
+})
+test('Offline writes survive reload, win over stale reads and recover backend-only settings',async()=>{
+ browser()
+ const {playerId}=sample()
+ const remote={playerId,settings}
+ const backend=new PreferenceStore(playerId,async()=>remote)
+ await backend.sync()
+ assert.deepEqual(backend.value,settings)
+ const offline=new PreferenceStore(playerId,async()=>{throw Error('offline')})
+ await offline.update(options())
+ const calls=[]
+ const retry=new PreferenceStore(playerId,async cmd=>{calls.push(cmd);return {playerId,settings:cmd.settings}})
+ await retry.sync()
+ assert.deepEqual(calls,[{action:'savePreferences',settings:options()}])
+ let resolve
+ const late=new PreferenceStore(playerId,cmd=>cmd.action==='getPreferences'?new Promise(done=>resolve=done):Promise.resolve({playerId,settings:cmd.settings}))
+ const read=late.sync()
+ await late.update({...settings,sorted:false})
+ resolve(remote)
+ await read
+ assert.equal(late.value.sorted,false)
+ assert.equal(late.value.motion,false)
+})
+
+test('Local schemas migrate old rows and ignore unknown payloads without adopting another identity',async()=>{
+ const {limitName}=await import('../game/profile.ts')
+ const entries=browser(),profile=sample()
+ const id=profile.playerId
+ const full="🐶🐕🐶🐕🐶🐕🐶🐕!?O'Neill"
+ assert.equal(limitName(full),full.slice(0,-1))
+ assert.equal(limitName('a'.repeat(15)+'👩‍💻!'),'a'.repeat(15)+'👩‍💻')
+ rememberProfile(profile)
+ entries.set('ep.rooms.'+id,JSON.stringify({schemaVersion:99,data:[{code:'ABCDEFG'}]}))
+ entries.set('ep.preferences.'+id,JSON.stringify({schemaVersion:99,data:{sorted:true}}))
+ entries.set('ep.profile.'+id,JSON.stringify({schemaVersion:99,data:sample()}))
+ assert.deepEqual(loadProfile().profile,profile)
+ assert.deepEqual(new SavedRooms(id).list(),[])
+ const store=new PreferenceStore(id,async cmd=>{assert.equal(cmd.action,'getPreferences');return null})
+ await store.sync()
+ assert.equal(store.value.sorted,false)
 })

@@ -5,7 +5,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces} from '../game/model.ts'
 
-const {Board,Reveals}=await tsImport('../app/play.tsx',import.meta.url)
+const {Board,Reveals,HistoryPanel}=await tsImport('../app/play.tsx',import.meta.url)
 const {Avatar,DeckList}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
@@ -14,6 +14,17 @@ const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
 const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me',players:[human,...bots],
  packs:packList,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
+
+test('Recovery diagnostics contain counts and decision type without identifying players or revealing cards',async()=>{
+ const {debugState}=await tsImport('../app/recovery.tsx',import.meta.url)
+ const state=JSON.parse(debugState({...table,version:7,step:4,code:'private',playerId:'secret',
+  hand:[{id:'secret',k:'defuse'}],prompt:{kind:'order',cards:['boom']}}))
+ assert.equal(state.version,7)
+ assert.equal(state.decision,'order')
+ assert.equal(state.players,3)
+ assert.equal(state.pile,20)
+ assert.doesNotMatch(JSON.stringify(state),/private|secret|Luna|Scout|fixture|defuse|boom/)
+})
 
 test('Host sees all four bot speed states while alive, out or waiting for a revival',()=>{
  const alive={...human,dead:false}
@@ -101,4 +112,100 @@ test('Multiple placements stay readable together at every speed without replayin
    assert.match(html,/#1 of 15 from the top/)
    assert.doesNotMatch(html,/Public summary|Old result/)
  }
+})
+
+test('Manual order keeps unique card identities and printed badges on repeated cards',()=>{
+ const hand=[{id:'first',k:'now'},{id:'second',k:'now'},{id:'third',k:'attack'}]
+ const html=board({botTier:3,hand,legal:[true,true,false],layout:['second','third','first']})
+ assert.deepEqual([...html.matchAll(/data-card-id="([^"]+)"/g)].map(m=>m[1]),['second','third','first'])
+ assert.equal(html.match(/class="valueBadge/g)?.length,3)
+ assert.match(html,/data-reorder/)
+ assert.match(html,/Alt\+ArrowLeft/)
+})
+
+test('Cursed hands cannot reorder and a pending decision disables blind play and drawing',()=>{
+ const players=[{...human,dead:false,cursed:true,count:3},...bots]
+ const input={players,active:'me',step:7}
+ const html=board(input)
+ assert.match(html,/Draw &amp; end turn/)
+ assert.match(html,/Play blind card/)
+ assert.match(html,/Optional. You can draw instead/)
+ assert.doesNotMatch(html,/data-reorder|data-card-id|Sort hand|Drag to reorder/)
+ const until=Date.now()+5000
+ const pending={name:'Clone as Attack',who:'a',cards:['clone'],until,n:0}
+ for(const kind of ['block','give']){
+  const prompt={kind,title:kind==='give'?'Potluck':'Nope?',desc:'Respond',options:[{v:'blind',label:'Random'}],until}
+  const next=board({...input,prompt,waiting:'Waiting',pending:kind==='block'?pending:undefined,receivedAt:Date.now(),now:Date.now()})
+  assert.match(next,/class="big plain" disabled=""/)
+  assert.match(next,/class="big draw plain" disabled=""/)
+  assert.equal(next.match(/>Random</g)?.length,1)
+ }
+})
+test('Player pickers stack the public status below a single player name',()=>{
+ const name='WWWlongnameWWWWW'
+ const players=[{...human,dead:false},{...bots[0],dead:true,name,outTurn:3},bots[1]]
+ const prompt={kind:'revive',title:'Revive a pup',desc:'Choose one',options:[{v:'a',dog:1,label:name}]}
+ const html=board({players,prompt,active:'me'})
+ assert.match(html,/class="options targets"/)
+ assert.match(html,/WWWlongnameWWWWW<\/strong><small>Out for 3 turns<\/small>/)
+ const target=board({players,prompt:{...prompt,kind:'target',options:[{v:'b',dog:11,label:'Bean'}]},active:'me'})
+ assert.match(target,/Bean<\/strong><small>6 cards<\/small>/)
+})
+test('Turn context follows direction, skips eliminated seats and includes current attack debt',()=>{
+ const players=[{...human,dead:false},bots[0],{...bots[1],dead:true},{...bots[1],id:'c',name:'Rex'}]
+ for(const [direction,name] of [[1,'Scout'],[-1,'Rex']]){
+  for(const kind of ['peek','order','steal','give']){
+   const prompt={kind,title:'Choose',desc:'Test',options:[],cards:['attack','skip','now']}
+   const html=board({players,active:'me',direction,attacked:true,debt:4,prompt})
+   const strip=html.split('class="turnStrip"')[1].split('</div>')[0]
+   assert(strip.includes('Now <strong>You</strong>'))
+   assert(strip.includes('Then <strong>'+name+'</strong>'))
+   assert(strip.includes('4 turns left, including this one'))
+  }
+ }
+})
+test('History uses chronological server event IDs even for identical text and a rolling log',()=>{
+ const log=[31,29,28].map(seq=>({seq,text:'Same move'}))
+ for(const list of [log,[{seq:35,text:'Same move'},...log.slice(0,2)]]){
+  const html=render(HistoryPanel,{r:{...table,history:[],log:list}})
+  assert.deepEqual([...html.matchAll(/data-event-id="(\d+)"/g)].map(m=>+m[1]),list.map(l=>l.seq).reverse())
+  assert(!html.includes('Jump to latest'))
+ }
+})
+test('Ultra coalesces public notices and preserves independent private placements',()=>{
+ const log=[{seq:9,text:'Newest event',revealUntil:1500},{seq:8,text:'Older event',revealUntil:1450},
+  {seq:7,key:'boom',revealUntil:1400,placement:{slot:4,total:9,watch:true}}]
+ const html=render(Reveals,{r:{...table,botTier:3,log,now:1100}})
+ assert(html.includes('Newest event')&&html.includes('#4 of 9'))
+ assert(!html.includes('Older event'))
+})
+
+test('Match preferences default to manual order, and disabled controls cover the active turn',async()=>{
+ const {Preferences}=await tsImport('../app/preferences.tsx',import.meta.url)
+ const {options}=await import('../game/preferences.ts')
+ const html=render(Preferences,{initial:options(),busy:false})
+ assert.match(html,/type="checkbox"\/>Sort my hand automatically/)
+ assert.match(html,/Auto-pass skips the prompt without playing anything/)
+ assert.match(html,/Show card tips on tap\/hover/)
+ const game=render(Board,{r:{...table,players:[{...human,dead:false},...bots],active:'me'},covered:true,busy:true})
+ assert.match(game,/aria-label="Match preferences"/)
+ assert.match(game,/class="botSpeed"[^>]* disabled/)
+ assert.match(game,/class="big draw gold" disabled/)
+ assert.match(game,/data-spot="pile" disabled/)
+})
+test('Discard inspection identifies the live top and limits overlays to two notices',()=>{
+ const log=[1,2,3,4].map(seq=>({seq,revealUntil:9999,text:'Card '+seq}))
+ const r={...table,now:20,top:'clone',history:['clone','nope','see'],log}
+ const html=render(HistoryPanel,{r,section:'discard'})
+ assert.match(html,/Top now · Clone/)
+ assert.equal(render(Reveals,{r}).match(/class="revealNotice"/g).length,2)
+})
+
+test('Expired private placements leave both notification slots available to later events',()=>{
+ const log=[{seq:4,revealUntil:5000,text:'New reveal'}, {seq:3,revealUntil:4800,text:'Second reveal'},
+  ...[2,1].map(seq=>({seq,placement:{slot:1,total:8,watch:true},key:'boom',revealUntil:200}))]
+ const html=render(Reveals,{r:{...table,log,now:4000}})
+ assert.match(html,/New reveal/)
+ assert.match(html,/Second reveal/)
+ assert.doesNotMatch(html,/Clairvoyance NOW/)
 })

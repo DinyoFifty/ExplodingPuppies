@@ -15,9 +15,9 @@ const db={
 const tokens=Array.from({length:11},()=>crypto.randomUUID())
 let code
 async function api(i,action,body={},status=200){
- const request=new Request('https://game.test/api/game',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,code,token:tokens[i],...body})})
+ const request=new Request('https://game.test/api/game',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,code:action==='create'?undefined:code,token:tokens[i],...body})})
  const res=await handle(request,db),data=await res.json()
- assert.equal(res.status,status,JSON.stringify(data.error));return data
+ assert.equal(res.status,status,JSON.stringify(data?.error));return data
 }
 test('ten distinct guests join, reject intruders, play a complete game and save per-guest results once',async()=>{
  let r=await api(0,'create',{name:'Host'});code=r.code
@@ -55,9 +55,9 @@ test('ten distinct guests join, reject intruders, play a complete game and save 
  assert.equal((await api(0,'stats')).games,1)
 })
 
-const day=86_400_000
+const hour=3600000,day=24*hour
 function freshClock(t){
- sqlite.exec('DELETE FROM rooms; DELETE FROM results')
+ sqlite.exec('DELETE FROM game_limits; DELETE FROM rooms; DELETE FROM results; DELETE FROM player_profiles')
  let now=1_800_000_000_000
  t.mock.method(Date,'now',()=>now)
  return ms=>{now+=ms}
@@ -118,15 +118,15 @@ test('a saved room belongs to the browser, never the nickname or invite. Lobby a
  await api(2,'rejoin',{name:'Rocket'},403)
  const before=state()
  const [room]=await saved(1)
- assert.deepEqual(Object.keys(room).sort(),['code','dog','name','pausedAt','phase','round','total','turn'])
+ assert.deepEqual(Object.keys(room).sort(),['code','dog','leaseEpoch','name','phase','round','sleeping','total','turn'])
  assert.equal(room.code,code)
  assert.equal(room.name,'Map')
  assert.deepEqual(state(),before)
  await api(1,'leave')
  assert.deepEqual(await saved(1),[])
- await api(1,'rejoin',{},403)
+ await api(1,'rejoin',{},410)
  await api(0,'save')
- wait(2*day)
+ wait(hour)
  const other=await api(0,'create',{name:'New'})
  assert.deepEqual((await saved(0)).map(s=>s.code),[other.code,code])
  const r=await api(0,'rejoin')
@@ -135,7 +135,7 @@ test('a saved room belongs to the browser, never the nickname or invite. Lobby a
  assert.equal(r.players.length,2)
  assert(!r.players.some(p=>p.id===member.me))
 })
-test('host saves a live match for 29 days, freezes every seat and restores the exact hand, deck, debt and turn',async t=>{
+test('host saves a live match for 23 hours, freezes every seat and restores the exact hand, deck, debt and turn',async t=>{
  const wait=freshClock(t)
  code=(await api(0,'create',{name:'Host'})).code
  const friend=await api(1,'join',{name:'Friend'})
@@ -149,10 +149,10 @@ test('host saves a live match for 29 days, freezes every seat and restores the e
  assert(pause.legal.every(x=>!x))
  await api(0,'draw',{step:pause.step},400)
  await api(1,'resume',{step:pause.step},400)
- await api(1,'leave',{},400)
+ await api(2,'leave',{},403)
  await api(2,'rejoin',{},403)
  await api(2,'join',{name:'Other'},400)
- wait(29*day)
+ wait(23*hour)
  const frozen=state()
  assert.equal((await saved(0))[0].pausedAt,pause.pausedAt)
  assert.equal((await api(1,'view')).pausedAt,pause.pausedAt)
@@ -166,7 +166,7 @@ test('host saves a live match for 29 days, freezes every seat and restores the e
  const r=await api(0,'resume',{step:back.step})
  assert.equal(r.pausedAt,undefined)
  assert.equal(Date.now()-r.time,4000)
- assert.deepEqual(state(),{...before,step:before.step+2,time:before.time+29*day})
+ assert.deepEqual(state(),{...before,step:before.step+2,time:before.time+23*hour})
  assert.equal((await api(0,'stats')).games,0)
  await api(0,'resume',{step:back.step},400)
  await api(0,'draw',{step:r.step})
@@ -177,7 +177,7 @@ test('closing all tabs suspends the turn, but a connected table still enforces t
  code=(await api(0,'create',{name:'Host'})).code
  await api(1,'join',{name:'Friend'})
  const g=await api(0,'start')
- wait(2*day)
+ wait(12*hour)
  const r=await api(0,'rejoin')
  assert.equal(r.turn,g.turn)
  assert.equal(r.time,Date.now())
@@ -188,33 +188,45 @@ test('closing all tabs suspends the turn, but a connected table still enforces t
  }
  assert.equal(state().players[0].draws,1)
 })
-test('leaving with a bot keeps the correct hand and transfers host. Last human leaving saves instead',async t=>{
+test('A manual departure hands the seat to a bot and preserves the other human’s save and host rights',async t=>{
  const wait=freshClock(t)
- code=(await api(0,'create',{name:'Host'})).code
- const friend=await api(1,'join',{name:'Friend'})
- const hand=(await api(0,'start')).hand
- await api(0,'leave')
- assert.equal((await saved(0))[0].code,code)
- await api(0,'view',{},403)
- const table=await api(1,'view')
- assert.equal(table.host,friend.me)
- assert(table.players[0].away)
- await api(1,'leave')
- wait(3*day)
- const back=await api(0,'rejoin')
- assert.deepEqual(back.hand,hand)
- assert(!back.players[0].away)
- assert.equal(back.players.length,2)
- assert(back.pausedAt)
- assert.equal(back.host,friend.me)
- await api(1,'resume',{step:back.step})
+ for(const action of ['leave','forget'])for(const paused of [true,false]){
+  code=(await api(0,'create',{name:'Host'})).code
+  const friend=await api(1,'join',{name:'Friend'})
+  const game=await api(0,'start')
+  const before=state()
+  if(paused)await api(0,'pause',{step:game.step})
+  await api(0,action)
+  assert.deepEqual(await saved(0),[])
+  await api(0,'view',{},403)
+  await api(0,'rejoin',{},410)
+  await api(0,'join',{name:'Host'},400)
+  await api(0,'rejoin',{},410)
+  const table=await api(1,'view')
+  assert.equal(table.host,friend.me)
+  assert(table.players[0].bot)
+  assert.equal(table.players[0].id,game.me)
+  assert.notEqual(state().players[0].guest,before.players[0].guest)
+  assert.deepEqual(state().players[0].hand,before.players[0].hand)
+  assert.deepEqual(state().deck,before.deck)
+  wait(12*hour)
+  assert.equal((await saved(1))[0].code,code)
+  const back=await api(1,'rejoin')
+  assert.equal(back.host,friend.me)
+  if(paused)await api(1,'resume',{step:back.step})
+  wait(botPaces[0].move+1)
+  assert((await api(1,'view')).step>back.step)
+  await api(1,'forget')
+  await api(1,'rejoin',{},404)
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM room_dismissals WHERE code=?').get(code).n,0)
+ }
 })
-test('room retention uses last activity and expires after 30 days, without extending it by listing',async t=>{
+test('lobby retention uses last activity and expires after two hours, without extending it by listing',async t=>{
  const wait=freshClock(t)
  code=(await api(0,'create',{name:'Host'})).code
- wait(29*day)
+ wait(hour)
  assert.equal((await saved(0)).length,1)
- wait(day)
+ wait(hour)
  assert.deepEqual(await saved(0),[])
  await api(0,'rejoin',{},404)
  await api(1,'create',{name:'New'})
@@ -278,7 +290,7 @@ test('A shuffle survives several bot updates, save and resume, without restartin
  assert.deepEqual((await api(1,'view')).prompt,decision.prompt)
  const pause=await api(0,'pause',{step:queued.step})
  await api(0,'shuffleNow',request,400)
- wait(day)
+ wait(hour)
  const back=await api(0,'resume',{step:pause.step})
  assert.equal(back.queuedShuffle,request.cardId)
  await api(1,'choose',{step:back.step,v:'ok'})
@@ -345,7 +357,7 @@ test('A saved Raising Heck choice stays private and a simultaneous submission tr
  assert.equal(look.prompt.options[0].label,'Give to Host')
  assert.equal((await api(0,'view')).prompt,null)
  const paused=await api(0,'pause',{step:look.step})
- wait(2*day)
+ wait(12*hour)
  assert.equal((await api(1,'rejoin')).prompt,null)
  const resumed=await api(0,'resume',{step:paused.step})
  assert.equal(resumed.players[1].claim.by,resumed.me)
@@ -443,13 +455,14 @@ test('A saved curse never discloses a held card or takes a client-selected slot 
  const used=await api(0,'play',{step:v.step,slots:[0],target:r.players[1].id})
  assert(used.players[1].cursed)
  const paused=await api(0,'pause',{step:used.step})
- wait(day)
+ wait(hour)
  const rejoined=await api(1,'rejoin')
  assert(rejoined.players[1].cursed)
  assert.deepEqual(rejoined.hand,[])
  assert(!JSON.stringify(rejoined).includes('hidden-item'))
  const resume=await api(0,'resume',{step:paused.step})
  await api(1,'shuffleNow',{match:v.match,cardId:'hidden-item'},400)
+ await api(1,'arrange',{match:v.match,layout:['hidden-item']},400)
  await api(1,'play',{step:resume.step,slots:[0]},400)
  const flipped=await api(1,'blind',{step:resume.step})
  assert(flipped.players[1].cursed)
@@ -566,7 +579,7 @@ test('A real off-turn Feed NOW reaches the chosen dead seat before a due bot can
  assert.equal(friend.turn,game.turn)
 })
 
-test('Solo bot tables expire after a grace period, while active, saved and paused tables survive',async t=>{
+test('Solo bot rooms obey the phase deadline measured from their latest heartbeat',async t=>{
  const wait=freshClock(t)
  for(const playing of [false,true]){
   code=(await api(0,'create',{name:'Host'})).code
@@ -576,7 +589,7 @@ test('Solo bot tables expire after a grace period, while active, saved and pause
   await api(0,'view')
   wait(30000)
   assert.equal((await saved(0)).length,1)
-  wait(30000)
+  wait((playing?day:2*hour)-30000)
   if(playing)await api(0,'rejoin',{},404)
   assert.deepEqual(await saved(0),[])
   assert(!sqlite.prepare('SELECT 1 FROM rooms WHERE code=?').get(code))
@@ -584,35 +597,38 @@ test('Solo bot tables expire after a grace period, while active, saved and pause
  code=(await api(0,'create',{name:'Host'})).code
  await api(0,'bot')
  await api(0,'save')
- wait(day)
+ wait(hour)
  await api(0,'rejoin')
  const start=await api(0,'start')
  await api(0,'pause',{step:start.step})
- wait(day)
+ wait(hour)
  assert.equal((await saved(0))[0].code,code)
  await api(1,'forget',{},403)
  await api(0,'forget')
  await api(0,'view',{},404)
 })
-test('A former lobby member gets an invite, removal clears it and leaves other humans alone',async t=>{
+test('A lobby exit never creates an invite. Only a successful explicit join clears that player’s dismissal',async t=>{
  const wait=freshClock(t)
  code=(await api(0,'create',{name:'Host'})).code
  await api(1,'join',{name:'Two'})
  await api(2,'join',{name:'Three'})
  await api(1,'leave')
- wait(day)
- const [invite]=(await api(1,'saved')).invites
- assert.equal(invite.code,code)
- assert.equal(invite.name,'Two')
- assert.equal((await api(3,'saved')).invites.length,0)
- assert(!('invites' in await api(0,'view')))
- await api(1,'join',{name:invite.name,dog:invite.dog})
- assert.deepEqual((await api(1,'saved')).invites,[])
- await api(1,'leave')
+ wait(hour)
+ assert.deepEqual(await api(1,'saved'),{rooms:[],invites:[]})
+ await api(1,'rejoin',{},410)
  await api(1,'forget')
- assert.deepEqual((await api(1,'saved')).invites,[])
+ await api(1,'join',{name:'Three'},400)
+ await api(1,'rejoin',{},410)
+ assert.equal((await saved(2))[0].code,code)
+ assert(!('invites' in await api(0,'view')))
+ const joined=await api(1,'join',{name:'Two'})
+ assert.equal((await api(1,'rejoin')).me,joined.me)
+ assert.equal((await saved(1))[0].code,code)
+ await api(1,'forget')
  await api(0,'forget')
  assert.deepEqual(await saved(0),[])
+ assert.deepEqual(await saved(1),[])
+ assert.equal((await saved(2))[0].code,code)
  const r=await api(2,'view')
  assert.equal(r.me,r.host)
  assert.equal(r.players.length,1)
@@ -634,10 +650,10 @@ test('Default pups are unique during concurrent joins and old duplicates are rep
 })
 test('Six morning rounds count once each for every human, even offline and after removing the room',async t=>{
  const wait=freshClock(t)
+ wait(Date.parse('2026-12-18T07:00:00-05:00')-Date.now())
  code=(await api(0,'create',{name:'Host'})).code
  await api(1,'join',{name:'Friend'})
  const finishes=[]
- wait(Date.parse('2026-12-18T07:00:00-05:00')-Date.now())
  for(const minute of [11,24,33,40,46,60]){
   await api(0,'start')
   const r=state()
@@ -694,4 +710,448 @@ test('Speed taps are shared across polls, cannot skip a human and do not restart
  for(const v of ['1','2'])await api(0,'botSpeed',{...change,v})
  wait(600)
  assert.equal((await api(0,'view')).prompt.until,before.prompt.until)
+})
+
+test('Canonical profiles, preferences, room snapshots and results remain independent across expiry and deletion',async t=>{
+ const wait=freshClock(t)
+ const playerId=tokens[0],credentials={playerId,token:undefined}
+ const profile={playerId,nickname:'Rex 🐾',avatarId:8}
+ const readProfile=()=>api(0,'profile',credentials)
+ assert.equal(await readProfile(),null)
+ assert.deepEqual(await api(0,'saveProfile',{...credentials,...profile,rooms:['ABCDEFG'],prefs:{}}),profile)
+ assert.equal(await api(1,'profile'),null)
+ await api(0,'saveProfile',{...credentials,nickname:'Wrong',avatarId:99},400)
+ await api(0,'saveProfile',{...credentials,nickname:'Missing pup'},400)
+ await api(0,'profile',{playerId:tokens[1]},400)
+ assert.deepEqual(await api(0,'profile'),profile)
+ const shared=await api(0,'create',{name:'Old room name',dog:1})
+ code=shared.code
+ await api(1,'join',{name:'Friend'})
+ const guest=state().players[0].guest
+ assert.notEqual(guest,playerId)
+ sqlite.prepare('INSERT INTO results (guest,match,win,score,draws,blasts,tricks) VALUES(?,?,1,2,3,4,5)').run(guest,crypto.randomUUID())
+ const stats=await api(0,'stats',credentials)
+ const game=await api(0,'start')
+ const before=state()
+ const updated={...profile,nickname:'Scout',avatarId:11}
+ await api(0,'saveProfile',{...credentials,...updated})
+ assert.deepEqual(state(),before)
+ const prefs={rules:{attack:'never'},delay:10}
+ const changed=await api(0,'preferences',{...credentials,prefs,nickname:'Wrong',avatarId:0,name:'Wrong',dog:0})
+ assert.equal(changed.players[0].name,'Old room name')
+ assert.equal(changed.players[0].dog,1)
+ assert.deepEqual(changed.hand,game.hand)
+ assert.deepEqual(state().deck,before.deck)
+ assert.equal(state().players[0].prefs.rules.attack,'never')
+ assert.deepEqual(await readProfile(),updated)
+ await api(0,'pause',{step:changed.step})
+ code=(await api(0,'create',{name:'Solo'})).code
+ await api(0,'bot')
+ assert.equal((await saved(0)).length,2)
+ wait(2*hour)
+ assert.deepEqual((await saved(0)).map(s=>s.code),[shared.code])
+ assert.deepEqual(await readProfile(),updated)
+ assert.deepEqual(await api(0,'stats'),stats)
+ await api(0,'forget',{code:shared.code})
+ assert.deepEqual(await saved(0),[])
+ assert.deepEqual(await readProfile(),updated)
+ wait(31*day)
+ assert.deepEqual(await saved(1),[])
+ assert.deepEqual(await readProfile(),updated)
+ assert.equal(stats.games,1)
+ assert.deepEqual(await api(0,'stats'),stats)
+})
+
+test('Stale rejoin and preference writes cannot resurrect a dismissed seat',async t=>{
+ freshClock(t)
+ const write=db.batch
+ let interrupt
+ t.mock.method(db,'batch',async ops=>{
+  const first=interrupt
+  interrupt=undefined
+  if(first)await first()
+  return write(ops)
+ })
+ for(const action of ['rejoin','preferences']){
+  code=(await api(0,'create',{name:'Host'})).code
+  await api(1,'join',{name:'Friend'})
+  interrupt=()=>api(1,'leave')
+  await api(1,action,{prefs:{rules:{attack:'always'},delay:5}},action==='rejoin'?410:403)
+  assert.equal(state().players.length,1)
+  assert.deepEqual(await saved(1),[])
+  assert.equal(sqlite.prepare('SELECT count(*) n FROM room_dismissals WHERE code=?').get(code).n,1)
+ }
+})
+
+test('Room TTLs cover solo and shared tables, exact UTC boundaries, and heartbeat renewal',async t=>{
+ const wait=freshClock(t)
+ for(const play of [false,true])for(const shared of [false,true]){
+  code=(await api(0,'create',{name:'Host'})).code
+  if(shared)await api(1,'join',{name:'Guest'})
+  await api(0,'bot')
+  await api(0,'pack',{pack:'bark'})
+  if(play)await api(0,'start')
+  const duration=play?day:2*hour
+  const before=state()
+  await api(0,'disconnect')
+  if(shared)assert((await api(1,'disconnect')).sleeping)
+  wait(duration-1)
+  assert((await saved(0)).some(s=>s.code===code&&s.sleeping))
+  assert.deepEqual(state(),before)
+  const back=await api(0,'view')
+  assert.equal(back.code,code)
+  assert.deepEqual(state().players,before.players)
+  assert.deepEqual(back.packs,before.packs)
+  assert.equal(back.palette,before.palette)
+  wait(duration-1)
+  assert((await saved(0)).some(s=>s.code===code))
+  wait(1)
+  if(shared)await api(1,'rejoin',{},404)
+  assert(!(await saved(0)).some(s=>s.code===code))
+ }
+})
+test('A 10 to 15 second app switch freezes bot decisions, human windows, reveal and automatic pass clocks',async t=>{
+ const wait=freshClock(t)
+ for(const ms of [10_000,12_000,15_000]){
+  code=(await api(0,'create',{name:'Host'})).code
+  await api(0,'bot')
+  await api(0,'start')
+  const r=state(),[host,bot]=r.players
+  host.hand=[{k:'nope',id:'response'}]
+  r.active=bot.id
+  r.queue=[{type:'block',who:bot.id,to:bot.id,k:'skip',seq:['skip'],until:Date.now()+6000,pass:[],eligible:[host.id],auto:{[host.id]:Date.now()+5000}}]
+  r.log=[{seq:1,text:'Revealed',revealUntil:Date.now()+2000}]
+  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+  if(ms!==12_000)assert((await api(0,'disconnect')).sleeping)
+  wait(ms)
+  assert((await saved(0)).find(s=>s.code===code).sleeping)
+  const watch=await api(2,'spectate')
+  assert(watch.sleeping)
+  assert.deepEqual(state(),r)
+  const awake=await api(0,'view',{step:r.step})
+  assert.equal(awake.active,bot.id)
+  assert.equal(awake.prompt.until,Date.now()+6000)
+  assert.equal(awake.pending.until,Date.now()+6000)
+  assert.equal(state().queue[0].auto[host.id],Date.now()+5000)
+  assert.equal(awake.log[0].revealUntil,Date.now()+2000)
+  assert.deepEqual(state().deck,r.deck)
+  assert.deepEqual(state().players,r.players)
+  assert.equal(awake.time,r.time+ms)
+  await api(0,'view')
+  assert.equal(state().time,r.time+ms)
+ }
+})
+test('Only the latest tab can issue moves and delayed background messages cannot put the owner to sleep',async t=>{
+ freshClock(t)
+ const a=crypto.randomUUID(),b=crypto.randomUUID()
+ const first=await api(0,'create',{name:'Host',tabId:a})
+ code=first.code
+ const old={tabId:a,leaseEpoch:first.leaseEpoch}
+ await api(0,'bot',old)
+ const second=await api(0,'rejoin',{tabId:b,code:'  '+code.toLowerCase()+' '})
+ assert.equal(second.code,code)
+ assert.equal(second.me,first.me)
+ assert(second.leaseEpoch>first.leaseEpoch)
+ assert.equal(second.palette,first.palette)
+ const before=state()
+ for(const cmd of ['view','start','bot','preferences','disconnect','leave','forget']){
+  assert((await api(0,cmd,old,409)).superseded)
+ }
+ await api(0,'start',{},409)
+ assert.deepEqual(state(),before)
+ const current={tabId:b,leaseEpoch:second.leaseEpoch}
+ await api(0,'disconnect',{...current,visibilitySeq:1})
+ await api(0,'view',{...current,visibilitySeq:2})
+ assert((await api(0,'disconnect',{...current,visibilitySeq:1})).ignored)
+ assert(!(await saved(0))[0].sleeping)
+ const taken=await api(0,'rejoin',{tabId:a})
+ assert(taken.leaseEpoch>second.leaseEpoch)
+ await api(0,'start',old,409)
+ await api(0,'start',{tabId:a,leaseEpoch:taken.leaseEpoch})
+ assert.equal(state().round,1)
+})
+test('Simultaneous drops keep the crown. One connected successor takes it after continuous host grace',async t=>{
+ const wait=freshClock(t)
+ const host=await api(0,'create',{name:'Host'})
+ code=host.code
+ const two=await api(1,'join',{name:'Two'})
+ await api(2,'join',{name:'Three'})
+ await Promise.all([0,1,2].map(i=>api(i,'disconnect')))
+ wait(hour)
+ assert.equal((await api(2,'rejoin')).host,host.me)
+ wait(10_000)
+ assert.equal((await api(0,'rejoin')).host,host.me)
+ await api(1,'rejoin')
+ await api(0,'disconnect')
+ for(let n=1;n<=6;n++){
+  wait(5000)
+  await api(2,'view')
+  const v=await api(1,'view')
+  assert.equal(v.host,n<6?host.me:two.me)
+  assert.equal(v.players.filter(s=>s.id===v.host).length,1)
+ }
+ assert.equal((await api(0,'rejoin')).host,two.me)
+})
+test('A restart restores the latest committed checkpoint, rejects unusable rooms and isolates other saved rooms',async t=>{
+ freshClock(t)
+ const other=await api(0,'create',{name:'Other'})
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(0,'bot')
+ await api(0,'bot')
+ await api(0,'revive')
+ await api(0,'start')
+ const before=state()
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run('{"players":[',code)
+ assert((await saved(0)).some(s=>s.code===code))
+ const back=await api(0,'rejoin')
+ assert.equal(back.palette,before.palette)
+ assert.equal(back.host,before.host)
+ assert.deepEqual(state(),before)
+ sqlite.prepare('UPDATE rooms SET data=?,checkpoint=? WHERE code=?').run('{"bad":',JSON.stringify({...before,players:null}),code)
+ await api(0,'rejoin',{},422)
+ assert.equal(sqlite.prepare('SELECT quarantined FROM rooms WHERE code=?').get(code).quarantined,1)
+ assert.deepEqual((await saved(0)).map(s=>s.code),[other.code])
+ await api(0,'create',{code,name:'Wrong'},400)
+ assert.equal(sqlite.prepare('SELECT count(*) n FROM rooms').get().n,2)
+})
+test('Spectators receive the public turn, chain, discard and pending play, never seat-only data',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(1,'join',{name:'Friend'})
+ await api(0,'start')
+ const r=state(),[a,b]=r.players
+ a.hand=[{k:'nope',id:'private-card'}]
+ r.discard=['skip'];r.active=b.id;r.attacked=true
+ r.chain=[{by:a.id,to:b.id,k:'attack',added:2,remaining:2}]
+ r.log=[{seq:1,for:a.id,text:'private-log'}]
+ r.queue=[{type:'block',who:b.id,to:b.id,k:'skip',seq:['skip'],until:Date.now()+10000,pass:[],eligible:[a.id]}]
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const watch=await api(2,'spectate')
+ assert(watch.spectator)
+ assert.deepEqual(watch.chain,r.chain)
+ assert.equal(watch.top,'skip')
+ assert.equal(watch.pending.who,b.id)
+ assert.equal(watch.reactionUntil,r.queue[0].until)
+ assert.equal(watch.prompt,null)
+ assert.deepEqual(watch.hand,[])
+ assert(!/private-card|private-log|guest|leaseEpoch/.test(JSON.stringify(watch)))
+ assert(watch.players.every(s=>s.connected))
+ assert.deepEqual(await saved(2),[])
+ const seat=await api(0,'rejoin')
+ assert.equal(seat.prompt.kind,'block')
+ assert.equal(seat.hand[0].id,'private-card')
+ assert.deepEqual(seat.chain,r.chain)
+})
+test('Malformed and oversized requests fail without changing durable state',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ const original=state()
+ await api(0,'unknown',{},400)
+ await api(0,'bot',{step:'one'},400)
+ await api(0,'view',{tabId:[]},400)
+ await api(0,'play',{slots:[{}]},400)
+ await api(0,'view',{pad:'ü'.repeat(1200)},413)
+ await api(0,'arrange',{pad:'x'.repeat(17000)},413)
+ assert.deepEqual(state(),original)
+})
+test('Dismissing one seat while everyone is asleep shifts the clock exactly once per interval',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ const other=await api(1,'join',{name:'Friend'})
+ const started=await api(0,'start')
+ wait(2000)
+ await api(0,'disconnect')
+ await api(1,'disconnect')
+ wait(hour)
+ await api(0,'forget',{code:' '+code.toLowerCase()+' '})
+ assert.equal((await saved(1))[0].sleeping,true)
+ await api(0,'rejoin',{},410)
+ wait(2*hour)
+ const back=await api(1,'rejoin')
+ assert.equal(back.host,other.me)
+ assert.equal(back.time,started.time+3*hour)
+ assert.equal(back.time,Date.now()-2000)
+ assert(back.players[0].bot)
+ assert.equal(back.active,started.active)
+})
+test('The 48 hour idle ceiling for results resets on a heartbeat, never on a listing or a spectator read',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(0,'bot')
+ await api(0,'start')
+ const r=state()
+ r.phase='end';r.winner=r.host
+ sqlite.prepare('UPDATE rooms SET data=?,checkpoint=?,expires_at=NULL WHERE code=?').run(JSON.stringify(r),JSON.stringify(r),code)
+ wait(2*day-1)
+ assert.equal((await api(0,'view')).phase,'end')
+ wait(2*day-1)
+ assert.equal((await api(1,'spectate')).code,code)
+ assert.equal((await saved(0)).length,1)
+ wait(1)
+ assert.deepEqual(await saved(0),[])
+ await api(0,'rejoin',{},404)
+ assert.equal(sqlite.prepare('SELECT count(*) n FROM rooms').get().n,0)
+})
+test('Concurrent claims for one seat produce unique epochs and exactly one writable owner',async t=>{
+ freshClock(t)
+ const host=await api(0,'create',{name:'Host',tabId:crypto.randomUUID()})
+ code=host.code
+ const claims=await Promise.all(Array.from({length:6},async()=>{
+  const tabId=crypto.randomUUID()
+  const v=await api(0,'rejoin',{tabId})
+  assert.equal(v.me,host.me)
+  return {tabId,leaseEpoch:v.leaseEpoch}
+ }))
+ const latest=Math.max(...claims.map(k=>k.leaseEpoch))
+ assert.equal(new Set(claims.map(k=>k.leaseEpoch)).size,claims.length)
+ for(const k of claims)await api(0,'bot',k,k.leaseEpoch===latest?200:409)
+ assert.equal(state().players.length,2)
+})
+test('A well-formed JSON save with a damaged decision falls back before rendering the prompt',async t=>{
+ freshClock(t)
+ const first=await api(0,'create',{name:'Host',tabId:crypto.randomUUID()})
+ code=first.code
+ const tabId=crypto.randomUUID(),lease=await api(0,'rejoin',{tabId})
+ const keys={tabId,leaseEpoch:lease.leaseEpoch}
+ await api(0,'bot',keys)
+ const play=await api(0,'start',keys)
+ const bad=state()
+ bad.queue=[{type:'steal',who:play.me,to:play.players[1].id,ids:['999']}]
+ sqlite.prepare('UPDATE rooms SET data=?,presence=? WHERE code=?').run(JSON.stringify(bad),'{',code)
+ const back=await api(0,'rejoin',{tabId:crypto.randomUUID()})
+ assert.equal(back.code,code)
+ assert.equal(back.prompt,null)
+ assert.deepEqual(back.hand,play.hand)
+ assert.deepEqual(state().queue,[])
+ assert(back.leaseEpoch>lease.leaseEpoch)
+ await api(0,'draw',{...keys,step:back.step},409)
+})
+
+test('Dedicated preference writes leave profile, room, checkpoint and other guests untouched',async t=>{
+ freshClock(t)
+ const settings={reactions:{rules:{two:'never',nope:'always',attack:'never'},delay:15},sorted:true,motion:false,tips:false}
+ const profile=await api(0,'saveProfile',{nickname:'Remy',avatarId:5})
+ code=(await api(0,'create',{name:'Player'})).code
+ const row=()=>sqlite.prepare('SELECT * FROM rooms WHERE code=?').get(code)
+ const before=row()
+ await api(0,'savePreferences',{settings:{...settings,sorted:'true'}},400)
+ await api(0,'savePreferences',{settings:{...settings,avatarId:1}},400)
+ const result=await api(0,'savePreferences',{settings,nickname:'Wrong',avatarId:0})
+ assert.deepEqual(result,{playerId:tokens[0],settings})
+ assert.deepEqual(row(),before)
+ assert.deepEqual(await api(0,'profile'),profile)
+ assert.equal(await api(1,'getPreferences'),null)
+ await api(0,'saveProfile',{nickname:'New name',avatarId:0})
+ assert.deepEqual(await api(0,'getPreferences'),result)
+ await api(0,'rejoin')
+ assert.deepEqual(state().players[0].prefs,settings.reactions)
+ await api(0,'leave')
+ code=(await api(0,'create',{name:'New room'})).code
+ assert.deepEqual(state().players[0].prefs,settings.reactions)
+ assert.equal(state().players[0].sorted,undefined)
+})
+
+test('Concurrent draw, target, Nope and Clone retries acknowledge one move per lease',async t=>{
+ freshClock(t)
+ const tabs=[crypto.randomUUID(),crypto.randomUUID()]
+ const a=await api(0,'create',{name:'A',tabId:tabs[0]});code=a.code
+ const b=await api(1,'join',{name:'B',tabId:tabs[1]})
+ const keys=[a,b].map((v,i)=>({tabId:tabs[i],leaseEpoch:v.leaseEpoch}))
+ const initial=await api(0,'start',keys[0])
+ const base=state()
+ base.players[0].hand=[{k:'favor',id:'one'},{k:'clone',id:'two'}]
+ base.players[1].hand=[{k:'nope',id:'three'},{k:'skip',id:'four'}]
+ base.deck=['see','dog4','up']
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(base),code)
+ async function race(i,action,actionSeq,view,params={}){
+  const command={...keys[i],actionSeq,step:view.step,...params}
+  const pair=await Promise.all([api(i,action,command),api(i,action,command)])
+  assert.equal(pair.filter(v=>v.duplicate).length,1)
+  assert.equal(pair[0].version,pair[1].version)
+  assert.equal(pair[0].step,view.step+1)
+  assert.deepEqual(pair[0].hand,pair[1].hand)
+  return pair[0]
+ }
+ await api(1,'draw',{...keys[1],actionSeq:1,step:initial.step},400)
+ await api(0,'play',{...keys[0],actionSeq:1,step:initial.step,slots:[99]},400)
+ await api(0,'play',{...keys[0],actionSeq:1,step:initial.step,slots:[0],target:a.me},400)
+ await api(0,'draw',{...keys[0],step:initial.step},400)
+ const pick=await race(0,'play',1,initial,{slots:[0]})
+ const favor=await race(0,'choose',2,pick,{v:b.me})
+ const nope=await race(1,'choose',1,favor,{v:'nope',window:favor.pending.until})
+ await api(0,'choose',{...keys[0],actionSeq:3,step:nope.step,v:'nope',window:favor.pending.until},400)
+ const clone=await race(0,'choose',3,nope,{v:'nope',window:nope.pending.until})
+ assert.equal(clone.top,'clone')
+ assert.equal(clone.discard,3)
+ const gift=await race(1,'choose',2,clone,{v:'0'})
+ const draw=await race(0,'draw',4,gift)
+ assert.equal(draw.pile,2)
+ assert.equal(draw.players[0].count,2)
+ assert.equal(draw.players[1].count,0)
+ assert.equal(draw.active,b.me)
+ const refreshed=await api(0,'rejoin',{tabId:crypto.randomUUID()})
+ assert(refreshed.version>draw.version)
+ await api(0,'draw',{...keys[0],actionSeq:4,step:gift.step},409)
+ assert.equal(state().deck.length,2)
+})
+test('A host change during a Nope preserves the open response and its original deadline',async t=>{
+ const wait=freshClock(t)
+ const a=await api(0,'create',{name:'A'});code=a.code
+ const b=await api(1,'join',{name:'B'})
+ await api(2,'join',{name:'C'})
+ await api(0,'reaction',{v:'120'})
+ await api(0,'start')
+ const r=state()
+ r.players[0].hand=[{k:'attack',id:'attack'}]
+ r.players[1].hand=[{k:'nope',id:'n'}]
+ r.players[2].hand=[{k:'skip',id:'s'}]
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const opened=await api(0,'play',{step:r.step,slots:[0]})
+ const original=(await api(1,'view')).prompt
+ await api(0,'disconnect')
+ for(let i=0;i<6;i++){
+  wait(5000)
+  await Promise.all([api(1,'view'),api(2,'view')])
+ }
+ const now=await api(1,'view')
+ assert.equal(now.host,b.me)
+ assert.deepEqual(now.prompt,original)
+ assert.equal((await api(0,'rejoin')).host,b.me)
+ const done=await api(1,'choose',{step:opened.step,window:original.until,v:'nope'})
+ assert.equal(done.prompt,null)
+ assert.equal(done.active,a.me)
+ assert.equal(done.top,'nope')
+})
+test('Entry and write limits survive changing rooms and reset with the next time bucket',async t=>{
+ const wait=freshClock(t)
+ const a=await api(0,'create',{name:'A'});code=a.code
+ for(let i=1;i<16;i++)await api(0,'rejoin')
+ await api(0,'rejoin',{},429)
+ await api(0,'create',{name:'Other'},429)
+ await api(1,'join',{name:'B'})
+ for(let i=0;i<64;i++)await api(0,'meter')
+ await api(0,'meter',{},429)
+ assert.equal(state().meter,false)
+ wait(10000)
+ await api(0,'rejoin')
+ await api(0,'meter')
+ assert.equal(state().meter,true)
+})
+test('Same-step hand layouts use a newer snapshot version. A damaged hand falls back to checkpoint',async t=>{
+ freshClock(t)
+ const a=await api(0,'create',{name:'Host'});code=a.code
+ await api(0,'bot')
+ const v=await api(0,'start')
+ const next=await api(0,'arrange',{match:v.match,layout:v.hand.map(c=>c.id).reverse()})
+ assert(next.version>v.version)
+ assert.equal(next.step,v.step)
+ const latest=await api(0,'view',{step:v.step,version:v.version})
+ assert.deepEqual(latest.layout,next.layout)
+ const broken=state()
+ broken.players[1].hand[0].id=broken.players[0].hand[0].id
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(broken),code)
+ const after=await api(0,'view')
+ assert(after.version>latest.version)
+ assert.deepEqual(after.hand,v.hand)
+ assert.deepEqual(after.layout,next.layout)
 })

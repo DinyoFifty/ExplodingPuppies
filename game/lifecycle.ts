@@ -1,0 +1,158 @@
+import type {GameDatabase} from './database.ts'
+import {boundEvents,checkHandIds} from './integrity.ts'
+import {roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View} from './model.ts'
+import {view,type Room,type Seat} from './engine.ts'
+import {validPlayerId} from './profile.ts'
+
+export type Row={version:number;code:string;data:string;stamp:string;touched:number;expires_at:number|null;checkpoint:string|null;presence:string|null;quarantined:number}
+type Peer={actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
+export type Presence={next:number;seats:Record<string,Peer>;sleep?:number;absent?:number}
+export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,roomHours[phase]*hourMs)
+export function transition(event:string,code:string,now:number,reason:string){
+ console.info('room',JSON.stringify({event,code,at:now,reason}))
+}
+// Old rows have no deadline. Guard JSON functions so one partial row cannot
+// poison the sweep. The same absolute deadline is used by direct reads.
+const deadline=`min(touched+${idleCapMs},coalesce(expires_at,touched+CASE
+ WHEN json_valid(data) THEN CASE json_extract(data,'$.phase')
+ WHEN 'lobby' THEN ${roomHours.lobby*hourMs} WHEN 'play' THEN ${roomHours.play*hourMs} ELSE ${idleCapMs} END
+ ELSE ${idleCapMs} END))`
+export async function sweep(db:GameDatabase,now:number){
+ const removed=await db.prepare(`DELETE FROM rooms WHERE code IN
+  (SELECT code FROM rooms WHERE touched<=? AND ${deadline}<=? ORDER BY touched LIMIT 100) RETURNING code`)
+  .bind(now-roomHours.lobby*hourMs,now).all<{code:string}>()
+ for(const row of removed.results)transition('delete',row.code,now,'expired')
+}
+const jobs=new Set('block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
+const card=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
+const strings=(list:unknown)=>Array.isArray(list)&&list.every(x=>typeof x==='string')
+function validPrompt(j:Room['queue'][number],players:Seat[],seats:Set<string>){
+ if(!jobs.has(j.type)||!seats.has(j.who)||j.to&&!seats.has(j.to)||j.aim&&!seats.has(j.aim))return false
+ if((j.k!=null&&!card(j.k))||(j.seq!=null&&(!Array.isArray(j.seq)||!j.seq.every(card)))||
+   (j.until!=null&&!Number.isFinite(j.until))||(j.v!=null&&typeof j.v!=='string')||
+   [j.pass,j.eligible,j.seen,j.ids].some(list=>list!=null&&!strings(list))||
+   (j.auto!=null&&(typeof j.auto!=='object'||!Object.values(j.auto).every(Number.isFinite))))return false
+ switch(j.type){
+  case 'block':case 'watch':return !!j.pass
+  case 'peek':case 'order':return !!j.k&&!!j.seq&&(j.type!=='peek'||j.k!=='share'||!!j.to)
+  case 'wild':return !!j.ids
+  case 'request':case 'deal':case 'duel':return !!j.to
+  case 'steal':{
+   const target=players.find(p=>p.id===j.to)
+   return !!target&&!!j.ids&&j.ids.every(id=>!!target.hand[Number(id)])
+  }
+  case 'give':return !!j.k&&(j.k!=='feed'||!!j.to)
+  case 'insert':case 'danger':return !!j.k
+  default:return true
+ }
+}
+function decode(value:string|null,code:string){
+ if(!value)return
+ try{
+  const r=JSON.parse(value) as Room
+  if(r.schemaVersion==null||r.schemaVersion===0){
+   r.schemaVersion=roomSchema
+   r.palette??=paletteFor(code)
+   r.queue??=[]
+  }
+  if(r.schemaVersion!==roomSchema)return
+  if(normalizeCode(r.code)!==code||!Object.hasOwn(roomHours,r.phase)||!Number.isSafeInteger(r.step)||
+    ![r.turn,r.round,r.debt,r.serial].every(Number.isSafeInteger)||!['lagoon','indigo','forest'].includes(r.palette??'lagoon')||
+    (r.leaseCounter!=null&&!Number.isSafeInteger(r.leaseCounter))||(r.pausedAt!=null&&!Number.isFinite(r.pausedAt))||
+    !Number.isFinite(r.time)||typeof r.match!=='string'||!Array.isArray(r.players)||!r.players.length||r.players.length>capacity()||
+    ![r.queue,r.deck,r.discard,r.packs,r.choices,r.log].every(Array.isArray))return
+  const seats=new Set(r.players.map(p=>p.id))
+  if(r.queue.length>64||(r.shuffles?.length??0)>capacity()||
+    new Set(r.players.map(p=>p.guest)).size!==r.players.length)return
+  if(seats.size!==r.players.length||!seats.has(r.host)||r.phase==='play'&&!seats.has(r.active)||
+    !r.players.some(p=>p.id===r.host&&!p.bot&&!p.away))return
+  if(!r.players.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.guest==='string'&&typeof p.bot==='boolean'&&
+    Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout))&&
+    (!p.claim||seats.has(p.claim.by)&&card(p.claim.card)))||!r.packs.every(p=>packList.includes(p))||
+    !r.deck.every(card)||!r.discard.every(card)||!r.choices.every(card)||(r.stash&&!r.stash.every(card))||
+    !r.log.every(n=>typeof n.text==='string'&&(!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil)))||
+    !r.queue.every(j=>validPrompt(j,r.players,seats))||
+    (r.chain&&!r.chain.every(l=>Number.isFinite(l.remaining)&&Number.isFinite(l.added)&&(!l.k||card(l.k))))||
+    (r.shuffles&&!r.shuffles.every(q=>seats.has(q.who)&&typeof q.cardId==='string'))||
+    (r.cues&&!r.cues.every(c=>Number.isFinite(c.seq)&&(!c.k||card(c.k))))||
+    (r.steals&&!r.steals.every(s=>card(s.card)))||
+    (r.invites&&!r.invites.every(p=>typeof p.guest==='string'))||
+    (r.known&&!Object.values(r.known).every(map=>Object.values(map).every(card)))||
+    (r.study&&(!r.study.waits||!r.study.out||!Object.values(r.study.users).every(u=>u.held.every(card)&&u.played.every(card)))))return
+  checkHandIds(r)
+  boundEvents(r)
+  r.code=code
+  r.palette??=paletteFor(code)
+  return r
+ }catch{return}
+}
+export function snapshot(row:Row){
+ const primary=decode(row.data,row.code)
+ return {room:primary??decode(row.checkpoint,row.code),recovered:!primary}
+}
+export async function quarantine(db:GameDatabase,row:Row,now:number){
+ const out=await db.prepare('UPDATE rooms SET quarantined=1 WHERE code=? AND stamp=? AND quarantined=0').bind(row.code,row.stamp).run()
+ if(out.meta.changes)transition('quarantine',row.code,now,'invalid snapshot and checkpoint')
+ return !!out.meta.changes
+}
+export function presence(row?:Row):Presence{
+ if(!row?.presence)return {next:0,seats:{}}
+ try{
+  const p=JSON.parse(row.presence) as Presence
+  if(Number.isSafeInteger(p.next)&&p.seats&&!Array.isArray(p.seats)&&typeof p.seats==='object'&&
+    (p.sleep==null||Number.isFinite(p.sleep))&&(p.absent==null||Number.isFinite(p.absent))&&
+    Object.values(p.seats).every(s=>Number.isSafeInteger(s.epoch)&&Number.isFinite(s.at)&&
+      (s.actionSeq==null||Number.isSafeInteger(s.actionSeq))&&Number.isSafeInteger(s.seq)&&typeof s.tab==='string'&&typeof s.hidden==='boolean'))return p
+ }catch{}
+ // Keep a valid game even if transport metadata was damaged. Require a
+ // fresh lease and freeze timers until the next successful rebind.
+ return {next:row.touched,seats:{},sleep:row.touched}
+}
+const online=(peer:Peer|undefined,now:number)=>!!peer&&!peer.hidden&&now-peer.at<presenceGraceMs
+export const connected=(p:Presence,s:Seat,now:number)=>!s.bot&&!s.away&&online(p.seats[s.id],now)
+export const sleeping=(p:Presence,at:number,now:number)=>p.sleep!=null||now-at>=presenceGraceMs
+export function ownsLease(peer:Peer|undefined,c:Command){
+ if(!peer?.tab)return !c.tabId||c.action==='join'||c.action==='rejoin'
+ if(c.action==='forget'&&!c.tabId)return peer.epoch===c.leaseEpoch
+ if(!validPlayerId(c.tabId))return false
+ if((c.action==='join'||c.action==='rejoin')&&c.leaseEpoch==null)return true
+ return c.tabId===peer.tab&&c.leaseEpoch===peer.epoch
+}
+export function touch(r:Room,p:Presence,s:Seat,c:Command,now:number){
+ // Keep the high-water mark in the checkpoint as well. A damaged presence
+ // record must never cause a lower or duplicate lease on a fresh claim.
+ p.next=Math.max(p.next,r.leaseCounter??0)
+ const tab=c.tabId??''
+ const old=p.seats[s.id]
+ const epoch=old?.tab===tab?old.epoch:(tab?Math.max(now,p.next+1):0)
+ p.next=Math.max(p.next,epoch)
+ if(p.next)r.leaseCounter=p.next
+ const hidden=['disconnect','pause','save'].includes(c.action)
+ p.seats[s.id]={tab,epoch,at:now,seq:c.visibilitySeq??0,hidden,
+  actionSeq:old?.epoch===epoch?old.actionSeq:undefined}
+}
+// Only count continuous time with a live alternative host. A room-wide
+// outage never transfers ownership on the first returning poll.
+export function updateHost(r:Room,p:Presence,now:number,waking:boolean){
+ const active=r.players.filter(s=>connected(p,s,now))
+ if(!active.length){
+  p.sleep??=now
+  delete p.absent
+  return false
+ }
+ delete p.sleep
+ if(active.some(s=>s.id===r.host)){delete p.absent;return false}
+ if(waking||p.absent==null)p.absent=now
+ if(now-p.absent<hostGraceMs)return false
+ r.host=active[0].id
+ delete p.absent
+ return true
+}
+export function playerView(r:Room,guest:string|null,p:Presence,now:number,version:number):View{
+ const v=view(r,guest,now)
+ v.version=version
+ v.leaseEpoch=p.seats[v.me]?.epoch
+ v.sleeping=p.sleep!=null
+ for(const [i,s] of r.players.entries())if(!s.bot)v.players[i].connected=connected(p,s,now)
+ return v
+}
