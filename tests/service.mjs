@@ -671,7 +671,7 @@ test('Speed taps are shared across polls, cannot skip a human and do not restart
  await api(0,'bot');await api(0,'bot')
  const game=await api(0,'start')
  const change={match:game.match,v:'0'}
- await api(0,'botSpeed',change,400)
+ await api(1,'botSpeed',change,400)
  const r=state()
  r.players[0].dead=r.players[1].dead=true
  r.active=r.players[2].id
@@ -684,6 +684,7 @@ test('Speed taps are shared across polls, cannot skip a human and do not restart
  wait(300)
  const fast=await api(0,'botSpeed',change)
  assert.equal(fast.botTier,1)
+ assert.equal(fast.step,before.step)
  assert.equal(fast.time,before.time)
  assert.equal(fast.prompt.until,before.prompt.until)
  const guest=await api(1,'view',{step:before.step})

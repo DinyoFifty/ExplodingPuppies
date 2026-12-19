@@ -1877,14 +1877,19 @@ test('V11 deals every enabled mix with enough cards and preserves the V10 breakd
  assert.equal(total(tableCounts({...saved,phase:'lobby'},4)),85)
 })
 
-test('Bot speed requires elimination, follows the host in Zombie games and resets on a human revival',()=>{
+test('The host can change bot speed throughout play and keep it across revival',()=>{
  const {r,p,act,s,reject}=table()
  assert.equal(r.meter,false)
  p[2].bot=p[3].bot=true
  r.active=p[2].id
- p[0].dead=true
  const speed=(who,tier,match=r.match)=>act(who,'botSpeed',{v:String(tier),match})
- reject(()=>speed(0,0))
+ const decision=r.step
+ speed(0,0)
+ assert.equal(s(0).botTier,1)
+ assert.equal(r.step,decision)
+ reject(()=>speed(1,1))
+ p[0].dead=true
+ speed(0,1);speed(0,2);speed(0,3)
  p[1].dead=true
  reject(()=>speed(1,0))
  reject(()=>speed(0,0,'stale'))
@@ -1904,8 +1909,9 @@ test('Bot speed requires elimination, follows the host in Zombie games and reset
  r.queue=[{type:'revive',who:p[2].id}]
  act(2,'choose',{v:p[0].id})
  assert(!p[0].dead)
- assert.equal(s(0).botTier,undefined)
- reject(()=>speed(0,0))
+ assert.equal(s(0).botTier,3)
+ speed(0,3)
+ assert.equal(s(0).botTier,0)
 })
 
 test('Solo spectators get four distinct bot delays and no early moves',()=>{

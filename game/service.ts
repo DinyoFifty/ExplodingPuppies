@@ -140,7 +140,7 @@ export async function handle(request:Request,db:D1Database){
      if(!waking&&!legacy&&!repaired){
       if(gap>=(running?heartbeat:15000))await db.prepare('UPDATE rooms SET touched=? WHERE code=? AND stamp=? AND touched=?').bind(now,r.code,row.stamp,row.touched).run()
       const queued=r.shuffles?.find(x=>x.who===member!.id)?.cardId
-      return send(c.step===r.step&&c.queuedShuffle===queued?{same:true,now}:view(r,guest,now))
+      return send(c.step===r.step&&(c.botTier??0)===(r.botTier??0)&&c.queuedShuffle===queued?{same:true,now}:view(r,guest,now))
      }
      if(legacy&&!waking)r.step++
     }else apply(r,guest,c,now)

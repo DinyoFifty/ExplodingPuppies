@@ -710,7 +710,6 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    break
  case 'revive':{
    const deadPup=seat(r,v);deadPup.dead=false;delete deadPup.outTurn
-   if(!deadPup.bot)delete r.botTier
    cue(r,p.id,v,'revive','zombie')
    log(r,p.name+' revived '+deadPup.name+'!','zombie')
    if(deadPup.cause==='bark')push(r,...[1,2].map(n=>job('insert',p.id,{k:'bark',n,seen:j.seen})))
@@ -961,7 +960,9 @@ export function tick(r:Room,now:number){
     if(due.length)j.pass!.push(...due.map(q=>q.id))
     else {
       const q=waits.find(bot)
-      if(!q||age<botPace(r).response)return false
+      // A fast bot counter must not cut short a person's chance to react.
+      const pace=waits.some(player=>!bot(player))?botPaces[0]:botPace(r)
+      if(!q||age<pace.response)return false
       const nope=j.type==='block'&&shouldBlock(r,q,j)
       const v=q.cursed?(nope||j.type==='watch'&&rand(5)===0?'blind':'pass'):j.type==='watch'?'watch':nope?'nope':'pass'
       respond(r,q,v,[],now)
@@ -972,6 +973,11 @@ export function tick(r:Room,now:number){
    const p=seat(r,j?.who||r.active)
    if(r.untimed&&!bot(p))return false
    if(age<(bot(p)?botPace(r).move:turnMs))return false
+   // NOW has no prompt. Keep the normal gap before a free bot play or draw
+   // when someone can intervene, including blind plays and Zombie spectators.
+   if(!j&&bot(p)&&age<botPaces[0].move&&r.players.some(q=>
+     !bot(q)&&(!q.dead||r.revive)&&q.hand.some(c=>q.cursed||isQueuedAction(c.k)&&legal(r,q,c.k))
+   ))return false
    if(j)autoAnswer(r,p,now)
    else if(bot(p))botTurn(r,p)
    else {log(r,p.name+' timed out.');draw(r,p)}
@@ -1039,8 +1045,8 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      // displayed tier without extending a turn or a human response timer.
      check(c.match===r.match&&canChangeSpeed(r,p.id),'Bot speed is unavailable now.')
      if(c.v===String(r.botTier??0)){
+       // Speed is a display setting for polls, not a new decision step.
        r.botTier=((r.botTier??0)+1)%botPaces.length
-       r.step++
      }
      return
    }

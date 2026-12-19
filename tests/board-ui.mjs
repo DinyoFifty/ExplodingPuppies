@@ -15,22 +15,41 @@ const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me
  packs:packList,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
 
-test('Bot speed shows the four triangle states only while all people are out',()=>{
- for(const [botTier,{name}] of botPaces.entries()){
-  const html=board({botTier})
-  assert(html.includes('Bot speed: '+name))
-  const icon=html.split('class="botSpeed"')[1].split('</svg>')[0]
-  assert.equal(icon.match(/<path /g).length,3)
-  assert.equal(icon.match(/class="lit"/g)?.length??0,botTier)
+test('Host sees all four bot speed states while alive, out or waiting for a revival',()=>{
+ const alive={...human,dead:false}
+ const guest={...alive,id:'guest',dog:7}
+ for(const players of [[alive,...bots],[alive,guest,...bots],[human,guest,...bots],[human,...bots],[alive,guest]]){
+  for(const [botTier,{name}] of botPaces.entries()){
+   const html=board({players,active:players.at(-1).id,botTier})
+   const next=botPaces[(botTier+1)%botPaces.length].name.toLowerCase()
+   assert(html.includes('Bot speed: '+name+'. Tap for '+next+' speed.'))
+   const icon=html.split('class="botSpeed"')[1].split('</svg>')[0]
+   assert(!icon.includes('disabled'))
+   assert.equal(icon.match(/<path /g).length,3)
+   assert.equal(icon.match(/class="lit"/g)?.length??0,botTier)
+  }
  }
- const other={...human,id:'guest',dog:7}
- for(const props of [{pausedAt:100},{players:[human,{...other,dead:false},...bots]},{players:[{...human,dead:false},...bots]}]){
-  assert(!board({...props,botTier:3}).includes('class="botSpeed"'))
- }
- const group={me:other.id,players:[human,other,...bots]}
+ const own=board({players:[alive,...bots],active:alive.id,revive:false})
+ assert.match(own,/Draw &amp; end turn/)
+ assert.match(own,/class="botSpeed"/)
+ assert(!board({pausedAt:100}).includes('class="botSpeed"'))
+ assert(!board({me:guest.id,players:[alive,guest,...bots]}).includes('class="botSpeed"'))
+ const group={me:guest.id,players:[human,{...guest,dead:true},...bots]}
  assert.match(board(group),/class="botSpeed"[^>]* disabled/)
  assert.doesNotMatch(board({...group,revive:false}),/class="botSpeed"[^>]* disabled/)
  assert.match(board({...group,revive:false}),/class="botSpeed"/)
+})
+test('The host can still respond to a Nope window at every speed',()=>{
+ const until=Date.now()+10000
+ const pending={who:'a',name:'Skip',cards:['skip'],n:0,until}
+ const prompt={kind:'block',until,options:[{v:'nope',label:'Play a Nope',card:'nope'},{v:'pass',label:'Pass'}]}
+ for(const botTier of botPaces.keys()){
+  const html=board({players:[{...human,dead:false},...bots],botTier,pending,prompt,now:until-10000,receivedAt:Date.now()})
+  assert.match(html,/class="botSpeed"/)
+  assert.match(html,/Play a Nope/)
+  assert.match(html,/>Pass</)
+  assert.match(html,/class="timebar"/)
+ }
 })
 test('Three of a kind filters stale options by the active packs and rule switches',()=>{
  const options=Object.keys(cards).map((card,i)=>({card,label:label(card,true),v:String(i)}))

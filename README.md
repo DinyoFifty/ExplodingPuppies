@@ -1,6 +1,6 @@
 # Exploding Puppies
 
-A multiplayer card game for 2 to 10 players. [Play the published game](https://exploding-puppies.memorableclematis5.chatgpt.site).
+Exploding Puppies is a multiplayer card game for 2 to 10 players. Play in your browser with friends or bots. [Play the published game](https://exploding-puppies.memorableclematis5.chatgpt.site).
 
 ## Edit together in Codex
 
@@ -16,7 +16,7 @@ Use one branch per change. Pull the latest main before starting. Check the diff 
 
 New deals scale duplicate cards by player count. With every expansion, Zombie rules and Curse on, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
 
-Risk meter starts off. When all humans are out, tap the three triangles beside the piles to cycle through Normal, Fast, Super and Ultra. Only the host controls speed in Zombie games. A human revival resets the speed. Human reaction deadlines stay the same.
+The risk meter starts off. The host can tap the three triangles beside the piles at any point during play, even after elimination. Each tap cycles through Normal, Fast, Super and Ultra, then back to Normal. The speed stays set after a revival. Nope timers stay the same. When a human can play a NOW card, bots keep the normal 2.1-second gap before playing or drawing.
 
 Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW.
 

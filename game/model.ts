@@ -206,10 +206,12 @@ export function botsRemaining(r:SeatedTable){
  return r.phase==='play'&&r.pausedAt==null&&r.players.some(p=>!p.bot)&&r.players.every(p=>p.bot||p.dead)
 }
 export function canChangeSpeed(r:SeatedTable,id:string){
- return botsRemaining(r)&&(!r.revive||r.host===id)&&r.players.some(p=>p.id===id&&!p.bot&&!p.away)
+ // Keep shared spectator controls only for finished human play without revivals.
+ return r.phase==='play'&&r.pausedAt==null&&(r.host===id||(!r.revive&&botsRemaining(r)))&&
+   r.players.some(p=>p.id===id&&!p.bot&&!p.away)
 }
-export function botPace(r:SeatedTable){
- return botPaces[botsRemaining(r)?r.botTier??0:0]??botPaces[0]
+export function botPace(r:Table){
+ return botPaces[r.botTier??0]??botPaces[0]
 }
 // A saved round keeps the breakdown it was dealt, even after an update.
 export function tableCounts(r:Pick<Table,'phase'|'packs'|'full'|'revive'|'curse'|'balanced'|'deckVersion'>,n:number){
@@ -238,7 +240,7 @@ export type Recent=Review&{match:string;finished:number;mine?:Rating;ratings:Rat
 export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{summaryOnly?:boolean}
 export type Stats={history?:RoundSummary[];recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
 export type SavedRoom=Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
-export type Command={layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; match?:string; queuedShuffle?:string}
+export type Command={botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.
 export function stackOrder(hand:Item[],slots:number[],top?:Key|null){

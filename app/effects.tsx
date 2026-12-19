@@ -40,8 +40,10 @@ export function Flights({r}:{r:View}){
      return [Math.max(20,Math.min(innerWidth-20,rect.left+rect.width/2)),
        Math.max(28,Math.min(innerHeight-28,rect.top+rect.height/2))]
    }
-   const speed=Math.min(1,botPace(r).move/740)
+   const botSpeed=Math.min(1,botPace(r).move/740)
    fresh.slice(-4).forEach((c,i)=>{
+     const involved=r.players.filter(p=>p.id===c.from||p.id===c.to)
+     const speed=involved.length&&involved.every(p=>p.bot||p.away)?botSpeed:1
      const a=spot(c.from),b=spot(c.to)
      const card=root.querySelector<HTMLElement>('[data-event="'+c.seq+'"]')
      if(!card||!a||!b)return

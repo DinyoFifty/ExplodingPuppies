@@ -322,7 +322,7 @@ function BotSpeed({r,send,busy}:Props){
  const pace=botPace(r)
  const next=botPaces[(tier+1)%botPaces.length]
  const control=canChangeSpeed(r,r.me)
- const description='Bot speed: '+pace.name+'. '+(control?'Tap for '+next.name.toLowerCase()+' speed.':'The host controls speed until a player revives.')
+ const description='Bot speed: '+pace.name+'. '+(control?'Tap for '+next.name.toLowerCase()+' speed.':'Only the host can change bot speed.')
  return <button type="button" className="botSpeed" aria-label={description} title={description}
    disabled={busy||!control} onClick={()=>send({action:'botSpeed',match:r.match,v:String(tier)})}>
    <svg viewBox="0 0 78 38" aria-hidden="true">
@@ -400,7 +400,8 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
     </div>
     <aside className="tableactions">
     {r.meter&&!me.cursed&&<button className="risk" onClick={()=>setTip(true)}><span><TriangleAlert size={18}/> Draw risk</span><b>{r.risk}</b><i><em style={{width:r.risk.split('–').at(-1)}}/></i></button>}
-    {botsRemaining(r)?<BotSpeed r={r} send={send} busy={busy}/>:sel.length?<button className="big draw plain" onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:<button className={'big draw '+(own?'gold':'plain')} disabled={!canDraw} onClick={()=>send({action:'draw'})}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</button>}
+    {sel.length?<button className="big draw plain" onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:!me.dead&&<button className={'big draw '+(own?'gold':'plain')} disabled={!canDraw} onClick={()=>send({action:'draw'})}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</button>}
+    {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} send={send} busy={busy}/>}
     {r.packs.includes('good')&&<div className="god"><Crown size={17}/> {r.godFree?'God Dog on mat':'God Dog in play'}</div>}
     </aside>
   </div>

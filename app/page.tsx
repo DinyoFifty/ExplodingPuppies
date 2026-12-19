@@ -39,7 +39,7 @@ export default function Home(){
    const v={...next,receivedAt:Date.now()}
    const prev=current.current
    if(prev&&v.code===prev.code&&prev.step>=v.step){
-    if(prev.step===v.step&&(prev.queuedShuffle!==v.queuedShuffle||prev.layout?.join(',')!==v.layout?.join(','))){
+    if(prev.step===v.step&&(prev.botTier!==v.botTier||prev.queuedShuffle!==v.queuedShuffle||prev.layout?.join(',')!==v.layout?.join(','))){
      current.current=v;setRoom(v)
     }
     return
@@ -143,7 +143,7 @@ export default function Home(){
    try{
     if(!lock.current&&!document.hidden){
      inFlight=true
-     const data=await request({code:old.code,step:old.step,action:'view',queuedShuffle:old.queuedShuffle})
+     const data=await request({code:old.code,step:old.step,action:'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle})
      if(!stop&&!lock.current&&current.current===old){setOffline(false);if(data.code)shownext(data)}
     }
    }catch(e){
