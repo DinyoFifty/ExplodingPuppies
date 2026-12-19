@@ -1,7 +1,7 @@
 'use client'
-import {useState} from 'react'
+import {useEffect,useState} from 'react'
 import {ChartNoAxesColumn,Check,ChevronRight,MessageSquarePlus} from 'lucide-react'
-import {tags,label,type Rating,type Recent,type Key} from '../game/model'
+import {tags,label,type Rating,type RoundSummary,type Recent,type Key} from '../game/model'
 import {CardArt} from './ui'
 
 type Rate=(match:string,rating:Rating|null)=>Promise<void>
@@ -33,11 +33,13 @@ function RoundNumbers({list}:{list:Recent[]}){
   </div>}
  </>
 }
-function Trends({list}:{list:Recent[]}){
- const [size,setSize]=useState(''),[zombie,setZombie]=useState(''),[mode,setMode]=useState(list.some(g=>g.people>1)?'friends':'solo')
- const base=list.filter(g=>mode==='friends'?g.people>1:g.people===1)
- const games=base.filter(g=>(!size||g.size===Number(size))&&(!zombie||g.revive===(zombie==='on')))
- const n=games.length
+function Trends({list,history}:{list:Recent[];history:RoundSummary[]}){
+ const [size,setSize]=useState(''),[zombie,setZombie]=useState(''),[mode,setMode]=useState(history.some(g=>g.people>1)?'friends':'solo')
+ const table=(g:RoundSummary)=>mode==='friends'?g.people>1:g.people===1
+ const matches=(g:RoundSummary)=>(!size||g.size===Number(size))&&(!zombie||g.revive===(zombie==='on'))
+ const base=history.filter(table)
+ const n=base.filter(matches).length
+ const games=list.filter(table).filter(matches)
  const ratings=games.flatMap(g=>g.ratings)
  const flags=ratings.filter((v,i)=>ratings.findIndex(q=>q.card===v.card&&q.tag===v.tag)===i)
    .map(v=>({...v,total:ratings.filter(q=>q.card===v.card&&q.tag===v.tag).length})).sort((a,b)=>b.total-a.total)
@@ -57,13 +59,14 @@ function Trends({list}:{list:Recent[]}){
     <option value="">Both modes</option><option value="on">Zombie on</option><option value="off">Zombie off</option>
    </select>
   </div>
-  <small>Last 30 {mode==='friends'?'rounds with at least two human seats':'solo rounds'}. Player count includes bots.</small>
+  <small>All recorded {mode==='friends'?'rounds with at least two human seats':'solo rounds'}. Player count includes bots.</small>
   {mode==='friends'?<div className="reviewProgress">
    <div className="row"><b>{n>=20?'Ready to review':'Playtest progress'}</b><span>{n>=20?n+' games':n+' / 20 games'}</span></div>
    <div><i style={{width:Math.min(100,5*n)+'%'}}/></div>
    <small>{n>=20?'Compare the feedback and unused cards for this group.':'Aim for 20 to 30 games before changing the mix.'}</small>
   </div>:<p className="fine">{n} practice {n===1?'game':'games'}. These don’t count toward multiplayer progress.</p>}
-  {n>0&&<>
+  {n>0&&<small>Details below cover {games.length} matching games from the last 30 detailed {mode==='friends'?'multiplayer':'solo'} reports.</small>}
+  {games.length>0&&<>
    <RoundNumbers list={games}/>
    <h3>Table feedback</h3>
    {flags.length?flags.map(f=><div className="reviewLine" key={f.card+f.tag}><CardArt k={f.card}/><span>{label(f.card,zombie!=='off')}<small>{tags[f.tag]}</small></span><b>×{f.total}</b></div>):<small>No one has flagged a card in these games.</small>}
@@ -100,24 +103,42 @@ function Feedback({g,rate}:{g:Recent;rate:Rate}){
   <small role="status">{status}</small>
  </div>
 }
-export function Reviews({list,match,rate}:{list:Recent[];match?:string;rate:Rate}){
- const [id,select]=useState(match||list[0]?.match)
+type Report=(match:string)=>Promise<Recent>
+function RoundDetails({summary,list,report,rate}:{summary:RoundSummary;list:Recent[];report:Report;rate:Rate}){
+ const recent=list.find(v=>v.match===summary.match)
+ const [older,setOlder]=useState<Recent>()
+ const [failed,setFailed]=useState(false)
+ useEffect(()=>{
+  if(recent||summary.summaryOnly)return
+  let live=true
+  report(summary.match).then(g=>{if(live)setOlder(g)}).catch(()=>{if(live)setFailed(true)})
+  return()=>{live=false}
+ },[recent,summary.match,summary.summaryOnly,report])
+ const g=recent||older
+ if(summary.summaryOnly)return <p>This game counts toward your totals. Detailed playtest data wasn’t recorded.</p>
+ if(!g)return <p>{failed?'Couldn’t load round details.':'Loading round…'}</p>
+ return <>
+  <small>{g.people} human {g.people===1?'seat':'seats'} · {g.size-g.people} {g.size-g.people===1?'bot':'bots'} · {g.revive?'Zombie on':'Zombie off'}{g.quick?' · Quick':''}{g.curse?' · Curse on':''}</small>
+  <RoundNumbers list={[g]}/>
+  <Feedback g={g} rate={rate}/>
+ </>
+}
+export function Reviews({list,history,match,rate,report}:{list:Recent[];history:RoundSummary[];match?:string;rate:Rate;report:Report}){
+ const [id,select]=useState(match||history[0]?.match)
  const [trends,show]=useState(!match)
- const g=list.find(v=>v.match===id)||(!match||trends?list[0]:undefined)
- if(!g)return <><p className="fine">{list.length?'This round has no recent report.':'Playtest stats start with your next new round.'} Earlier scores are still in My stats.</p>
- {list.length>0&&<button className="pill" onClick={()=>{select(list[0].match);show(true)}}>Review recent rounds</button>}</>
+ const g=history.find(v=>v.match===id)||history[0]
+ if(!g)return <p className="fine">No timestamped rounds for this browser profile. Earlier scores are still in My stats.</p>
  return <div className="roundReview">
   <div className="reviewTabs">
    <button aria-pressed={!trends} onClick={()=>show(false)}><MessageSquarePlus size={18}/>By round</button>
    <button aria-pressed={trends} onClick={()=>show(true)}><ChartNoAxesColumn size={18}/>Trends</button>
   </div>
-  {trends?<Trends list={list}/>:<>
+  {trends?<Trends list={list} history={history}/>:<>
    <select aria-label="Completed round" value={g.match} onChange={e=>select(e.target.value)}>
-    {list.map((v,i)=><option key={v.match} value={v.match}>{i===0?'Latest · ':''}{new Date(v.finished).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})} · {v.size}P</option>)}
+    {history.map((v,i)=><option key={v.match} value={v.match}>{i===0?'Latest · ':''}{new Date(v.finished).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})} · {v.size}P</option>)}
    </select>
-   <small>{g.people} human {g.people===1?'seat':'seats'} · {g.size-g.people} {g.size-g.people===1?'bot':'bots'} · {g.revive?'Zombie on':'Zombie off'}{g.quick?' · Quick':''}{g.curse?' · Curse on':''}</small>
-   <RoundNumbers list={[g]}/>
-   <Feedback g={g} rate={rate} key={g.match}/>
+   <small>Finish times in {Intl.DateTimeFormat().resolvedOptions().timeZone}</small>
+   <RoundDetails key={g.match} summary={g} list={list} report={report} rate={rate}/>
    <button className="pill" onClick={()=>show(true)}>Compare rounds <ChevronRight/></button>
   </>}
  </div>

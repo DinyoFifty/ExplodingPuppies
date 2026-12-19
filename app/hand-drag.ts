@@ -1,0 +1,153 @@
+import {moveSlot,nearestSlot} from './hand-order.ts'
+
+type Point={clientX:number;clientY:number}
+type Gesture={
+ card:HTMLButtonElement;id:number;touch:boolean;startX:number;startY:number;x:number;y:number
+ timer?:number;frame?:number;lifted?:HTMLDivElement
+ cards:HTMLButtonElement[];centers:{x:number;y:number}[]
+ from:number;to:number;gripX:number;gripY:number
+}
+
+// A release over the original button can still generate a click. The next
+// press (or a keyboard click) should immediately work as usual.
+function suppressRelease(){
+ const guard=new AbortController()
+ const stop=()=>guard.abort()
+ window.addEventListener('click',e=>{
+  if(e.detail){e.preventDefault();e.stopImmediatePropagation()}
+  stop()
+ },{capture:true,signal:guard.signal})
+ window.addEventListener('pointerdown',stop,{capture:true,signal:guard.signal})
+ window.setTimeout(stop,450)
+}
+
+export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void){
+ const listeners=new AbortController()
+ const {signal}=listeners
+ let g:Gesture|undefined
+
+ function preview(s:Gesture,to:number){
+  if(s.to===to)return
+  s.to=to
+  const order=moveSlot(s.cards,s.from,to)
+  const centers=s.centers
+  order.forEach((card,i)=>{
+   const old=centers[s.cards.indexOf(card)]
+   card.style.translate=(centers[i].x-old.x)+'px '+(centers[i].y-old.y)+'px'
+  })
+  s.lifted!.classList.toggle('outside',to<0)
+ }
+
+ function paint(s:Gesture,scroll:boolean){
+  const bounds=rack.getBoundingClientRect()
+  const x=s.x-bounds.left,y=s.y-bounds.top
+  const over=x>=-18&&x<=bounds.width+18&&y>=-24&&y<=bounds.height+24
+  const moved=Math.hypot(s.x-s.startX,s.y-s.startY)>4
+  const to=!over?-1:!moved?s.from:nearestSlot(s.centers,x,y)
+  preview(s,to)
+  s.lifted!.style.transform='translate3d('+(s.x-s.gripX)+'px,'+(s.y-s.gripY-(s.touch?32:8))+'px,0) rotate(-4deg) scale(1.06)'
+  if(scroll&&over&&moved){
+   const edge=64
+   const amount=s.y<edge&&bounds.top<0?s.y-edge:
+    s.y>innerHeight-edge&&bounds.bottom>innerHeight?s.y-innerHeight+edge:0
+   if(amount)window.scrollBy(0,Math.sign(amount)*Math.min(14,Math.ceil(Math.abs(amount)/4)))
+  }
+ }
+ function lift(s:Gesture){
+  if(g!==s||!s.card.isConnected)return
+  const ghost=document.createElement('div')
+  ghost.className='handFloat'
+  ghost.setAttribute('aria-hidden','true')
+  ghost.style.width=s.card.offsetWidth+'px'
+  ghost.appendChild(s.card.querySelector('.face')!.cloneNode(true))
+  rack.appendChild(ghost)
+  s.lifted=ghost
+  rack.dataset.arranging=''
+  s.card.dataset.gap=''
+  // Layout coordinates ignore hover, selection and preview transforms.
+  s.centers=s.cards.map(c=>({x:c.offsetLeft+c.offsetWidth/2,y:c.offsetTop+c.offsetHeight/2}))
+  function frame(){
+   if(g!==s)return
+   paint(s,true)
+   s.frame=requestAnimationFrame(frame)
+  }
+  frame()
+ }
+ function finish(drop=false){
+  const s=g
+  if(!s)return
+  g=undefined
+  window.clearTimeout(s.timer)
+  if(!s.lifted)return
+  if(s.frame!==undefined)cancelAnimationFrame(s.frame)
+  if(drop)paint(s,false)
+  s.lifted.remove()
+  delete rack.dataset.arranging
+  delete s.card.dataset.gap
+  for(const c of s.cards)c.style.removeProperty('translate')
+  suppressRelease()
+  if(drop&&s.to>=0&&s.from!==s.to)commit(s.from,s.to)
+ }
+ function start(target:EventTarget|null,point:Point,id:number,touch:boolean){
+  const card=target instanceof Element?target.closest<HTMLButtonElement>('.inhand'):null
+  if(!card||g)return
+  const cards=Array.from(rack.querySelectorAll<HTMLButtonElement>('.inhand'))
+  const from=cards.indexOf(card)
+  if(cards.length<2||from<0)return
+  const rect=card.getBoundingClientRect(),x=point.clientX,y=point.clientY
+  const s:Gesture={card,id,touch,x,y,startX:x,startY:y,gripX:x-rect.left,gripY:y-rect.top,
+   cards,from,to:from,centers:[]}
+  g=s
+  if(touch)s.timer=window.setTimeout(()=>lift(s),320)
+ }
+ function move(s:Gesture,point:Point){
+  s.x=point.clientX;s.y=point.clientY
+  if(s.lifted)return
+  const travel=Math.hypot(s.x-s.startX,s.y-s.startY)
+  if(s.touch){if(travel>9)finish()}
+  else if(travel>=5)lift(s)
+ }
+ const cancel=()=>finish()
+ rack.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'||!e.isPrimary||e.button!==0)return
+  start(e.target,e,e.pointerId,false)
+ },{signal})
+ window.addEventListener('pointermove',e=>{
+  if(!g||g.touch||g.id!==e.pointerId)return
+  if(!(e.buttons&1))return cancel()
+  move(g,e)
+ },{signal})
+ window.addEventListener('pointerup',e=>{
+  if(!g||g.touch||g.id!==e.pointerId)return
+  g.x=e.clientX;g.y=e.clientY
+  finish(true)
+ },{signal})
+ window.addEventListener('pointercancel',e=>{if(g&&!g.touch&&g.id===e.pointerId)cancel()},{signal})
+ // Let swipes scroll the page normally. Only claim the touch after a hold.
+ rack.addEventListener('touchstart',e=>{
+  if(e.touches.length!==1)return cancel()
+  start(e.target,e.touches[0],e.touches[0].identifier,true)
+ },{passive:true,signal})
+ rack.addEventListener('touchmove',e=>{
+  if(!g?.touch)return
+  if(e.touches.length!==1||e.touches[0].identifier!==g.id)return cancel()
+  if(g.lifted&&e.cancelable)e.preventDefault()
+  move(g,e.touches[0])
+ },{passive:false,signal})
+ rack.addEventListener('touchend',e=>{
+  if(!g?.touch)return
+  const last=Array.from(e.changedTouches).find(t=>t.identifier===g?.id)
+  if(!last)return cancel()
+  if(g.lifted&&e.cancelable)e.preventDefault()
+  g.x=last.clientX;g.y=last.clientY
+  finish(true)
+ },{passive:false,signal})
+ rack.addEventListener('touchcancel',cancel,{signal})
+ rack.addEventListener('contextmenu',e=>{if(g?.touch||g?.lifted)e.preventDefault()},{signal})
+ rack.addEventListener('dragstart',e=>e.preventDefault(),{signal})
+ window.addEventListener('blur',cancel,{signal})
+ window.addEventListener('resize',cancel,{signal})
+ document.addEventListener('visibilitychange',cancel,{signal})
+ window.addEventListener('keydown',e=>{if(e.key==='Escape')cancel()},{signal})
+ return ()=>{listeners.abort();cancel()}
+}

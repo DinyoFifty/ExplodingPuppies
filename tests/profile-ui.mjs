@@ -1,0 +1,33 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {tsImport} from 'tsx/esm/api'
+
+const {Reviews}=await tsImport('../app/reviews.tsx',import.meta.url)
+const {Landing}=await tsImport('../app/ui.tsx',import.meta.url)
+const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
+test('All six multiplayer reports appear at Eastern finish times and fill 30% progress',()=>{
+ const tz=process.env.TZ
+ try{
+  process.env.TZ='America/New_York'
+  const history=[60,46,40,33,24,11].map(m=>({finished:Date.parse('2026-12-18T07:00:00-05:00')+m*60000,
+   match:String(m),people:3,size:3,revive:true,ms:50000,turns:10,waits:{count:0},held:[],pool:[],ratings:[]}))
+  history.push({...history[0],people:1,match:'practice'})
+  const props={history,list:history}
+  const trends=render(Reviews,props)
+  assert.match(trends,/6 \/ 20 games/)
+  assert.match(trends,/width:30%/)
+  const rounds=render(Reviews,{...props,match:'11'})
+  for(const game of history)assert(rounds.includes(new Date(game.finished).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})))
+  assert(rounds.includes('America/New_York'))
+ }finally{if(tz)process.env.TZ=tz;else delete process.env.TZ}
+})
+test('Each saved room has a separate remove control and only one submit button creates a room',()=>{
+ const saved=[{code:'ABCDEFG',phase:'lobby',dog:0,total:2},{code:'HJKLMNP',phase:'play',dog:9,total:3}]
+ const html=render(Landing,{saved,name0:'Luna',dog0:9,initial:''})
+ for(const s of saved)assert(html.includes('Remove room '+s.code))
+ assert.equal(html.match(/type="submit"/g).length,1)
+ assert(html.includes('value="Luna"'))
+ assert(html.includes('Terrier'))
+})

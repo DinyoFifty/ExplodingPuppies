@@ -1,6 +1,7 @@
 // Run with node tests/downtime.mjs [rounds per table size]. The elapsed
 // clock in a simulation is artificial. Measure turn changes, never minutes.
 import assert from 'node:assert/strict'
+import {botPaces} from '../game/model.ts'
 import {createRoom,apply,tick} from '../game/engine.ts'
 const rounds=Number(process.argv[2]??600)
 assert(Number.isSafeInteger(rounds)&&rounds>0)
@@ -17,7 +18,7 @@ for(const seats of [3,5,8,10]){
   r.players[0].bot=true
   const out=new Map()
   for(let i=0;r.phase==='play'&&i<1500;i++){
-   tick(r,r.time+2000)
+   tick(r,r.time+botPaces[0].move)
    for(const p of r.players){
     const w=out.get(p.id)
     if(w&&(!p.dead||r.phase==='end')){

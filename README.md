@@ -12,6 +12,14 @@ If the repository is missing from the picker, clone it with GitHub Desktop while
 
 Use one branch per change. Pull the latest main before starting. Check the diff together before merging. A GitHub merge updates this repository only. The site owner publishes the reviewed changes separately from the original Exploding Puppies project in ChatGPT Sites. To publish, ask ChatGPT on the owner account to compare the merged pull request with the current site, apply the approved changes, keep the existing hosting identity, database and audience, test, and publish.
 
+## Version 11
+
+New deals scale duplicate cards by player count. With every expansion, Zombie rules and Curse on, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
+
+Risk meter starts off. When all humans are out, tap the three triangles beside the piles to cycle through Normal, Fast, Super and Ultra. Only the host controls speed in Zombie games. A human revival resets the speed. Human reaction deadlines stay the same.
+
+Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW.
+
 ## Curse of the Dog Butt
 
 In Game setup, the host can enable this independent switch before the deal. It starts off. The deck gets one copy for 2 to 5 players or two for 6 to 10. The other card counts stay the same. Curse targets one living, uncursed rival and can be Noped before it lands.
@@ -30,7 +38,7 @@ Open Round stats & feedback after a game or from My stats. Each player can save,
 
 The game measures human seats from elimination until revival or round end, skipping pauses and the final elimination. A new elimination after a revival counts as a new wait. Older rooms still score normally. Detailed reports start with rounds dealt after the upgrade.
 
-Attack chains remain uncapped. Tap the chain for the full breakdown. Bots use private information from their own seat, forget positions when the pile is shuffled, and favor the longest waiting player when reviving. The bot timers, deck quantities and revival rules are unchanged.
+Attack chains remain uncapped. Tap the chain for the full breakdown. Bots use private information from their own seat, forget positions when the pile is shuffled, and favor the longest waiting player when reviving. The default delay between bot decisions is 2.1 seconds.
 
 Run `npm run downtime` to compare 600 simulated rounds per table size at 3, 5, 8 and 10 seats. The output counts turn changes, including waits that end without revival. Bot games cannot predict how long your friends take to play.
 
@@ -42,11 +50,12 @@ New rooms have this expansion on by default. The host can change it in Game setu
 | --- | --- | --- | --- | --- | --- | --- |
 | 2 | 2 | 0 | 1 | 1 | 1 | 0 |
 | 3 | 2 | 0 | 1 | 1 | 1 | 1 |
-| 4 to 5 | 2 | 1 | 2 | 2 | 1 | 1 |
-| 6 to 8 | 2 | 1 | 3 | 3 | 2 | 2 |
+| 4 to 6 | 2 | 1 | 2 | 2 | 1 | 1 |
+| 7 | 2 | 1 | 3 | 3 | 2 | 2 |
+| 8 | 2 | 1 | 3 | 4 | 2 | 2 |
 | 9 to 10 | 2 | 1 | 4 | 4 | 3 | 2 |
 
-When both Barking Puppies and Imploding Puppies are on, the regular Alter the Future (3×) count matches Share the Future. The Tower reserves six hidden cards before dealing. Select either Barking Puppy when you have both to choose a target. Like Shuffle NOW, Alter the Future NOW can wait for an ongoing move to finish.
+When both Barking Puppies and Imploding Puppies are on, the regular Alter the Future (3×) count matches Personal Attack. The Tower reserves six hidden cards before dealing. Select either Barking Puppy when you have both to choose a target. Like Shuffle NOW, Alter the Future NOW can wait for an ongoing move to finish.
 
 ## Good vs Evil and draw rules
 
@@ -58,18 +67,17 @@ I’ll Take That comes with Barking Puppies. Pick a living rival before the Nope
 | --- | --- | --- | --- |
 | 2 | 1 | 1 | 0 |
 | 3 | 1 | 1 | 1 |
-| 4 to 5 | 2 | 2 | 2 |
-| 6 | 2 | 3 | 2 |
+| 4 to 6 | 2 | 2 | 2 |
 | 7 to 8 | 3 | 3 | 2 |
 | 9 to 10 | 4 | 4 | 2 |
 
-Full deck uses five-player counts for the two new cards. The limit for Attack of the Dead always follows actual seats. Turning off Zombie rules removes the three death-dependent cards without changing regular Attack quantities. From six seats up, one Skip becomes a Super Skip. A fresh deal applies these changes. Old saved rounds retain their original cards.
+Full deck uses five-player counts for the two new cards. The limit for Attack of the Dead always follows actual seats. Turning off Zombie rules removes the three death-dependent cards without changing regular Attack quantities. From six seats up, one Skip becomes a Super Skip, except at ten with Streaking, where the split is seven Skips and five Super Skips. A fresh deal applies these changes. Old saved rounds retain their original cards.
 
 ## Save and resume
 
 The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If everyone closes their tabs, the server also suspends the clock after a short disconnect grace period.
 
-Use the same device and browser profile. Open **Resume game** on the home screen or use the original invite. For a paused table the host chooses **Resume play** when everyone is back. **Other rooms** lists additional recent seats. Only the 12 most recently active rooms appear here. You can open an older room with its code. Rooms expire after 30 inactive days.
+Use the same device and browser profile. Open **Resume game** on the home screen or use the original invite. For a paused table the host chooses **Resume play** when everyone is back. **Other rooms** lists additional recent seats. Use the remove button to forget a room. Unsaved solo bot tables expire after a minute without a heartbeat. Saved rooms and multiplayer tables expire after 30 inactive days.
 
 **Leave with a bot** keeps the round going and hands hosting to another human if the host leaves. In a lobby, **Leave room** gives up the seat. A room code grants entry to an open lobby. The browser's private guest key identifies returning players. Clearing it removes access to previous seats and stats.
 
@@ -96,9 +104,9 @@ The build produces the local worker configuration. Run the database command once
 | Card definitions, deck scaling, shared types | `game/model.ts` |
 | Rules, actions, private views and bots | `game/engine.ts`, `game/memory.ts` |
 | Round reports and table effects | `game/rounds.ts`, `app/reviews.tsx`, `app/effects.tsx` |
-| Guest authentication and saved room state | `game/service.ts`, `app/api/game/route.ts` |
+| Guest authentication and saved room state | `game/service.ts`, `app/api/game/route.ts`, `app/identity.ts` |
 | Home screen, lobby, table and prompts | `app/page.tsx`, `app/ui.tsx`, `app/play.tsx` |
-| Layout and artwork | `app/globals.css`, `app/artwork.ts`, `public/cards/` |
+| Layout and artwork | `app/globals.css`, `app/artwork.ts`, `public/cards/`, `public/dogs.webp` |
 | Schema and tests | `db/`, `drizzle/`, `tests/` |
 
 The local database starts empty. This repo contains source and assets only. Live player records, guest keys, deployment access, and production project IDs stay outside GitHub. Keep secret files and local databases out of commits.

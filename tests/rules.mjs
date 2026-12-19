@@ -1,5 +1,5 @@
 import {createRoom,apply,view,tick} from '../game/engine.ts'
-import {counts,match,packList,label,cards} from '../game/model.ts'
+import {counts,match,packList,label} from '../game/model.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 let t=10000
@@ -20,7 +20,7 @@ function table(n=3,revive=true){
 test('exact Zombie subset totals and Nope counts, no cut cards',()=>{
  for(let n=2;n<=10;n++){
   const a=counts(['zombie'],n),b=counts(packList,n,false,false)
-  if(n<=5)assert.equal(Object.values(a).reduce((x,y)=>x+y,0)-a.boom,n===2?24:n===3?33:57)
+  if(n<=5)assert.equal(Object.values(a).reduce((x,y)=>x+y,0)-a.boom,n===2?24:n===3?36:n===4?47:57)
   assert.equal(a.nope,n===4?5:n);assert.equal(b.nope,a.nope)
   for(const k of ['curse','bomb','grave','haunt','feed','bury','reveal','defuse'])assert.equal(b[k],undefined)
  }
@@ -30,7 +30,7 @@ test('exact Zombie subset totals and Nope counts, no cut cards',()=>{
  assert.equal(label('zombie',false),'Defuse')
 })
 test('public views hide other hands, deck, sessions and insertion secrets',()=>{
- const {r,p,s}=table()
+ const {r,s}=table()
  for(const x of [s(0),s(1),s(2)]){
   assert(!('deck' in x));assert(!('queue' in x));assert(!x.players.some(q=>'hand' in q||'guest' in q))
  }
@@ -38,7 +38,7 @@ test('public views hide other hands, deck, sessions and insertion secrets',()=>{
 })
 test('all blockable actions and combos wait for every eligible response, including simultaneous passes',()=>{
  for(const k of ['attack','self','haunt','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','skip','super','reverse','bottom','take','heck','dig','arm','mark','swap','now','garbage','grave','feed','pair','triple']){
-  const {p,s,play,act,r}=table(4)
+  const {p,s,act,r}=table(4)
   p[3].dead=true;p[3].cause='boom'
   p[0].hand=hand(...(k==='pair'?['dog4','feral']:k==='triple'?['dog4','dog4','clone']:[k]))
   p[1].hand=hand('nope');p[2].hand=hand('nope')

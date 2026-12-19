@@ -1,5 +1,5 @@
-export const pups = ['Corgi','Husky','Golden','Pug','Samoyed','Dalmatian','Dachshund','Schnauzer','Beagle']
-export const colors = ['#ffbc35','#63c4f1','#7edcb4','#f88777','#f8a8d1','#8eacf5','#58d4cf','#c4a3f5','#ef9850']
+export const pups = ['Corgi','Husky','Golden Retriever','Pug','Samoyed','Dalmatian','Dachshund','Schnauzer','Beagle','West Highland Terrier','Shiba Inu','French Bulldog']
+export const colors = ['#ffbc35','#63c4f1','#7edcb4','#f88777','#f8a8d1','#8eacf5','#58d4cf','#c4a3f5','#ef9850','#f08eae','#ffaf6c','#aca3ff']
 export const packs = {
  zombie:{name:'Zombie Puppies',description:'Revivals, Clone and moves from beyond the grave.',color:'#8de29e',dog:4},
  good:{name:'Good vs Evil',description:'Duel for God Dog with Armageddon or set a trap with Raising Heck.',color:'#ffca54',dog:3},
@@ -11,11 +11,12 @@ export type Pack = keyof typeof packs
 export const packList=Object.keys(packs) as Pack[]
 export const turnMs=120000
 export const saveDays=30
-export const capacity=(_a:Pack[])=>10
+export const soloGraceMs=60_000
+export const capacity=()=>10
 // Name, effect, card family, illustrated pup
 const entry=(name:string,desc:string,tone:number,dog:number)=>({name,desc,tone,dog})
 export const cards={
- boom:entry('Exploding Puppy','Use a save or explode. With a Streaking Puppy, you can hold one of these in secret.',0,0),
+ boom:entry('Exploding Puppy','Defuse or explode. Streaking Puppy lets you hide one you draw. If you take one from another hand or discard your own, it explodes.',0,0),
  defuse:entry('Defuse','Stop an explosion. Secretly slide the Exploding Puppy back anywhere in the draw pile.',1,2),
  zombie:entry('Zombie Defuse','Save yourself from an Exploding Puppy. Revive one dead player if possible. Secretly put both hazards back separately.',1,4),
  attack:entry('Attack (2×)','End without drawing. Give the next player two turns plus any turns you still owe from an attack.',0,1),
@@ -25,7 +26,7 @@ export const cards={
  super:entry('Super Skip','End all your remaining turns without drawing.',2,3),
  nope:entry('Nope','Cancel an action, combo or another Nope before it resolves. Cannot stop a hazard or a save. Dead players can respond in Zombie games.',0,3),
  now:entry('Shuffle NOW','Shuffle the draw pile between actions. You can play this off turn or while dead.',4,8),
- bark:entry('Barking Puppy','Play to make a rival holding the other puppy save or explode. If nobody has it, yours stays face up and you become the target. With both puppies, choose any living rival. No Nope.',0,0),
+ bark:entry('Barking Puppy','The living rival with the other puppy must defuse or explode. If nobody has it, yours waits face up. Have both? Pick any living rival. No Nope. Your turn continues.',0,0),
  tower:entry('Tower of Power','Protect your hand against six steals. Each Favor, pair or triple takes a random card from your hidden stash instead. The stash stays yours if you revive.',3,2),
  personal:entry('Personal Attack (3×)','Take three turns starting with this one. If you already owe attack turns, add three. Another Attack passes your remaining turns along with its own.',0,6),
  share:entry('Share the Future (3×)','Rearrange the next three cards. Only you and the next player in order see the result. Your turn continues.',3,1),
@@ -39,8 +40,8 @@ export const cards={
  alter:entry('Alter the Future (3×)','Privately rearrange the top three cards in any order.',3,1),
  alter5:entry('Alter the Future (5×)','Privately rearrange the top five cards in any order.',3,1),
  dig:entry('Dig Deeper','Inspect the top card. Keep it or take the second card and leave the first on top. No effect with one card left.',4,6),
- clone:entry('Clone','On your turn, copy the top discard or finish a match from your hand. Clone always goes on top. You can’t copy another Clone.',5,5),
- feed:entry('Feed the Dead NOW','Choose a dead player, even yourself. All living players except you give them one card each if able. Play between actions.',1,4),
+ clone:entry('Clone','Only on your turn, even for NOW cards. Copy the top discard or finish a match. To chain a matching dog, select Clone first. You can’t copy another Clone.',5,5),
+ feed:entry('Feed the Dead NOW','Play between actions on anyone’s turn, even while dead. Choose a dead player, including yourself. Each other living player gives them a card if able, except an Exploding Puppy.',1,4),
  grave:entry('Grave Robber','Every dead player with cards puts one into the draw pile. Shuffle it. Requires a dead player.',1,7),
  watch:entry('Clairvoyance NOW','After someone plays a Zombie Defuse, watch their secret placements. Dead players can watch too.',3,5),
  arm:entry('Armageddon','Set God Dog and Devil Dog face down for a duel. Your rival keeps or swaps. Ends one turn without drawing.',0,3),
@@ -51,10 +52,10 @@ export const cards={
  up:entry('Imploding Puppy ↑','Face up. Drawing this card means instant elimination. No save works.',0,1),
  reverse:entry('Reverse','Change direction and end one turn without drawing. With two players this acts as a Skip.',2,8),
  bottom:entry('Draw from the Bottom','Take the bottom card instead of the top. That ends one turn.',2,6),
- streak:entry('Streaking Puppy','Keep one Exploding Puppy harmlessly in your hand. Losing this card sets it off. It cannot protect you from an Imploding Puppy.',1,6),
+ streak:entry('Streaking Puppy','Secretly hold one Exploding Puppy you draw. If this card leaves your hand, the hidden puppy explodes. A second bomb or a face-up Imploding Puppy still goes off.',1,6),
  swap:entry('Swap Top and Bottom','Exchange the first and last cards in the pile without seeing them.',2,5),
- garbage:entry('Garbage Collection','Everyone with cards secretly puts one into the draw pile. Then shuffle. You may return a hidden Exploding Puppy this way.',1,7),
- curse:entry('Curse of the Dog Butt','Choose a living rival. They play cards at random until a safe draw or successful blind save. A curse survives death and revival. It cannot stack.',3,0),
+ garbage:entry('Garbage Collection','Each living player with cards secretly puts one into the draw pile. Then shuffle. You may return a hidden Exploding Puppy this way.',1,7),
+ curse:entry('Curse of the Dog Butt','Choose a living rival. They play blind until a safe draw or successful blind save. If they die cursed, they must revive and draw safely. Curses cannot stack.',3,0),
  mark:entry('Mark','Expose a random card in a living rival’s hand until it leaves their hand.',4,0),
  dog4:entry('Dog-O-Lantern','Match two to steal a card or three to request one by name.',1,5),
  dog5:entry('Franken Dog','Match two to steal a card or three to request one by name.',5,8),
@@ -63,7 +64,8 @@ export const cards={
 }
 export type Key=keyof typeof cards
 export const reactionTypes=['attack','self','personal','haunt','curse','heck','take','favor','skip','super','reverse','see','see5','alter','alter5','alterNow','share','now','nope','two','three','mark','arm','feed','grave','watch','garbage','potluck','tower','bottom','swap','dig'] as const
-export const isQueuedAction=(k:Key)=>k==='now'||k==='alterNow'
+export type NowKind='now'|'alterNow'|'feed'
+export const isQueuedAction=(k:Key):k is NowKind=>k==='now'||k==='alterNow'||k==='feed'
 export const towerSize=6
 export type ReactionType=typeof reactionTypes[number]
 export type Reactions={rules:Partial<Record<ReactionType,'always'|'never'>>,delay:number}
@@ -93,7 +95,11 @@ export const tones=['#fc806d','#87dfaa','#83d7f9','#ccabfe','#ffca56','#f6a2ca']
 export const title=(k:Key)=>cards[k].name
 export const label=(k:Key,revive:boolean)=>k==='zombie'&&!revive?'Defuse':title(k)
 export const explain=(k:Key,revive:boolean)=>!revive&&k==='zombie'?cards.defuse.desc:!revive&&k==='watch'?'Watch where another player puts an Exploding Puppy after a Defuse.':!revive&&k==='now'?'Shuffle the pile any time between actions while alive.':cards[k].desc
-export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false,curse=false){
+export const deckVersion=11
+export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false,curse=false,version=deckVersion){
+ // Version 11 scales duplicates without changing saved deals or the optional
+ // five-seat pool at small tables. Four seats keep all four dog families.
+ const scaled=!legacy&&version>=11
  const out:Partial<Record<Key,number>>={}
  function add(group:Partial<Record<Key,number>>){for(const k of Object.keys(group) as Key[])out[k]=(out[k]||0)+group[k]!}
 
@@ -102,27 +108,47 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
    const all=full||n>=4
    if(all||n===2)add({zombie:2,attack:2,nope:2,skip:1,super:1,see:2,now:1,clone:1,favor:1,dig:2,watch:1,dog4:4,dog5:4})
    if(all||n===3)add({zombie:3,haunt:3,nope:3,skip:2,super:1,see:2,now:1,feed:2,clone:2,grave:1,favor:2,dig:2,watch:1,dog6:4,dog7:4})
+   // The small three-seat pool loses four dead-only cards with revivals
+   // off. Without Streaking's extra draw tools and Super Skip, give the
+   // base pool three more safe cards to cover the third starting hand.
+   if(scaled&&!full&&n===3&&!packs.includes('streak'))add({see:1,dig:1,super:1})
+   if(scaled&&n===4)Object.assign(out,{
+     zombie:4,skip:2,see:3,now:1,clone:2,favor:2,dig:3,watch:1,feed:1,haunt:2
+   })
    add({boom:4})
    if(n>5){
      for(const k of Object.keys(out) as Key[]){
        if(k.startsWith('dog'))continue
        out[k]=Math.round(out[k]!*n/5)
      }
+     // Seven seats already gain four matching dogs. Stagger the next
+     // extra copies of the two four-per-five actions until eight seats.
+     if(scaled&&n===7){out.see=5;out.dig=5}
      const sets=Math.round(4*n/5)
      for(let i=4;i<sets;i++)add({[('dog'+(i%4+4))]:4})
      out.boom=n-1
    }
  }
- const factor=n<=3&&!full?n/5:n<=5?1:n/5
+ const useFive=n<=3?full:n===4&&!scaled
+ const factor=useFive?1:n/5
  const qty=(m:number)=>Math.max(1,Math.round(m*factor))
  if(packs.includes('good'))add({arm:qty(3)})
  if(packs.includes('implode'))add({implode:1,feral:qty(4),self:qty(3),reverse:qty(4),bottom:qty(4),alter:qty(4)})
  if(packs.includes('streak'))add({boom:1,streak:1,super:qty(1),see5:qty(1),alter5:qty(1),swap:qty(3),garbage:qty(1),mark:qty(3)})
+ if(scaled&&out.implode){
+   if(n===7)out.reverse=5
+   if(n===2&&!full){out.reverse=1;out.feral=1}
+ }
+ if(scaled&&out.streak){
+   if(n===2&&!full&&out.see)out.see=1
+   if(n===6)out.swap=3
+ }
  if(packs.includes('bark')){
    const group=full&&n<4?5:n
-   const copies=group<=3?1:group<=5?2:group<=8?3:4
+   const copies=group<=3?1:group<=(scaled?6:5)?2:group<=8?3:4
    add({bark:2,personal:copies,share:copies,alterNow:Math.max(1,copies-1)})
-   if(group>=3)add({potluck:group<=5?1:2})
+   if(group>=3)add({potluck:group<=(scaled?6:5)?1:2})
+   if(scaled&&group===8)out.share=4
    if(group>=4)add({tower:1})
    if(out.alter)out.alter=copies
  }
@@ -136,7 +162,13 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
      out.attack=(out.attack||0)+out.haunt-keep
      out.haunt=keep
    }
-   if(n>=6&&out.skip&&out.super){out.skip--;out.super++}
+   if(n>=6&&out.skip&&out.super){
+     // At ten seats Streaking adds two Super Skips. Keep all twelve
+     // defenses, but let seven of them stop only one turn of a chain.
+     const shift=version>=10&&n===10&&out.streak?-1:1
+     out.super+=shift
+     out.skip-=shift
+   }
    if(out.arm){
      out.heck=qty(2)
      if(out.bottom)out.bottom-=out.heck
@@ -146,7 +178,11 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
      out.take=take
      // Offset interceptions with some second-card draws and public marks.
      if(out.dig)out.dig-=Math.ceil(take/2)
-     if(out.mark)out.mark-=Math.floor(take/2)
+     if(out.mark){
+       out.mark-=Math.floor(take/2)
+       // Keep Mark stable as the fourth interception enters at nine.
+       if(scaled&&n===9){out.mark++;if(out.dig)out.dig--}
+     }
    }
  }
  if(!revive||(!legacy&&n===2)){delete out.feed;delete out.grave;delete out.haunt}
@@ -155,27 +191,61 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
 }
 export type Cue={seq:number;from:string;to:string;k?:Key;kind:'move'|'play'|'nope'|'save'|'out'|'revive'|'shuffle'}
 export type Link={by?:string;to:string;k?:Key;added:number;remaining:number}
-export type Player={cursed?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;claim?:{by:string;card:Key}}
-export type Table={curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
+export type Player={cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;claim?:{by:string;card:Key}}
+// The room clock gates each bot decision. Polls only wake the clock.
+export const botPaces=[
+ {name:'Normal',move:2100,response:950,poll:680},
+ {name:'Fast',move:1400,response:650,poll:500},
+ {name:'Super',move:400,response:240,poll:210},
+ {name:'Ultra',move:100,response:80,poll:120}
+] as const
+export type Table={botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
+type SeatedTable=Table&{players:Player[]}
+export function botsRemaining(r:SeatedTable){
+ return r.phase==='play'&&r.pausedAt==null&&r.players.some(p=>!p.bot)&&r.players.every(p=>p.bot||p.dead)
+}
+export function canChangeSpeed(r:SeatedTable,id:string){
+ return botsRemaining(r)&&(!r.revive||r.host===id)&&r.players.some(p=>p.id===id&&!p.bot&&!p.away)
+}
+export function botPace(r:SeatedTable){
+ return botPaces[botsRemaining(r)?r.botTier??0:0]??botPaces[0]
+}
+// A saved round keeps the breakdown it was dealt, even after an update.
+export function tableCounts(r:Pick<Table,'phase'|'packs'|'full'|'revive'|'curse'|'balanced'|'deckVersion'>,n:number){
+ const lobby=r.phase==='lobby'
+ return counts(r.packs,n,r.full,r.revive,!lobby&&!r.balanced,r.curse,lobby?deckVersion:r.deckVersion??9)
+}
+// Filter by the deal, never by private hands or the remaining draw pile.
+// Keep option IDs intact so saved prompts still resolve to the same cards.
+export function requestCards(r:SeatedTable,options:Option[]){
+ const pool=tableCounts(r,r.players.length)
+ return options.filter(({card})=>card==='god'?r.packs.includes('good'):card&&(pool[card]??0)>0)
+}
 export type Item={k:Key;mark?:boolean;id?:string}
 export type Option={v:string;label:string;dog?:number;card?:Key}
 export type Prompt={kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
 export type Note={text:string;key?:Key;seq:number}
+export type Steal={seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
 export type View=Table&{players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
-  hand:Item[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];prompt:Prompt|null;
+  hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
   risk:string;waiting:string;legal:boolean[];choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}
 export type Review={curse?:boolean;size:number;people:number;revive:boolean;quick:boolean;turns:number;ms:number;peak:number;waits:WaitStats;held:Key[];played:Key[];pool:Key[]}
 export const tags={strong:'Too strong',rare:'Hard to use',frustrating:'Frustrating'} as const
 export type Rating={card:Key;tag:keyof typeof tags}
 export type Recent=Review&{match:string;finished:number;mine?:Rating;ratings:Rating[]}
-export type Stats={recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
-export type SavedRoom=Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number}
-export type Command={rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; match?:string; queuedShuffle?:string}
+export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{summaryOnly?:boolean}
+export type Stats={history?:RoundSummary[];recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
+export type SavedRoom=Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
+export type Command={layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.
-export function stackOrder(hand:Item[],slots:number[]){
+export function stackOrder(hand:Item[],slots:number[],top?:Key|null){
+ // Selecting Clone first copies the exposed dog. The discarded dog stays
+ // where it is. Only matching cards actually in hand count toward the set.
+ if(slots.length>1&&hand[slots[0]].k==='clone'&&top?.startsWith('dog')&&
+    slots.slice(1).every(i=>hand[i].k===top))return slots.slice()
  if(!slots.some(i=>hand[i].k==='clone'))return slots.slice()
  const rank=(k:Key)=>k==='clone'?3:k==='god'?0:k==='feral'?1:2
  return slots.slice().sort((a,b)=>rank(hand[a].k)-rank(hand[b].k))
@@ -195,4 +265,15 @@ export function combo(ks:Key[]){
 export function match(ks:Key[],special:boolean){
  if(!combo(ks))return false
  return special||(ks.length===2&&ks.some(k=>k.startsWith('dog')||k==='feral'))
+}
+
+// Map the visible positions to the original hand indices without moving cards.
+// Keep even identical cards distinct, and append anything newly received.
+export function handSlots(hand:Item[],revive:boolean,sorted:boolean,order:string[]){
+ const slots=hand.map((_,i)=>i)
+ if(sorted)return slots.sort((a,b)=>label(hand[a].k,revive).localeCompare(label(hand[b].k,revive)))
+ if(!order.length)return slots
+ const ranks=new Map(order.map((id,i)=>[id,i]))
+ const rank=(i:number)=>ranks.get(hand[i].id??'')??order.length
+ return slots.sort((a,b)=>rank(a)-rank(b))
 }

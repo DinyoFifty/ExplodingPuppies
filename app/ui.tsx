@@ -4,13 +4,14 @@ import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trop
 import {inks,cardPrint} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {saveDays,towerSize,type SavedRoom} from '../game/model'
-import {pups,colors,packList,packs,capacity,counts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
+import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
 export const devices=['Pongo','Biscuit','Rex','Nugget','Boba','Waffles','Bean','Rascal','Blue','Tater','Bolt','Juno','Cookie','Winston','Nacho','Peanut','Coco','Ziggy','Rufus','Wally','Scout','Mochi']
 export function Avatar({dog}:{dog:number}){
- return <span className="pup" style={{backgroundPosition:(dog%3)*50+'% '+Math.floor(dog/3)*50+'%'}} role="img" aria-label={pups[dog]}/>
+ return <span className="pup" style={{backgroundPosition:(dog%4)*100/3+'% '+Math.floor(dog/4)*50+'%'}} role="img" aria-label={pups[dog]}/>
 }
+export function Logo(){return <img src="/puppies.webp" alt="Exploding Puppies" width={1040} height={1040} style={{height:'auto'}} loading="eager" fetchPriority="high"/>}
 export function Back(){return <div className="back"><div><PawPrint fill="currentColor"/><b>✦</b><b>✦</b></div></div>}
 export function Scene({home}:{home:boolean}){
  return <div className={'scene '+(home?'bright':'')} aria-hidden="true">
@@ -43,28 +44,52 @@ export function Modal({title,close,children,wide=false}:{title:string;close?:()=
  </div>
 }
 function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean}){
- const row=(s:SavedRoom)=><button className="savedRow" key={s.code} disabled={busy} type="button" onClick={()=>send({action:'rejoin',code:s.code})}>
+ const row=(s:SavedRoom)=><div className="savedEntry" key={s.code}><button className="savedRow" disabled={busy} type="button" onClick={()=>send(s.invite?{action:'join',code:s.code,name:s.name,dog:s.dog}:{action:'rejoin',code:s.code})}>
   <Avatar dog={s.dog}/><span>
-    <strong>{s.phase==='lobby'?'Return to lobby':s.phase==='end'?'View results':'Resume game'}</strong>
+    <strong>{s.invite?'Rejoin lobby':s.phase==='lobby'?'Return to lobby':s.phase==='end'?'View results':'Resume game'}</strong>
     <small>{s.code} · {s.phase==='play'?(s.pausedAt!=null?'Paused':'Turn '+s.turn):s.total+(s.total===1?' player':' players')}</small>
   </span><ChevronRight/>
  </button>
+ <button type="button" className="circle little" aria-label={'Remove room '+s.code} disabled={busy} onClick={()=>{
+   if(window.confirm('Remove '+s.code+' from your list? '+(s.invite?'You can still join by code.':'You’ll leave the room. Solo games will be deleted. Your stats will stay.')))void send({action:'forget',code:s.code})
+ }}><X/></button></div>
  return <div className="savedGames">
   {row(saved[0])}
   {saved.length>1&&<details><summary>Other rooms ({saved.length-1})</summary>
    <div>{saved.slice(1).map(row)}</div></details>}
  </div>
 }
-export function Landing({send,error,busy,initial,name0,dog0,back,saved,retry}:{send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
+export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry}:{taken:(code:string)=>Promise<number[]>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
  const [name,setName]=useState(name0),[dog,setDog]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial),[warn,setWarn]=useState('')
+ const [availability,setAvailability]=useState<{code:string;ids:number[]}>()
+ const used=join&&availability?.code===code?availability.ids:[]
+ const full=used.length>=capacity()
  const nameBox=useRef<HTMLInputElement>(null)
+ const lookup=useRef(taken)
+ useEffect(()=>{
+  if(!join||code.length!==7)return
+  let live=true
+  lookup.current(code).then(ids=>{
+   if(!live)return
+   setAvailability({code,ids})
+   setDog(d=>ids.includes(d)?Math.max(0,pups.findIndex((_,i)=>!ids.includes(i))):d)
+  }).catch(()=>{if(live)setAvailability(undefined)})
+  return()=>{live=false}
+ },[join,code])
+ function cycle(by:number){
+  for(let n=1;n<pups.length;n++){
+   const i=(dog+n*by+pups.length)%pups.length
+   if(!used.includes(i)){setDog(i);break}
+  }
+ }
  function go(){
+  if(full)return
   if(!name.trim()){setWarn('Enter a name or roll the dice.');nameBox.current?.focus();return}
   if(join&&code.length!==7){setWarn('Enter the 7-character room code.');return}
   setWarn('');send({action:join?'join':'create',name:name.trim(),dog,code:join?code:undefined})
  }
  return <section className="landing">
-  <div className="hero"><h1><img src="/puppies.webp" alt="Exploding Puppies" fetchPriority="high"/></h1>
+  <div className="hero"><h1><Logo/></h1>
    <div className="playerRange"><span/><UsersRound size={22}/>2–10 players<span/></div>
   </div>
   <form className="paper entry" onSubmit={e=>{e.preventDefault();go()}}>
@@ -73,17 +98,19 @@ export function Landing({send,error,busy,initial,name0,dog0,back,saved,retry}:{s
    {join&&<button type="button" aria-label="Back" onClick={()=>{setJoin(false);setCode('');setWarn('');back()}} className="circle little goBack"><ArrowLeft/></button>}
    <h2 className="pickTitle">{join?'Join room':'Pick your pup'}</h2>
    <div className="picker">
-    <button className="circle" type="button" onClick={()=>setDog((dog+8)%9)} aria-label="Previous pup"><ChevronLeft/></button>
+    <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(-1)} aria-label="Previous pup"><ChevronLeft/></button>
     <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog}/></div>
-    <button className="circle" type="button" onClick={()=>setDog((dog+1)%9)} aria-label="Next pup"><ChevronRight/></button>
+    <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(1)} aria-label="Next pup"><ChevronRight/></button>
    </div>
+   <div className="breedName" aria-live="polite">{full?'Room full':pups[dog]}</div>
+   {join&&used.length>0&&!full&&<small className="fine">Taken pups are skipped.</small>}
    <label htmlFor="name">Nickname</label>
    <div className="inbox">
    <input id="name" type="text" autoComplete="off" maxLength={16} placeholder="Enter your name" ref={nameBox} value={name} onChange={e=>{setName(e.target.value);setWarn('')}}/>
    <button className="roll" aria-label="Random nickname" type="button" onClick={()=>{setName(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10));setWarn('')}}><Dices/></button></div>
    {join&&<><label htmlFor="code">Room code</label><div className="inbox"><input id="code" className="codeInput" autoComplete="off" maxLength={7} placeholder="7 characters" value={code} onChange={e=>{setWarn('');setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,''))}}/></div></>}
    {(warn||error)&&<div role="alert" className="warning">{warn||error}</div>}
-   <button className="big gold" disabled={busy} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':join?'Join room':'Create room'}</button>
+   <button className="big gold" disabled={busy||full} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':join?'Join room':'Create room'}</button>
    {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><KeyRound/> Join room</button>}
   </form>
  </section>
@@ -107,9 +134,10 @@ export function ExitOptions({r,busy,send,home,close}:SaveProps&{close:()=>void})
  const canPause=playing&&!paused&&r.me===r.host
  const canLeave=!paused&&(!playing||r.players.some(q=>q.id!==r.me&&!q.bot&&!q.away))
  return <>
-  <p>{paused?'The game will stay paused.':canPause?'Save & exit pauses the game for everyone. Your hand, turn and timers stay where they are.':playing?'The host can pause the game for everyone. If you leave now, a bot plays your hand until you return.':r.phase==='lobby'?'Save & exit keeps your seat and room settings. Leave room gives up your seat.':'Return home to keep the results and your seat for the next round.'}</p>
+  <p>{paused?'The game will stay paused.':canPause?'Save & exit pauses the game for everyone. Your hand, turn and timers stay where they are.':playing?'The host can pause the game for everyone. If you leave now, a bot plays your hand until you return.':r.phase==='lobby'?'Save & exit keeps your seat and room settings. Leave room gives up your seat. You can rejoin while the lobby is open.':'Return home to keep the results and your seat for the next round.'}</p>
+  {r.players.some(p=>p.bot)&&r.players.every(p=>p.bot||p.id===r.me)&&!paused&&<p>Use Save &amp; exit to keep a solo game. Unsaved bot rooms expire after a minute of inactivity.</p>}
   <p>Return from this browser on this device. Rooms expire after {saveDays} days of inactivity.</p>
-  {(canPause||!playing||paused)&&<button className="big gold" disabled={busy} onClick={canPause?()=>send({action:'pause'}):home}><Save/>{paused?'Back to home':'Save & exit'}</button>}
+  {(canPause||!playing||paused)&&<button className="big gold" disabled={busy} onClick={canPause?()=>send({action:'pause'}):paused?home:()=>send({action:'save'})}><Save/>{paused?'Back to home':'Save & exit'}</button>}
   {canPause&&canLeave&&<p className="fine">To keep playing without you, let a bot take over. Another player becomes host.</p>}
   {canLeave&&<button className="big plain" disabled={busy} onClick={()=>send({action:'leave'})}>{playing?<><Bot/>Leave with a bot</>:'Leave room'}</button>}
   <button className="big plain" disabled={busy} onClick={close}>Stay</button>
@@ -135,8 +163,8 @@ function Switch({name,hint,on,disabled,click,children}:{name:string;hint:string;
 }
 export function DeckList({r}:{r:View}){
  const n=Math.max(2,r.players.length)
- const pool=counts(r.packs,n,r.full,r.revive,r.phase!=='lobby'&&!r.balanced,r.curse)
- const keys=Object.keys(pool) as Key[]
+ const pool=tableCounts(r,n)
+ const keys=(Object.keys(pool) as Key[]).filter(k=>pool[k]!>0)
  const total=Object.values(pool).reduce((s,q)=>s+q,0)
  const reserve=pool.tower?towerSize:0
  return <><div className="subtitle">{n} players · {total} cards · {total-8*n-reserve} in the draw pile{r.quick?' before the quick cut':''}</div>
@@ -145,11 +173,11 @@ export function DeckList({r}:{r:View}){
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
  <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p></details>)}</div>
  {r.packs.includes('good')&&<p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p>}
- <p className="fine">The base uses the two- or three-player subset, then the full deck at four or five. Larger groups scale from five players, keeping dog matches in sets of four. Expansions scale with the table, with one Imploding Puppy and one Streaking Puppy when enabled.</p></>
+ <p className="fine">{r.phase!=='lobby'&&(r.deckVersion??9)<11?'This round keeps the deck it started with.':r.full&&n<4?'Full deck uses the five-player card pool with hazards adjusted for this table.':'Two and three players use smaller starter sets. Four players get the same card types as five, with fewer duplicates. Larger groups add copies in steps. Matching dogs come in sets of four.'}</p></>
 }
 export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;busy:boolean}){
- const host=r.host===r.me, n=r.players.length, limit=capacity(r.packs), locked=!host||busy
- const size=Object.values(counts(r.packs,Math.max(n,2),r.full,r.revive,false,r.curse)).reduce((a,b)=>a+b,0)
+ const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
+ const size=Object.values(tableCounts(r,Math.max(n,2))).reduce((a,b)=>a+b,0)
  return <section className="lobby">
   <div className="paper roster">
    <Share r={r}/>
@@ -186,7 +214,7 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
  </section>
 }
 export function CardArt({k}:{k:Key}){
- return <img className="cardArt" alt="" aria-hidden="true" draggable={false} width={308} height={308} src={'/cards/'+k+'.webp'}/>
+ return <img loading="eager" className="cardArt" alt="" aria-hidden="true" draggable={false} width={308} height={308} src={'/cards/'+k+'.webp'}/>
 }
 export function Face({k,revive,marked=false}:{k:Key;revive:boolean;marked?:boolean}){
  const {name,heading,badge}=cardPrint(k,revive)
@@ -212,8 +240,10 @@ export function Help({r}:{r:View|null}){
  <li><strong>Get everyone in.</strong> Pick a pup and enter a nickname. Create a room, copy the invite link, then share it with your friends. The host starts once everyone joins.</li>
  <li><strong>Save a game.</strong> The host can tap Save, then Save &amp; exit to pause all turns and timers. Reopen the game in the same browser on this device and tap Resume game. The host taps Resume play when everyone is back. Rooms expire after {saveDays} days of inactivity. Clearing site data removes access to your seat.</li>
  <li><strong>Play or pass.</strong> Tap a teal card to see its effect, then confirm the play. Gold outlines show matches. Tap again to deselect. Draw to end your turn.</li>
+ <li><strong>Arrange your hand.</strong> Drag a card with your mouse or hold and drag on a phone. You can also focus a card and press Alt with the left or right arrow. Moving a card turns off automatic sorting. New cards go at the end. A pair lets a rival pick a slot in your manual order. Slots lock when the picker opens. Sorting only changes your view. Tap Sort hand to group cards, My order to switch back or Reset order to restore the deal.</li>
  <li><strong>Dodge the blast.</strong> Use a {label('zombie',rev)} and secretly choose where to put the Exploding Puppy back. {rev?'If anyone is dead, you must also revive one of them. While dead you can still use Nope and NOW cards.':'Zombie art stays on Defuses. Anyone who explodes is out for the round.'}</li>
- <li><strong>Make a match.</strong> Pick a dog and a matching card to steal. A Feral Dog can stand in for any matching dog. Special combos allow other matching pairs and let you name a card with three of a kind. You can’t spend a Defuse or Zombie Defuse in a pair or triple, even with Clone. Choose a target before you commit. A combo skips the printed actions.</li>
+ <li><strong>Make a match.</strong> Pick a dog and a matching card to choose a slot in a rival’s hand. A Feral Dog can stand in for any matching dog. Special combos allow other matching pairs and let you name a card with three of a kind. You can’t spend a Defuse or Zombie Defuse in a pair or triple, even with Clone. Choose a target before you commit. A combo skips the printed actions.</li>
+ <li><strong>Check a steal.</strong> You and the other player see which card changed hands or which request missed. Tap the notice or the discard pile to review your private card history for this round.</li>
  <li><strong>React fast.</strong> When someone plays a card, check who they targeted. You have up to {r?.reaction??10} seconds to play Nope or pass. A second Nope cancels the first. Use Nope preferences to pick which plays ask you.</li>
  </ol>
  <details className="more"><summary>Curse of the Dog Butt · {r?.curse?'On':'Optional'}</summary>
@@ -226,19 +256,22 @@ export function Help({r}:{r:View|null}){
   <p><b>Passing cards.</b> Give and contribute at random. You can see a Favor or intercepted card briefly. Passing your own draw to I’ll Take That breaks the curse. Marks, God Dog, face-up Barking Puppies and the Tower stay visible to rivals.</p>
  </details>
  <details className="more"><summary>Expansions and timing</summary>
- <p><b>Imploding Puppies.</b> Hide the first one face up. The next person to draw it dies immediately.</p>
- <p><b>Streaking Puppies.</b> Hide one Exploding Puppy in your hand. If your Streaking Puppy leaves, you must save yourself. The second bomb still goes off.</p>
- <p><b>Barking Puppies.</b> Play one to catch whoever holds the other. If no living rival has it, it stays in front of you and the other puppy can hit you later. Holding both lets you choose a rival. A bark can’t be Noped, Cloned or copied by God Dog.</p>
+ {rev&&<p><b>While you’re dead.</b> Keep your hand and any marks. Skip Garbage Collection and Potluck. Grave Robber still takes a card. I’ll Take That expires when either player dies.</p>}
+ <p><b>Imploding Puppies.</b> Hide the first one face up. Drawing it face up kills you even with a save.{rev&&' The player who revives you puts it back face up.'}</p>
+ <p><b>Streaking Puppy.</b> Hide one Exploding Puppy you draw. A second one still explodes. If you lose Streaking Puppy or discard the hidden bomb, you must defuse or explode. Anyone who steals or receives the bomb from your hand must defuse it instead.{rev&&' You can’t give a bomb through Feed the Dead. If you lose Streaking Puppy while dead and still hold the bomb when revived, you die again immediately.'}</p>
+ <p><b>Barking Puppies.</b> A living rival with the other puppy must defuse or explode. If no one has it, yours waits face up outside your hand. You can’t play it again by itself. Whoever plays the other one targets you.</p>
+ <p><b>Playing both.</b> If you have both puppies, even with one face up, tap one in your hand and choose a living rival. Your turn continues. A save puts neither puppy in the draw pile. Both go to the discard pile at the end of your turn. A Bark can’t be Noped, Cloned or copied by God Dog.</p>
+ {rev&&<p><b>Barking after revival.</b> A hidden puppy stays in your hand. A face-up one stays out but can’t target anyone while you’re dead. If both are face up and both players are alive, either can trigger the pair on their own turn. If the pair killed you, your rescuer hides both cards in the draw pile.</p>}
  <p><b>Tower of Power.</b> A hidden stash absorbs six steals, including Favors, pairs and triples. A revival restores whatever is left. You can’t copy the Tower.</p>
  <p><b>Personal Attack.</b> Take three turns yourself, including this one. Attack again to pass the turns you still owe.</p>
  <p><b>Share the Future.</b> Reorder the next three cards, then the next seat gets a private look. In Zombie mode that includes a dead seat.</p>
- <p><b>Alter the Future NOW.</b> Play between moves. If another action is underway, your card queues until it finishes. You can cancel while queued.</p>
+ <p><b>Alter the Future NOW.</b> Finish reordering before a queued Shuffle NOW gets its own Nope window. Shuffle, Alter and Feed the Dead can queue on anyone’s turn. You can cancel a queued play.</p>
  <p><b>Raising Heck.</b> Inspect the bottom card. Draw it or put it on top for the next draw. Either way, one turn ends. A card moved to the top keeps its orientation.</p>
  <p><b>I’ll Take That.</b> Pick another living player. They see their next draw and pass it to you, even if it’s a hazard. This bypasses the Tower. Skips, attacks and moving a card to the top with Raising Heck leave the claim in place. It expires if either player dies.</p>
  <p><b>Potluck.</b> Starting with you, each living player places one card on top in play order. No shuffle. God Dog stays out of the pile.</p>
- <p><b>Clone.</b> Copy the top discard on your turn if you can play it. Or select one dog and Clone for a pair. Two matching dogs and Clone make three of a kind with Special combos on. Tap in any order. Clone goes on top. You can’t reuse someone else’s dog, copy another Clone or play Clone while dead or out of turn.</p>
+ <p><b>Clone.</b> Copy the top discard on your turn if you can play it. Or select one dog and Clone for a pair. Two matching dogs and Clone make three of a kind with Special combos on. If the top discard matches your dog, tap Clone first, then one or two matching dogs. Your dog stays on top. Tap the dog first to put Clone on top instead. The discard never counts toward the set. You can’t copy another Clone or play Clone while dead or off turn, even for NOW cards.</p>
  <p><b>Attacks.</b> Attacks stack. A Skip clears one owed turn. Super Skip clears them all.</p>
- <p><b>Armageddon.</b> God Dog and Devil Dog must both be on the mat, even when using Clone. The challenger deals two cards in secret. The opponent keeps or swaps. God Dog can copy an action or save, never a Nope. Devil Dog requires a save, but does not go in the pile.</p>
+ <p><b>Armageddon.</b> God Dog and Devil Dog must both be on the mat, even when using Clone. The challenger deals two cards in secret. The opponent keeps or swaps. God Dog can copy an action or save, never a Nope. In Zombie mode a God Dog save must revive one dead player if possible. Devil Dog requires a save, but does not go in the pile.</p>
  <p>{r?.untimed?'There’s no turn timer in this room. Nope and Clairvoyance still have a time limit.':'After two minutes without a move the table draws or completes the pending choice.'} When everyone is away, the clock stops. Choose Leave with a bot to let others keep playing while you’re gone.</p></details>
  {r&&<details className="more"><summary>Cards in this room</summary><DeckList r={r}/></details>}
  </>

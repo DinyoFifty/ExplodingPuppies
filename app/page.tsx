@@ -1,14 +1,13 @@
 'use client'
-import {useEffect,useRef,useState} from 'react'
-import {type View,type Command,type Stats,type SavedRoom,label} from '../game/model'
-import {Header,Scene,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
+import {useCallback,useEffect,useRef,useState} from 'react'
+import {botPace,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
+import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {cueSound} from './effects'
 import {Board,HistoryPanel,Winner,outFor,type ReceivedView} from './play'
 import {Preferences,options,type Options} from './preferences'
 
-const read=(k:string)=>{try{return localStorage.getItem('ep.'+k)||''}catch{return ''}}
-const save=(k:string,v:string)=>{try{localStorage.setItem('ep.'+k,v)}catch{}}
+import {read,save,openProfile,rememberProfile} from './identity'
 let audio:AudioContext|undefined
 function chime(notes:number[]){
  try{
@@ -22,6 +21,9 @@ function chime(notes:number[]){
    osc.start(t);osc.stop(t+.18)
   })
  }catch{}
+}
+class RequestError extends Error{
+ constructor(message:string,readonly status:number){super(message)}
 }
 const titles:Record<string,string>={help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',prefs:'Nope preferences'}
 export default function Home(){
@@ -37,7 +39,7 @@ export default function Home(){
    const v={...next,receivedAt:Date.now()}
    const prev=current.current
    if(prev&&v.code===prev.code&&prev.step>=v.step){
-    if(prev.step===v.step&&prev.queuedShuffle!==v.queuedShuffle){
+    if(prev.step===v.step&&(prev.queuedShuffle!==v.queuedShuffle||prev.layout?.join(',')!==v.layout?.join(','))){
      current.current=v;setRoom(v)
     }
     return
@@ -54,20 +56,22 @@ export default function Home(){
    }
    current.current=v;setRoom(v)
    const who=v.players.find(p=>p.id===v.me)!
-   save('name',who.name);save('dog',String(who.dog))
+   const last=prev?.players.find(p=>p.id===prev.me)
+   if(last?.name!==who.name||last.dog!==who.dog)rememberProfile({token:token.current,name:who.name,dog:who.dog})
    if(location.search!=='?room='+v.code)history.replaceState(null,'','/?room='+v.code)
  }
  function reset(){
+   const me=current.current?.players.find(p=>p.id===current.current?.me)
    current.current=null;setRoom(null);show('');setOffline(false);setError('')
    setSaved([]);history.replaceState(null,'','/')
-   setHome({name:read('name'),dog:Number(read('dog'))||0,initial:''})
+   setHome({name:me?.name||read('name'),dog:me?.dog??(Number(read('dog'))||0),initial:''})
  }
  async function request<T=View&{left?:boolean}>(cmd:Command):Promise<T>{
    const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000)
    try{
-    const res=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...cmd,token:token.current}),signal:ctl.signal,cache:'no-store'})
+    const res=await fetch('/api/game',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...cmd,token:token.current}),keepalive:!['view','saved','stats','pups','report'].includes(cmd.action),signal:ctl.signal,cache:'no-store'})
     const data=await res.json() as T&{error?:string}
-    if(!res.ok)throw Object.assign(new Error(data.error||'Could not connect.'),{status:res.status})
+    if(!res.ok)throw new RequestError(data.error||'Could not connect.',res.status)
     return data
    }finally{clearTimeout(timer)}
  }
@@ -78,44 +82,58 @@ export default function Home(){
   if(audioOn.current)chime([380])
   try{
    const data=await request({code:prev?.code,step:prev?.step,...(['create','join','rejoin'].includes(c.action)?{prefs:prefs.reactions}:{}),...c})
-   if(data.left||c.action==='pause'&&data.pausedAt!=null)reset()
+   if(c.action==='forget'){setSaved(a=>a.filter(s=>s.code!==c.code));setRefresh(n=>n+1)}
+   else if(data.left||c.action==='pause'&&data.pausedAt!=null)reset()
    else if(data.code)shownext(data)
    setOffline(false)
    return true
-  }catch(e:any){
+  }catch(e){
+   if(!(e instanceof RequestError)){setError('Connection interrupted. Try again.');return}
    if(c.action==='leave'&&(e.status===403||e.status===404))reset()
    else {
-    if(c.action==='rejoin'&&(e.status===403||e.status===404))setSaved(a=>a.filter(s=>s.code!==c.code))
-    setError(e.status?e.message:'Connection interrupted. Try again.')
+    if(['rejoin','forget','join'].includes(c.action)&&(e.status===403||e.status===404))setSaved(a=>a.filter(s=>s.code!==c.code))
+    setError(e.message)
    }
   }finally{lock.current=false;setBusy(false)}
  }
  useEffect(()=>{
-   setPrefs(options(read('preferences')))
-   const known=read('guest')
-   token.current=known||crypto.randomUUID()
-   save('guest',token.current);setSound(audioOn.current=read('mute')!=='1')
-   const code=new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0,7)||''
-   setHome({initial:code,name:read('name'),dog:Number(read('dog'))||0})
    let live=true
-   if(code&&known){
-    setResume(true)
-    request({action:'rejoin',code}).then(v=>{if(live&&v.code)shownext(v)}).catch(e=>{
-     if(live&&e.status!==403)setError(e.status?e.message:'Could not reconnect. Try joining again.')
-    }).finally(()=>{if(live)setResume(false)})
-   }
+   void openProfile().then(({known,token:key,name,dog,persistent})=>{
+    if(!live)return
+    setPrefs(options(read('preferences')))
+    token.current=key
+    if(!persistent)setError('Browser storage is off. Enable site data to keep your nickname, rooms and stats.')
+    setSound(audioOn.current=read('mute')!=='1')
+    const code=new URLSearchParams(location.search).get('room')?.toUpperCase().slice(0,7)||''
+    setHome({initial:code,name,dog})
+    if(code&&known){
+     setResume(true)
+     request({action:'rejoin',code}).then(v=>{if(live&&v.code)shownext(v)}).catch(e=>{
+      if(live&&e.status!==403)setError(e.status?e.message:'Could not reconnect. Try joining again.')
+     }).finally(()=>{if(live)setResume(false)})
+    }
+   })
    return()=>{live=false}
  },[])
+ const roomCode=r?.code
  useEffect(()=>{
-   if(!home||r||resume)return
+   if(!home||roomCode||resume)return
    let live=true
-   setLoadFailed(false)
-   request<{rooms:SavedRoom[]}>({action:'saved'}).then(v=>{if(live)setSaved(v.rooms)})
-    .catch(()=>{if(live)setLoadFailed(true)})
-   return()=>{live=false}
- },[home,!!r,resume,refresh])
+   let timer:ReturnType<typeof setTimeout>
+   const load=()=>request<{rooms:SavedRoom[];invites:SavedRoom[]}>({action:'saved'}).then(v=>{
+    if(!live)return
+    setSaved([...v.rooms,...v.invites])
+    setLoadFailed(false)
+    clearTimeout(timer)
+    if(v.rooms.length||v.invites.length)timer=setTimeout(load,60000)
+   }).catch(()=>{if(live)setLoadFailed(true)})
+   const visible=()=>{if(!document.hidden)void load()}
+   void load()
+   document.addEventListener('visibilitychange',visible)
+   return()=>{live=false;clearTimeout(timer);document.removeEventListener('visibilitychange',visible)}
+ },[home,roomCode,resume,refresh])
  useEffect(()=>{
-  if(!r)return
+  if(!roomCode)return
   let stop=false, timer:ReturnType<typeof setTimeout>,inFlight=false
   const poll=async()=>{
    if(stop||inFlight)return
@@ -128,39 +146,40 @@ export default function Home(){
      const data=await request({code:old.code,step:old.step,action:'view',queuedShuffle:old.queuedShuffle})
      if(!stop&&!lock.current&&current.current===old){setOffline(false);if(data.code)shownext(data)}
     }
-   }catch(e:any){
+   }catch(e){
     if(!stop&&!lock.current){
-     if(e.status===404||e.status===403){reset();setError(e.message)}
+     if(e instanceof RequestError&&(e.status===404||e.status===403)){reset();setError(e.message)}
      else setOffline(true)
     }
    }finally{
     inFlight=false
-    if(!stop)timer=setTimeout(poll,document.hidden?5000:old.phase==='play'&&old.pausedAt==null?680:1250)
+    const room=current.current
+    if(!stop&&room)timer=setTimeout(poll,document.hidden?5000:room.phase==='play'&&room.pausedAt==null?botPace(room).poll:1250)
    }
   }
   timer=setTimeout(poll,400)
   document.addEventListener('visibilitychange',poll)
   return()=>{stop=true;clearTimeout(timer);document.removeEventListener('visibilitychange',poll)}
- },[r?.code])
+ },[roomCode])
  useEffect(()=>{
   if(modal!=='stats'&&modal!=='review')return
-  setFail(false);setStats(null)
   let current=true
-  request<Stats>({action:'stats'}).then(s=>{if(current)setStats(s)}).catch(()=>{if(current)setFail(true)})
-  return ()=>{current=false}
- },[modal])
- useEffect(()=>{if(error&&r){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,r?.code])
+  request<Stats>({action:'stats'}).then(s=>{if(current){setStats(s);setFail(false)}}).catch(()=>{if(current){setStats(null);setFail(true)}})
+  return ()=>{current=false;setStats(null);setFail(false)}
+ },[modal,r?.phase])
+ useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
+ const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[])
  const close=()=>show('')
  return <main className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Scene home={!r}/>
   <Header room={r} show={show} sound={sound} toggle={()=>{if(!sound)chime([523,784]);save('mute',sound?'1':'0');audioOn.current=!sound;setSound(!sound)}}/>
-  {!r?home&&!resume?<Landing send={send} name0={home.name} dog0={home.dog} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><img src="/puppies.webp" alt="Exploding Puppies"/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+  {!r?home&&!resume?<Landing taken={async code=>(await request<{taken:number[]}>({action:'pups',code})).taken} send={send} name0={home.name} dog0={home.dog} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={busy} home={reset} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board key={r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal'} r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
-   {modal==='review'&&(stats?<Reviews list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
+   {modal==='review'&&(stats?<Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
      const data=await request<Stats>({action:'rate',match,rating})
      setStats(data)
    }}/>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
@@ -173,9 +192,9 @@ export default function Home(){
    {r&&modal==='history'&&<HistoryPanel r={r}/>}
    {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
     {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
-    {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left</small>}
+    {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left{p.dead?' · Inactive':''}</small>}
     {p.claim&&<small className="historyRow"><CardArt k="take"/>Next draw goes to {p.claim.by===r.me?'you':r.players.find(q=>q.id===p.claim?.by)?.name}</small>}
-    {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up</small>}
+    {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up{p.dead?' · Inactive':''}</small>}
     {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
     {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}
   </Modal>}

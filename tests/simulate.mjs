@@ -36,6 +36,26 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
    tick(r,now)
    assert(r.players.some(p=>!p.dead))
    assert(!r.deck.includes(undefined))
+   if(pool.streak)for(const p of r.players)if(!p.dead){
+     const hidden=p.hand.filter(c=>c.k==='boom').length
+     assert(hidden===0||hidden===1&&p.hand.some(c=>c.k==='streak'),'A living player has an unprotected bomb')
+   }
+   if(pool.bark){
+     // Follow both physical cards through the decision, turn end and revival.
+     let barks=2*Number(!!r.barkSpent)
+     for(const k of r.deck)if(k==='bark')barks++
+     for(const k of r.discard)if(k==='bark')barks++
+     for(const p of r.players){
+       for(const c of p.hand)if(c.k==='bark')barks++
+       if(p.barking)barks++
+       if(r.revive&&p.cause==='bark')barks+=2
+     }
+     for(const j of r.queue)if(j.k==='bark'){
+       if(j.type==='danger')barks+=2
+       if(j.type==='insert')barks++
+     }
+     assert.equal(barks,2,'Barking Puppy lost or counted twice')
+   }
    for(const target of r.players)if(target.claim){
      assert(!target.dead)
      assert(r.players.some(p=>!p.dead&&p!==target&&p.id===target.claim.by))
