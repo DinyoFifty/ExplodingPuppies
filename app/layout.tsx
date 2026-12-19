@@ -7,5 +7,5 @@ export const metadata:Metadata={
  robots:{index:false,follow:false},icons:{icon:'/favicon.svg'}
 }
 export default function Layout({children}:{children:React.ReactNode}){
- return <html lang="en"><head><meta name="game-build" content={gameBuild}/><meta name="theme-color" content="#0b293c"/><meta name="referrer" content="no-referrer"/></head><body>{children}</body></html>
+ return <html lang="en"><head><meta name="game-build" content={gameBuild}/><meta name="theme-color" content="#0b3434"/><meta name="referrer" content="no-referrer"/></head><body>{children}</body></html>
 }
