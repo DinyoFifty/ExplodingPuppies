@@ -15,7 +15,8 @@ strong,b{font-weight:950}small{font-size:.88rem;font-weight:750;display:block}
 svg{flex:none;stroke-width:2.5}
 img{display:block;width:100%}
 main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;display:flex;align-items:center;flex-direction:column;padding:0 clamp(15px,3vw,48px) 32px;overflow-x:clip}
-.scene{position:fixed;inset:0;min-height:100lvh;overflow:hidden;z-index:-3;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,#14636a,#103e50 55%,var(--table-edge) 100%)}
+:root{--table-gradient:radial-gradient(ellipse at 50% 48%,#14636a,#103e50 55%,var(--table-edge) 100%)}
+.scene{position:fixed;inset:0;min-height:100lvh;overflow:hidden;z-index:-3;pointer-events:none;background:var(--table-gradient)}
 .scene.bright{background:radial-gradient(ellipse at 35% 45%,#148993,#075468 43%,#0b364d 78%,#0a2b42)}
 .rays,.dots{position:absolute;inset:0}
 .rays{background:repeating-conic-gradient(from -4deg at 35% 48%,#ffffff08 0 7deg,transparent 7deg 16deg);opacity:.26}
@@ -563,8 +564,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 }
 
 /* The first visible room frame uses the palette from the saved table. */
-main[data-palette="indigo"] .scene{background:radial-gradient(ellipse at 50% 48%,#3f5485,#243865 55%,#142238 100%)}
-main[data-palette="forest"] .scene{background:radial-gradient(ellipse at 50% 48%,#266b56,#144643 55%,#092b36 100%)}
+:is(main[data-palette="indigo"],html:has(main.play[data-palette="indigo"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#3f5485,#243865 55%,#142238 100%)}
+:is(main[data-palette="forest"],html:has(main.play[data-palette="forest"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#266b56,#144643 55%,#092b36 100%)}
 .spectating{width:min(100%,540px);display:grid;gap:14px}
 
 /* Keep the board geometry independent of the current actor and log text. */
@@ -572,11 +573,13 @@ html{scrollbar-gutter:stable}
 :root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
- /* Scroll the dotted scene with the table so Safari can't clip it at the toolbar. */
+ /* Paint through the mobile viewport, including the area beyond the hand. */
+ html:has(main.play){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
+ body:has(main.play){background:transparent}
  main.play .scene{position:absolute;min-height:0}
- :is(html,body):has(main.play[data-palette="indigo"]){background-color:#243865}
- :is(html,body):has(main.play[data-palette="forest"]){background-color:#144643}
- :is(html,body):has(main.play[data-palette="lagoon"]){background-color:#103e50}
+ @supports (-webkit-touch-callout:none){
+  html:has(main.play .hand){overscroll-behavior-y:none}
+ }
  /* Leave room for Safari's toolbar even when the reported inset collapses. */
  :root{--toolbar:96px;--hand-clearance:calc(var(--toolbar) + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
  @supports (height:100lvh){:root{--toolbar:max(96px,100lvh - 100svh)}}
