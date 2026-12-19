@@ -211,7 +211,10 @@ async function route(request:Request,env:Env){
  if(url.pathname==='/health')return json({build:tag,ready:env.GAME_DRAIN!=='1'},env.GAME_DRAIN==='1'?503:200)
  if(!['/api/game','/api/game/socket'].includes(url.pathname))return json({error:'Unknown endpoint.'},404)
  if(env.GAME_DRAIN==='1')return json({error:'Game server is restarting.'},503)
- if(url.searchParams.get('build')!==tag)return json({error:'Game updated. Reload this room.',reload:true},409)
+ // Existing tabs sent a UUID build tag before the protocol was explicitly versioned.
+ const protocol=url.searchParams.get('protocol')
+ const legacy=protocol===null&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(url.searchParams.get('build')??'')
+ if(protocol!=='1'&&!legacy)return json({error:'Game updated. Reload this room.',reload:true},409)
  if(url.pathname.endsWith('/socket')){
   const code=normalizeCode(url.searchParams.get('room'))
   if(!allowedOrigin(request))return new Response(null,{status:403})

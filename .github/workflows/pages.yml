@@ -2,7 +2,26 @@ name: Publish Exploding Puppies
 on:
   push:
     branches: [main]
-  workflow_dispatch:
+    paths:
+      - 'app/**'
+      - '!app/api/**'
+      - 'public/**'
+      - 'components/**'
+      - 'hooks/**'
+      - 'lib/**'
+      - 'game/build.ts'
+      - 'game/model.ts'
+      - 'game/preferences.ts'
+      - 'game/profile.ts'
+      - 'index.html'
+      - 'pages.tsx'
+      - 'vite.pages.ts'
+      - 'postcss.config.mjs'
+      - 'tsconfig.json'
+      - 'package*.json'
+      - 'scripts/release.mjs'
+      - 'scripts/check-live-build.mjs'
+      - '.github/workflows/pages.yml'
 permissions:
   contents: read
 concurrency:

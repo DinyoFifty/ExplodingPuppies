@@ -1,0 +1,54 @@
+name: Cloudflare Worker
+on:
+  push:
+    branches: [main]
+    # Match the production Git integration's build watch paths.
+    paths:
+      - 'worker/**'
+      - 'game/**'
+      - '!game/build.ts'
+      - 'app/api/**'
+      - 'db/**'
+      - 'drizzle/**'
+      - 'wrangler.toml'
+      - 'scripts/write-release.mjs'
+      - 'scripts/release.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: worker
+  cancel-in-progress: true
+jobs:
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Cloudflare builds from the push with its existing credential. Never deploy twice.
+      - name: Verify the automatic Cloudflare deployment
+        env:
+          VITE_BACKEND_URL: ${{ vars.VITE_BACKEND_URL }}
+        run: |
+          node --input-type=module <<'EOF'
+          import {releaseId,serverOrigin} from './scripts/release.mjs'
+          import {setTimeout as delay} from 'node:timers/promises'
+          const origin='https://dinyofifty.github.io'
+          const server=serverOrigin(process.env.VITE_BACKEND_URL?.trim(),false)
+          if(!server)throw Error('Missing VITE_BACKEND_URL')
+          const expected=releaseId()
+          for(let i=0;i<30;i++){
+            const res=await fetch(server+'/health',{headers:{Origin:origin},redirect:'error',signal:AbortSignal.timeout(4000)}).catch(()=>null)
+            if(res?.ok&&res.headers.get('access-control-allow-origin')===origin){
+              const {ready,build}=await res.json()
+              if(ready&&build===expected){
+                console.log('Worker ready',build)
+                process.exit(0)
+              }
+            }
+            await delay(5000)
+          }
+          throw Error('Cloudflare did not serve the expected Worker release')
+          EOF

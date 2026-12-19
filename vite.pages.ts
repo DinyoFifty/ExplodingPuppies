@@ -6,7 +6,7 @@ import {cleanupScript} from './worker/cache.ts'
 export default defineConfig(({mode})=>{
  const preview=mode==='development'&&!process.env.CI
  const base='/ExplodingPuppies/'
- const build=releaseId()
+ const build=releaseId('pages')
  const local=preview&&process.env.EP_LOCAL_PREVIEW==='1'
  const server=serverOrigin((process.env.VITE_BACKEND_URL??process.env.GAME_ORIGIN)?.trim(),preview)
  if(process.env.CI&&!server)throw Error('Configure VITE_BACKEND_URL before publishing Pages.')

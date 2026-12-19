@@ -1,11 +1,16 @@
 import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 
-// Both builds must agree even when built in separate jobs or outside Git.
-export function releaseId(){
+// Each target fingerprints its own inputs. The API protocol is versioned separately.
+export function releaseId(target='worker'){
  const hash=createHash('sha256')
- const paths=globSync(['app/**/*.*','game/**/*.*','worker/**/*.*','public/**/*.*',
-  'db/**/*.*','drizzle/**/*.*','package*.json','index.html','pages.tsx','vite*.ts','scripts/release.mjs','wrangler.toml'])
+ const pages=target==='pages'
+ const inputs=pages
+  ? ['app/**/*.*','public/**/*.*','components/**/*.*','hooks/**/*.*','lib/**/*.*',
+     'game/build.ts','game/model.ts','game/preferences.ts','game/profile.ts','worker/cache.ts',
+     'index.html','pages.tsx','vite.pages.ts','postcss.config.mjs','tsconfig.json','package*.json']
+  : ['worker/**/*.*','game/**/*.*','app/api/**/*.*','db/**/*.*','drizzle/**/*.*','scripts/write-release.mjs','wrangler.toml']
+ const paths=globSync([...inputs,'scripts/release.mjs'],{exclude:pages?['app/api/**']:['game/build.ts']})
  for(const path of paths.sort())hash.update(path+'\0').update(readFileSync(path)).update('\0')
  const hex=hash.digest('hex').slice(0,32)
  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
