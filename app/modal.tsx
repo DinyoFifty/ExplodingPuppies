@@ -104,6 +104,11 @@ export function Modal({title,close,children,wide=false,priority=1,tableSheet=fal
   // Short sheets and the backdrop have no scroll range to contain a gesture.
   const contain=(e:WheelEvent|TouchEvent)=>{
    if(!e.cancelable||e.ctrlKey||('touches' in e&&e.touches.length!==1))return
+   // A near-edge touch can be retargeted to the panel from the backdrop.
+   if('touches' in e){
+    const {clientX,clientY}=e.touches[0]
+    if(document.elementFromPoint(clientX,clientY)===root)return e.preventDefault()
+   }
    for(const node of e.composedPath()){
     if(node===root)break
     if(node instanceof HTMLElement&&node.scrollHeight>node.clientHeight&&getComputedStyle(node).overflowY==='auto')return
