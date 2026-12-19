@@ -202,8 +202,8 @@ export type Player={connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;o
 // The room clock gates each bot decision. Polls only wake the clock.
 export const botPaces=[
  {name:'Normal',move:2100,response:950,poll:680},
- {name:'Fast',move:1400,response:650,poll:500},
- {name:'Super',move:400,response:240,poll:210},
+ {name:'Fast',move:1750,response:800,poll:600},
+ {name:'Super',move:1000,response:460,poll:350},
  {name:'Ultra',move:100,response:80,poll:120}
 ] as const
 export type Table={palette?:string;botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;

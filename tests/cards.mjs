@@ -1923,7 +1923,7 @@ test('The host can change bot speed throughout play and keep it across revival',
 })
 
 test('Solo spectators get four distinct bot delays and no early moves',()=>{
- assert.deepEqual(botPaces.map(p=>p.move),[2100,1400,400,100])
+ assert.deepEqual(botPaces.map(p=>p.move),[2100,1750,1000,100])
  for(const [tier,pace] of botPaces.entries()){
   const {r,p,act}=table()
   p[0].dead=true
