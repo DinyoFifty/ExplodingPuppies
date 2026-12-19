@@ -67,11 +67,11 @@ export class RoomSocket{
   }catch{this.stop(true)}
  }
  // HTTP polling remains available while the socket opens or backs off.
- async read(body:string):Promise<Reply|undefined>{
+ async read(body:string,timeout=4500):Promise<Reply|undefined>{
   this.connect()
   const ws=this.socket
   if(ws?.readyState!==1||this.pending)return
-  const timer=setTimeout(()=>this.stop(true),4500)
+  const timer=setTimeout(()=>this.stop(true),timeout)
   try{
    const result=await new Promise<Reply>((resolve,reject)=>{
     this.pending={resolve,reject}

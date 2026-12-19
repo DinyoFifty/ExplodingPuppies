@@ -98,7 +98,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   if(!reaction&&(r.prompt?.kind==='block'||r.prompt?.kind==='watch'))return null
   return <ResumeDecision title={m.title} resume={()=>minimize(false)}/>
  }
- return <Modal title={m.title} priority={reaction?3:2} close={()=>minimize(true)} wide={targets||options.length>4}>
+ return <Modal title={m.title} priority={reaction?3:2} tableSheet={reaction||m.kind==='dig'} close={()=>minimize(true)} wide={targets||options.length>4}>
   <div className="decision">
   <TurnStrip r={r}/>
   <div className="row intro"><p>{m.desc}</p>{(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>

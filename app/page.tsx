@@ -138,7 +138,7 @@ function Game(){
    setSaved(rooms.current!.list())
    setHome({...identity.current!.latest(),initial:''})
  },[audio,cancelPaint,stopReads])
- const request=useCallback(async function request<T=View&{left?:boolean;offset?:number;same?:boolean}>(cmd:Command|ProfileCommand|PreferenceCommand,ctl=new AbortController()):Promise<T>{
+ const request=useCallback(async function request<T=View&{left?:boolean;offset?:number;same?:boolean}>(cmd:Command|ProfileCommand|PreferenceCommand,ctl=new AbortController(),pollTimeout?:number):Promise<T>{
    let start=Date.now()
    const action=cmd.action,room=current.current
    const claim=['create','join','rejoin'].includes(action)
@@ -149,9 +149,9 @@ function Game(){
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
-   const reply=polling?await channel?.read(body):undefined
+   const reply=polling?await channel?.read(body,pollTimeout):undefined
    if(polling&&(ctl.signal.aborted||channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
-   const timer=setTimeout(()=>ctl.abort(),polling?6500:12000)
+   const timer=setTimeout(()=>ctl.abort(),polling?pollTimeout??6500:12000)
    const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
    if(background)reads.current.add(ctl)
    try{
@@ -390,8 +390,11 @@ function Game(){
    const read=inFlight=new AbortController()
    try{
     if(!lock.current&&!document.hidden){
+     // Bound the first stalled Ultra read. Retries keep the normal timeout and backoff.
+     const ultraBot=!failures&&!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier===3&&
+      old.players.some(p=>p.bot&&p.id===(old.focus||old.active))
      const data=await request({code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
-      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read)
+      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,ultraBot?1200:undefined)
      if(inFlight===read&&!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
       if(data.code){
        shownext(data)

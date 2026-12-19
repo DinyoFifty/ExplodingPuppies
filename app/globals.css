@@ -597,7 +597,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 .reactionBar .timebar{margin:0;flex:none}
 .reactionBar .declared :is(p,small){margin:0}
 .reactionBar .row{display:flex;min-width:0}
-.reactionTray,dialog.shade[data-layer="3"] .modal,.modal:has(.readingResponse .reactChoices){
+.reactionTray,dialog.shade[data-table-sheet] .modal,.modal:has(.readingResponse .reactChoices){
  background:#09253af2;color:var(--paper);border:2px solid #45727b;box-shadow:0 4px 14px #041b3445;
  padding-bottom:14px
 }
@@ -609,8 +609,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 .reactionTray .turnStrip{margin-bottom:6px;line-height:1.15;padding:7px}
 .reactionTray .reactChoices{margin-top:6px}
 .reactionTray .pill{max-width:100%;white-space:normal}
-.reactionTray .reactChoices small,dialog.shade[data-layer="3"] .pauseDecision,.modal:has(.readingResponse .reactChoices) .readingCard>small{color:var(--aqua)}
-.reactionTray .pill,dialog.shade[data-layer="3"] :is(.option,.circle),.modal:has(.readingResponse .reactChoices) :is(.pill,.circle){color:var(--ink)}
+.reactionTray .reactChoices small,dialog.shade[data-table-sheet] .pauseDecision,.modal:has(.readingResponse .reactChoices) .readingCard>small{color:var(--aqua)}
+.reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle),.modal:has(.readingResponse .reactChoices) :is(.pill,.circle){color:var(--ink)}
 .board:has(.reactionTray){padding-bottom:calc(min(270px,50dvh) + var(--safe-bottom))}
 .board[data-dragging] .reactionTray{pointer-events:none}
 .board[data-ultra] :is(.playerchip.active .position,.arrive,.stealNotice>div){animation:none}
@@ -765,7 +765,7 @@ dialog.shade,.play dialog.shade{
 }
 dialog.shade[data-layer="2"]{z-index:40}
 dialog.shade[data-layer="3"]{z-index:50}
-dialog.shade[data-layer="3"] .modal{animation:none}
+dialog.shade[data-table-sheet] .modal{animation:none}
 dialog.shade[data-layer="4"]{z-index:60}
 dialog.shade .modal,.play dialog.shade .modal{
  min-height:0;max-height:100%;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-gutter:stable

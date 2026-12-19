@@ -3,7 +3,7 @@ import {useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
 
-type Layer={root:HTMLDialogElement;priority:number;dismiss:()=>void;focus?:HTMLElement;scroll:number}
+type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
 const layers:Layer[]=[]
 let active:Layer|undefined,original:Element|null=null
 let restoreScroll:(()=>void)|undefined
@@ -92,16 +92,16 @@ function sync(){
   if(active===next&&previous?.isConnected&&!previous.matches(':disabled'))previous.focus({preventScroll:true})
  })
 }
-export function Modal({title,close,children,wide=false,priority=1}:{title:string;close?:()=>void;children:ReactNode;wide?:boolean;priority?:number}){
+export function Modal({title,close,children,wide=false,priority=1,tableSheet=false}:{title:string;close?:()=>void;children:ReactNode;wide?:boolean;priority?:number;tableSheet?:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
  const dismiss=useRef(close),outside=useRef(false)
  useLayoutEffect(()=>{dismiss.current=close})
  useLayoutEffect(()=>{
   const root=ref.current!
-  const layer:Layer={root,priority,scroll:0,dismiss:()=>dismiss.current?.()}
+  const layer:Layer={root,priority,tableSheet,scroll:0,dismiss:()=>dismiss.current?.()}
   if(!tracking)lock()
-  // Reaction dialogs use native containment without changing Safari's root scroller.
-  if(priority!==3&&!restoreScroll)lockScroll()
+  // Table sheets use native containment without changing Safari's root scroller.
+  if(!tableSheet&&!restoreScroll)lockScroll()
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
@@ -109,15 +109,15 @@ export function Modal({title,close,children,wide=false,priority=1}:{title:string
    layers.splice(layers.indexOf(layer),1)
    sync()
    queueMicrotask(()=>{
-    if(restoreScroll&&!layers.some(l=>l.priority!==3)){
+    if(restoreScroll&&!layers.some(l=>!l.tableSheet)){
      restoreScroll()
      restoreScroll=undefined
     }
     if(!layers.length&&tracking)unlock()
    })
   }
- },[priority])
- return <dialog className="shade" data-layer={priority} ref={ref} aria-label={title}
+ },[priority,tableSheet])
+ return <dialog className="shade" data-layer={priority} data-table-sheet={tableSheet||undefined} ref={ref} aria-label={title}
   onFocusCapture={e=>{if(active&&active.root===ref.current)active.focus=e.target as HTMLElement}}
   onCancel={e=>{e.preventDefault();if(active?.root===ref.current)close?.()}}
   onPointerDown={e=>{outside.current=e.target===e.currentTarget;e.stopPropagation()}}
