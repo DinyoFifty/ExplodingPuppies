@@ -7,6 +7,7 @@ type Layer={root:HTMLDialogElement;priority:number;dismiss:()=>void;focus?:HTMLE
 const layers:Layer[]=[]
 let active:Layer|undefined,original:Element|null=null
 let restoreScroll:(()=>void)|undefined
+let tracking=false
 let backPending=false
 
 // Native dialogs make the board inert. A minimized reaction must remain
@@ -35,8 +36,7 @@ function back(){
  active?.dismiss()
  queueMicrotask(()=>{if(active)armBack()})
 }
-function lock(){
- original=document.activeElement
+function lockScroll(){
  const html=document.documentElement,body=document.body
  const before=[html.style.overflow,body.style.overflow,html.style.overscrollBehavior]
  html.style.overflow=body.style.overflow='hidden'
@@ -44,12 +44,15 @@ function lock(){
  restoreScroll=()=>{
   ;[html.style.overflow,body.style.overflow,html.style.overscrollBehavior]=before
  }
+}
+function lock(){
+ tracking=true
+ original=document.activeElement
  window.addEventListener('popstate',back)
  armBack()
 }
 function unlock(){
- restoreScroll?.()
- restoreScroll=undefined
+ tracking=false
  window.removeEventListener('popstate',back)
  try{
   if(history.state?.epDialog&&!backPending){
@@ -96,14 +99,22 @@ export function Modal({title,close,children,wide=false,priority=1}:{title:string
  useLayoutEffect(()=>{
   const root=ref.current!
   const layer:Layer={root,priority,scroll:0,dismiss:()=>dismiss.current?.()}
-  if(!layers.length&&!restoreScroll)lock()
+  if(!tracking)lock()
+  // Reaction dialogs use native containment without changing Safari's root scroller.
+  if(priority!==3&&!restoreScroll)lockScroll()
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
   return()=>{
    layers.splice(layers.indexOf(layer),1)
    sync()
-   if(!layers.length)queueMicrotask(()=>{if(!layers.length&&restoreScroll)unlock()})
+   queueMicrotask(()=>{
+    if(restoreScroll&&!layers.some(l=>l.priority!==3)){
+     restoreScroll()
+     restoreScroll=undefined
+    }
+    if(!layers.length&&tracking)unlock()
+   })
   }
  },[priority])
  return <dialog className="shade" data-layer={priority} ref={ref} aria-label={title}
