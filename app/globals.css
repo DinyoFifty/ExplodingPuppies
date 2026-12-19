@@ -609,29 +609,36 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   }
   main.home:has(.scene){position:static}
   main.home .scene{position:absolute;min-height:0}
-  /* One fixed frame keeps the HUD and scrollport on the same edge as Safari resizes. */
-  main.lobby:has(.lobbyScroll){
-   --toolbar:min(180px,30svh);position:fixed;inset:0 0 calc(-1 * var(--toolbar));
-   min-height:0;padding:0
+  /* Keep the extended canvas outside the fixed lobby scrollport. */
+  body:has(main.lobby .lobbyScroll),body:has(main.play .hand){
+   --toolbar:min(180px,30svh);position:relative;min-height:calc(100lvh + var(--toolbar))
   }
-  main.lobby:has(.lobbyScroll) .nav{position:absolute}
-  main.lobby .scene{position:absolute;top:-80px}
+  main.lobby:has(.lobbyScroll){position:static}
+  main.lobby .scene{position:absolute;min-height:0}
+  main.lobby:has(.lobbyScroll) .nav::before{background-color:transparent}
+  main.lobby:has(.lobbyScroll) .dots,main.lobby:has(.lobbyScroll) .nav::before{background-position:center top}
   main.lobby .lobbyScroll{
-   position:absolute;inset:var(--hud-height) 0 0;display:flex;flex-direction:column;
+   position:fixed;inset:var(--hud-height) 0 calc(-1 * var(--toolbar));display:flex;flex-direction:column;
    padding:0 var(--hud-inset) calc(32px + var(--safe-bottom) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
    scroll-padding-block:12px var(--toolbar)
   }
   main.lobby section.lobby{flex:none}
-  main.lobby .roster :is(.share,.tag,.roomCode){scroll-margin-block-start:4rem}
+  /* Keep the label and code together until the roster scrolls away. */
+  main.lobby .roster .share{display:contents}
+  main.lobby .roster .roomHeading{
+   position:sticky;top:0;z-index:1;background:var(--paper);text-align:center;
+   margin:-10px -12px -4px;padding:10px 12px 4px;border-radius:12px 12px 0 0
+  }
+  main.lobby .roster :is(.tag,.roomCode){scroll-margin-block-start:3rem}
+  main.lobby .roster :is(button:not(.roomCode),.manual,.playerlist){scroll-margin-block-start:6rem}
   main.lobby .playerlist{max-height:calc(4 * 46px)}
   /* Let cards pass behind Safari's controls. Matching padding keeps the same scroll range. */
   :root{--hand-clearance:var(--safe-bottom)}
   html:has(main.play .hand){overflow:hidden;scroll-padding-bottom:0}
-  body:has(main.play .hand){--toolbar:min(180px,30svh);position:relative;min-height:calc(100lvh + var(--toolbar))}
   main.play:has(.hand){
    position:static;height:calc(100dvh + var(--toolbar));padding-bottom:var(--toolbar);
-   overflow-y:auto;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
+   overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
   main.play .board{position:relative}
@@ -640,7 +647,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
-.tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint;transform:translateZ(0);clip-path:inset(0)}
+.tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}
 .tableplayers::-webkit-scrollbar,.links::-webkit-scrollbar{display:none}
 .playerchip{height:80px;transition:none}
 .chipEffects{display:flex;align-items:center;gap:5px}
@@ -680,7 +687,7 @@ dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff
  padding-bottom:var(--tray-space)
 }
 .board[data-dragging] .reactionTray{pointer-events:none}
-.board[data-ultra] .stealNotice>div{animation:none}
+.stealNotice>div.instant{animation:none}
 .board[data-dragging] .flights{visibility:hidden}
 .board .draw{height:56px;margin:10px 0 0;line-height:1.05}
 .board .risk{height:62px;grid-template-columns:minmax(0,1fr) max-content;gap:5px}

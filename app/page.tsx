@@ -19,6 +19,11 @@ import {SavedRooms} from './saved-rooms'
 import {acceptSnapshot,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
 const fastReadMs=1200
+// Compare bounded, same-step snapshots without transport metadata or HUD speed.
+// Layout, presence and queued actions can change even when the step hasn't.
+function boardContent(v:ReceivedView){
+ return JSON.stringify({...v,botTier:undefined,version:undefined,now:undefined,receivedAt:undefined,offset:undefined})
+}
 function replaceUrl(url:string){
  try{history.replaceState(null,'',url)}catch{} // Some embedded frames deny history access.
 }
@@ -42,6 +47,7 @@ function Game(){
  const [guard]=useState(guardClicks)
  function remember(o:Options){setPrefs(o);void preferences.current?.update(o)}
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
+ const [hudTier,setHudTier]=useState(0)
  const busy=!!pendingAction
  const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(()=>read('mute')!=='1'),[offline,setOffline]=useState(false)
  const [disconnected,setDisconnected]=useState(()=>typeof window!=='undefined'&&!navigator.onLine)
@@ -81,21 +87,33 @@ function Game(){
   audio.exit();cancelPaint();stopReads();lock.current=null;setPendingAction('')
   revoked.current=true;setMirror(true);setWaking(false);show('');socket.current?.stop()
  },[audio,cancelPaint,stopReads])
+ // Polling always reads current.current. A speed acknowledgement changes only
+ // the HUD. Effects sample the new pace when the next game step arrives.
+ const present=useCallback((v:ReceivedView)=>{
+  setHudTier(v.botTier??0)
+  setRoom(previous=>{
+   if(!previous||v.phase!=='play'||previous.phase!==v.phase||previous.code!==v.code||
+      previous.match!==v.match||previous.step!==v.step||previous.leaseEpoch!==v.leaseEpoch||
+      previous.me!==v.me)return v
+   if(Math.abs((previous.offset??0)-(v.offset??0))<=150&&boardContent(previous)===boardContent(v))return previous
+   return previous.botTier===v.botTier?v:{...v,botTier:previous.botTier}
+  })
+ },[])
  const paint=useCallback((v:ReceivedView,coalesce=false)=>{
   current.current=v
   if(!coalesce){
    cancelPaint()
-   setRoom(v)
+   present(v)
   }else if(frame.current===undefined){
    const flush=()=>{
     cancelPaint()
-    setRoom(current.current)
+    if(current.current)present(current.current)
    }
    frame.current=requestAnimationFrame(flush)
    // A resumed webview may defer its first animation frame.
    paintTimer.current=window.setTimeout(flush,50)
   }
- },[cancelPaint])
+ },[cancelPaint,present])
  const shownext=useCallback((next:View&{offset?:number},claim=false)=>{
    if(!next.spectator&&rooms.current?.dismissed(next.code))return
    const prev=current.current
@@ -184,7 +202,7 @@ function Game(){
     return data as T
    }finally{clearTimeout(timer);reads.current.delete(ctl)}
  },[lost])
- async function send(c:Command){
+ const send=useCallback(async (c:Command)=>{
   if(lock.current||document.hidden||!navigator.onLine||disconnected||current.current&&blocked&&!revoked.current)return
   const claim=['join','create','rejoin','spectate'].includes(c.action)
   if(!claim&&current.current&&(waking||lost(current.current))){
@@ -239,7 +257,7 @@ function Game(){
    }
    setError(e.message)
   }finally{if(lock.current===ticket){lock.current=null;setPendingAction('')}}
- }
+ },[blocked,disconnected,waking,lost,supersede,audio,request,r?.step,reset,shownext])
  useLayoutEffect(()=>{
    let live=true
    let session:ProfileSession|undefined,store:PreferenceStore|undefined
@@ -519,52 +537,15 @@ function Game(){
  },[statsView,r?.match,request,syncStats])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
  useEffect(()=>{if(modal==='prefs')audio.effect('prefs')},[modal,audio])
- const menu=home&&!resume&&!mirror&&!outdated&&(!r||r.phase==='lobby')
+ const atHome=!!home&&!resume&&!mirror&&!outdated&&!r
  useLayoutEffect(()=>{
-  if(!menu)return
-  if(r?.phase==='lobby'){
-   const list=document.querySelector<HTMLElement>('main.lobby .lobbyScroll')
-   if(!list||getComputedStyle(list).overflowY!=='auto')return
-   const card=list.querySelector('.roster'),code=card?.querySelector('.roomCode')
-   if(!card||!code)return
-   // WebKit can restore an offset after pageshow. Only settle a cut-off
-   // heading, never a rubber-band pull or a position deeper in Game setup.
-   const events=new AbortController(),options={passive:true,signal:events.signal}
-   let touching=false,timer=0
-   const restoreHeading=(animate=false)=>{
-    if(touching||list.scrollTop<=0||list.scrollTop>=list.scrollHeight-list.clientHeight)return
-    const edge=list.getBoundingClientRect().top
-    if(card.getBoundingClientRect().top>=edge||code.getBoundingClientRect().bottom<=edge)return
-    const smooth=animate&&!list.closest('.calm')&&!matchMedia('(prefers-reduced-motion: reduce)').matches
-    list.scrollTo({top:0,behavior:smooth?'smooth':'instant'})
-   }
-   const settle=()=>restoreHeading(true)
-   if('onscrollend' in window)list.addEventListener('scrollend',settle,options)
-   else{
-    // Older Safari lacks scrollend. Wait for both release and momentum to stop.
-    const idle=()=>{clearTimeout(timer);if(!touching)timer=window.setTimeout(settle,160)}
-    const touch=(e:TouchEvent)=>{touching=e.touches.length>0;idle()}
-    list.addEventListener('scroll',idle,options)
-    list.addEventListener('touchstart',touch,options)
-    list.addEventListener('touchend',touch,options)
-    list.addEventListener('touchcancel',touch,options)
-   }
-   let frame=requestAnimationFrame(()=>restoreHeading())
-   const restored=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>restoreHeading())}
-   window.addEventListener('pageshow',restored,options)
-   return ()=>{events.abort();clearTimeout(timer);cancelAnimationFrame(frame)}
-  }
+  if(!atHome)return
   const top=parseFloat(getComputedStyle(document.body).getPropertyValue('--menu-top'))
   if(!top)return
   document.body.scrollTo(0,0)
-  const align=()=>{if(window.scrollY!==top)window.scrollTo(0,top)}
-  align()
-  window.addEventListener('resize',align)
-  return ()=>{
-   window.removeEventListener('resize',align)
-   window.scrollTo(0,0)
-  }
- },[menu,r?.phase,roomCode])
+  window.scrollTo(0,top)
+  return ()=>window.scrollTo(0,0)
+ },[atHome])
  const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[request])
  function backHome(){
   if(roomCode&&!revoked.current)void request({action:'disconnect',code:roomCode}).catch(()=>{})
@@ -592,7 +573,7 @@ function Game(){
   {!r?home&&!resume?<Landing taken={code=>request<{taken:number[];playing:boolean}>({action:'pups',code})} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} speedPending={pendingAction==='botSpeed'} covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} hudTier={hudTier} speedPending={pendingAction==='botSpeed'} covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}

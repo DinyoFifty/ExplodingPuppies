@@ -153,8 +153,10 @@ export function Share({r}:{r:View}){
   try{await navigator.clipboard.writeText(value);setCopied(what)}catch{setManual(value)}
  }
  return <div className="share">
-  <div className="tag">Private room code</div>
-  <button className="roomCode" onClick={()=>copy(r.code,'code')} title="Copy room code">{r.code}{copied==='code'?<Check/>:<Copy/>}</button>
+  <div className="roomHeading">
+   <div className="tag">Private room code</div>
+   <button className="roomCode" onClick={()=>copy(r.code,'code')} title="Copy room code">{r.code}{copied==='code'?<Check/>:<Copy/>}</button>
+  </div>
   <div className="sharebtns"><button className="big mint" onClick={()=>copy(url,'link')}>{copied==='link'?<Check/>:<Link2/>}{copied==='link'?'Link copied':'Copy invite link'}</button>
   {typeof navigator!=='undefined'&&!!navigator.share&&<button className="big plain icon" aria-label="Share invite" onClick={async()=>{try{await navigator.share({title:'Exploding Puppies',text:'Join my room '+r.code,url})}catch{}}}><Share2/></button>}</div>
   {manual&&<input readOnly className="manual" value={manual} onFocus={e=>e.target.select()}/>}
