@@ -100,12 +100,26 @@ export function Modal({title,close,children,wide=false,priority=1,tableSheet=fal
   const root=ref.current!
   const layer:Layer={root,priority,tableSheet,scroll:0,dismiss:()=>dismiss.current?.()}
   if(!tracking)lock()
-  // Table sheets use native containment without changing Safari's root scroller.
-  if(!tableSheet&&!restoreScroll)lockScroll()
+  const onBoard=!!root.closest('main.play')
+  // Short sheets and the backdrop have no scroll range to contain a gesture.
+  const contain=(e:WheelEvent|TouchEvent)=>{
+   if(!e.cancelable||e.ctrlKey||('touches' in e&&e.touches.length!==1))return
+   for(const node of e.composedPath()){
+    if(node===root)break
+    if(node instanceof HTMLElement&&node.scrollHeight>node.clientHeight&&getComputedStyle(node).overflowY==='auto')return
+   }
+   e.preventDefault()
+  }
+  if(onBoard){
+   root.addEventListener('wheel',contain,{passive:false})
+   root.addEventListener('touchmove',contain,{passive:false})
+  }else if(!tableSheet&&!restoreScroll)lockScroll()
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
   return()=>{
+   root.removeEventListener('wheel',contain)
+   root.removeEventListener('touchmove',contain)
    layers.splice(layers.indexOf(layer),1)
    sync()
    queueMicrotask(()=>{

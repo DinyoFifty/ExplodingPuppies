@@ -572,20 +572,27 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 html{scrollbar-gutter:stable}
 :root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
+.tableEnd{display:none}
 @media(max-width:735px),(any-pointer:coarse){
  /* Paint through the mobile viewport, including the area beyond the hand. */
  html:has(main.play){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
  body:has(main.play){background:transparent}
  main.play .scene{position:absolute;min-height:0}
- @supports (-webkit-touch-callout:none){
-  html:has(main.play .hand){overscroll-behavior-y:none}
- }
  /* Leave room for Safari's toolbar even when the reported inset collapses. */
  :root{--toolbar:96px;--hand-clearance:calc(var(--toolbar) + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
  @supports (height:100lvh){:root{--toolbar:max(96px,100lvh - 100svh)}}
  html:has(main.play .hand){scroll-padding-bottom:var(--hand-clearance)}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
+ @supports (-webkit-touch-callout:none){
+  /* Keep artwork under Safari's controls. Only settle back after passing the hand. */
+  html:has(main.play .tableEnd[data-past]){scroll-snap-type:y proximity;scroll-padding-bottom:0}
+  main.play .tableEnd{display:block;position:absolute;top:calc(100% + 1px);width:1px;height:1px;pointer-events:none}
+  main.play:has(.hand){scroll-snap-align:end}
+  main.play:has(.hand) .scene{bottom:max(-160px,-25svh)}
+  main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
+ }
+ main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden}
@@ -619,7 +626,10 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 .reactionTray .pill{max-width:100%;white-space:normal}
 .reactionTray .reactChoices small,dialog.shade[data-table-sheet] :is(.pauseDecision,.readingCard>small){color:var(--aqua)}
 .reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle,.pill){color:var(--ink)}
-.board:has(.reactionTray){padding-bottom:calc(min(270px,50dvh) + var(--safe-bottom))}
+.board:has(.reactionTray){
+ --tray-space:max(0px,calc(var(--tray-height,min(270px,50dvh)) + 20px + var(--safe-bottom) - var(--hand-clearance,0px)));
+ padding-bottom:var(--tray-space)
+}
 .board[data-dragging] .reactionTray{pointer-events:none}
 .board[data-ultra] :is(.playerchip.active .position,.arrive,.stealNotice>div){animation:none}
 .board[data-dragging] .flights{visibility:hidden}

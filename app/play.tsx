@@ -263,7 +263,17 @@ function Reactions({r,send,busy,reading}:Props&{reading:boolean}){
  const m=!reading&&r.prompt?.kind==='block'?r.prompt:null
  const end=r.prompt?.passAt||pending.until
  const choices=useRef<HTMLDivElement>(null)
- const responding=!!m&&r.players.some(p=>p.id===r.me&&p.cursed)
+ const trayOpen=!!m
+ const responding=trayOpen&&r.players.some(p=>p.id===r.me&&p.cursed)
+ useLayoutEffect(()=>{
+  const tray=choices.current,board=tray?.closest<HTMLElement>('.board')
+  if(!tray||!board)return
+  const measure=()=>board.style.setProperty('--tray-height',tray.offsetHeight+'px')
+  measure()
+  const observer=new ResizeObserver(measure)
+  observer.observe(tray)
+  return()=>{observer.disconnect();board.style.removeProperty('--tray-height')}
+ },[trayOpen])
  useLayoutEffect(()=>{
   if(responding)choices.current?.focus({preventScroll:true})
  },[pending.until,responding])
@@ -553,6 +563,16 @@ const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive}:Tile
 export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=false,motion=true}:Props&{sound:boolean;toggle:()=>void;motion?:boolean;covered?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
+ const tableEnd=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{
+  const end=tableEnd.current
+  if(!end||!CSS.supports('-webkit-touch-callout','none'))return
+  const observer=new IntersectionObserver(entries=>{
+   end.toggleAttribute('data-past',entries[entries.length-1].isIntersecting)
+  })
+  observer.observe(end)
+  return()=>observer.disconnect()
+ },[])
  // Keep a single card pinned to its identity. Only a multi-card play depends
  // on that exact table step and the original slot numbers.
  const pinned=selected.single?r.hand.findIndex(c=>c.id===selected.single):-1
@@ -689,6 +709,7 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
   {showReaction&&r.prompt&&<Decision r={r} send={send} busy={busy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. A face-up Imploding Puppy on top is a certain hit.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
+ <div className="tableEnd" ref={tableEnd} aria-hidden="true"/>
  </>
 }
 
