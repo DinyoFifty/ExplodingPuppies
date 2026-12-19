@@ -537,15 +537,6 @@ function Game(){
  },[statsView,r?.match,request,syncStats])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
  useEffect(()=>{if(modal==='prefs')audio.effect('prefs')},[modal,audio])
- const atHome=!!home&&!resume&&!mirror&&!outdated&&!r
- useLayoutEffect(()=>{
-  if(!atHome)return
-  const top=parseFloat(getComputedStyle(document.body).getPropertyValue('--menu-top'))
-  if(!top)return
-  document.body.scrollTo(0,0)
-  window.scrollTo(0,top)
-  return ()=>window.scrollTo(0,0)
- },[atHome])
  const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[request])
  function backHome(){
   if(roomCode&&!revoked.current)void request({action:'disconnect',code:roomCode}).catch(()=>{})

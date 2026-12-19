@@ -600,15 +600,15 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
-  /* Keep the menu artwork on the outer canvas, behind both Safari bars. */
+  /* Only the artwork extends above the menu. A second, hidden window
+     offset can strand the header offscreen after focus or restoration. */
   html:has(main.home .scene,main.lobby .lobbyScroll){position:relative;overflow:hidden}
   body:has(main.home .scene){
-   --menu-top:80px;--toolbar:min(180px,30svh);
-   height:calc(100dvh + var(--menu-top) + var(--toolbar));overflow-y:auto;background:transparent;
-   padding-block:var(--menu-top) var(--toolbar);scroll-padding-block:var(--menu-top) var(--toolbar)
+   --toolbar:min(180px,30svh);position:fixed;inset:0 0 calc(-1 * var(--toolbar));
+   overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;background:transparent;
+   padding-bottom:var(--toolbar);scroll-padding-bottom:var(--toolbar)
   }
-  main.home:has(.scene){position:static}
-  main.home .scene{position:absolute;min-height:0}
+  main.home .scene{inset:-80px 0 calc(-1 * var(--toolbar))}
   /* Keep the extended canvas outside the fixed lobby scrollport. */
   body:has(main.lobby .lobbyScroll),body:has(main.play .hand){
    --toolbar:min(180px,30svh);position:relative;min-height:calc(100lvh + var(--toolbar))
