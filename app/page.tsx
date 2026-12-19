@@ -17,6 +17,7 @@ import {read,save,openProfile,ProfileSession} from './identity'
 import {SavedRooms} from './saved-rooms'
 import {acceptSnapshot,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
+const ultraReadMs=1200
 function replaceUrl(url:string){
  try{history.replaceState(null,'',url)}catch{} // Some embedded frames deny history access.
 }
@@ -149,7 +150,7 @@ function Game(){
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
-   const reply=polling?await channel?.read(body,pollTimeout):undefined
+   const reply=polling?await channel?.read(body,pollTimeout?ultraReadMs:undefined):undefined
    if(polling&&(ctl.signal.aborted||channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
    const timer=setTimeout(()=>ctl.abort(),polling?pollTimeout??6500:12000)
    const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
@@ -390,9 +391,9 @@ function Game(){
    const read=inFlight=new AbortController()
    try{
     if(!lock.current&&!document.hidden){
-     // Give Ultra retries more time on slow links without blocking a turn for 6.5s.
+     // A cold HTTP connection can take longer than the first Ultra read.
      const ultraPoll=!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier===3
-     const pollTimeout=ultraPoll?(failures?2400:1200):undefined
+     const pollTimeout=ultraPoll?(failures?4500:ultraReadMs):undefined
      const data=await request({code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
       action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,pollTimeout)
      if(inFlight===read&&!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
@@ -429,7 +430,8 @@ function Game(){
       const playing=!room.spectator&&room.phase==='play'&&room.pausedAt==null
       const pace=room.spectator?1500:playing?botPace(room).poll:1250
       const elapsed=playing&&room.botTier===3?performance.now()-started:0
-      timer=setTimeout(poll,failures?retryDelay(failures-1):Math.max(0,pace-elapsed))
+      const interval=failures?retryDelay(failures-1):pace
+      timer=setTimeout(poll,Math.max(0,interval-elapsed))
      }
     }
    }
