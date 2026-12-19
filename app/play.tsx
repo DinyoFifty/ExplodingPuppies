@@ -1,5 +1,5 @@
 'use client'
-import {memo,useEffect,useLayoutEffect,useState,useRef} from 'react'
+import {memo,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
 import {createPortal} from 'react-dom'
@@ -258,26 +258,40 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
   </div>}
  </div>
 }
-const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boolean}){
- const pending=r.pending!
- const name=(id:string)=>r.me===id?'You':r.players.find(q=>q.id===id)?.name
- const m=!reading&&r.prompt?.kind==='block'?r.prompt:null
- const end=r.prompt?.passAt||pending.until
+// The board and the open history dialog share the same response controls.
+// Only the copy in the active surface is mounted.
+export function ReactionTray({r,send,busy}:Props){
+ const m=r.prompt!
  const choices=useRef<HTMLDivElement>(null)
- const trayOpen=!!m
- const responding=trayOpen&&r.players.some(p=>p.id===r.me&&p.cursed)
+ const responding=r.players.some(p=>p.id===r.me&&p.cursed)
  useLayoutEffect(()=>{
-  const tray=choices.current,board=tray?.closest<HTMLElement>('.board')
+  const tray=choices.current,board=tray?.closest('main.play')?.querySelector<HTMLElement>('.board')
   if(!tray||!board)return
   const measure=()=>board.style.setProperty('--tray-height',tray.offsetHeight+'px')
   measure()
   const observer=new ResizeObserver(measure)
   observer.observe(tray)
   return()=>{observer.disconnect();board.style.removeProperty('--tray-height')}
- },[trayOpen])
+ },[])
  useLayoutEffect(()=>{
   if(responding)choices.current?.focus({preventScroll:true})
- },[m?.until,responding])
+ },[m.until,responding])
+ return <div className="reactionTray" ref={choices} tabIndex={-1} role="group" aria-label={m.title}>
+   {(r.attacked||r.pending?.cards.some(k=>['attack','self','personal','haunt','reverse','skip','super','clone'].includes(k)))&&<TurnStrip r={r}/>}
+   <div className="reactionText"><strong>{m.desc}</strong><Clock key={m.passAt||m.until} r={r} until={m.passAt||m.until}/></div>
+   <div className="reactChoices">
+    {m.options.length===1&&<small>You have no playable Nope. You can pass now or wait.</small>}
+    {m.options.map(o=><button key={o.v} disabled={busy} className={'pill '+(o.card||o.v==='blind'?'gold':'')} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
+     {o.card&&<CardArt k={o.card}/>}{o.label}
+    </button>)}
+   </div>
+ </div>
+}
+const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boolean}){
+ const pending=r.pending!
+ const name=(id:string)=>r.me===id?'You':r.players.find(q=>q.id===id)?.name
+ const m=!reading&&r.prompt?.kind==='block'?r.prompt:null
+ const end=r.prompt?.passAt||pending.until
  const blocked=pending.n%2===1
  return <div className={'reactionBar '+(m?'respond':'')}>
    <div className="row">
@@ -288,16 +302,7 @@ const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boo
     </div>
     <Clock r={r} until={end}/>
    </div>
-   {m&&<div className="reactionTray" ref={choices} tabIndex={-1} role="group" aria-label={m.title}>
-    {(r.attacked||pending.cards.some(k=>['attack','self','personal','haunt','reverse','skip','super','clone'].includes(k)))&&<TurnStrip r={r}/>}
-    <strong>{m.desc}</strong>
-    <div className="reactChoices">
-    {m.options.length===1&&<small>You have no playable Nope. You can pass now or wait.</small>}
-    {m.options.map(o=><button key={o.v} disabled={busy} className={'pill '+(o.card||o.v==='blind'?'gold':'')} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
-     {o.card&&<CardArt k={o.card}/>}{o.label}
-    </button>)}
-    </div>
-   </div>}
+   {m&&<ReactionTray r={r} send={send} busy={busy}/>}
    <Timebar key={end} end={deadline(r,end)}/>
  </div>
 })
@@ -313,9 +318,9 @@ function StealResult({r,s,history=false}:{r:View;s:Steal;history?:boolean}){
   <CardArt k={s.card}/>
   <span>
    <small>{history?'Turn '+s.turn:<><LockKeyhole size={13}/>Private</>} · {s.kind==='two'?'Two':'Three'} of a Kind</small>
-   {miss?(mine?<>{other} didn’t have {card}. You took nothing.</>:<>{other} asked for {card}. You lost nothing.</>):
+   <span className="stealDetail">{miss?(mine?<>{other} didn’t have {card}. You took nothing.</>:<>{other} asked for {card}. You lost nothing.</>):
     mine?<>You took {card} from {other}{tower?'’s Tower':''}.</>:
-    tower?<>{other} took {card} from your Tower.</>:<>{other} took your {card}.</>}
+    tower?<>{other} took {card} from your Tower.</>:<>{other} took your {card}.</>}</span>
   </span>
  </span>
 }
@@ -564,7 +569,7 @@ const DiscardFace=memo(function DiscardFace({card,revive,ultra}:{card:Key;revive
  return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
 })
 
-export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=false,motion=true,effect,speedPending,hudTier=r.botTier??0}:Props&{hudTier?:number;effect:GameAudio['effect'];speedPending:boolean;sound:boolean;toggle:()=>void;motion?:boolean;covered?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
+export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=false,historyReaction=false,motion=true,effect,speedPending,hudTier=r.botTier??0}:Props&{hudTier?:number;effect:GameAudio['effect'];speedPending:boolean;sound:boolean;toggle:()=>void;motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
  // Keep a single card pinned to its identity. Only a multi-card play depends
@@ -605,13 +610,14 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
   return tiles.findIndex(t=>t.cardId===card?.dataset.cardId)
  }
  const scroll=useRef<HTMLDivElement>(null)
- useEffect(()=>{
+ const centerPlayer=useEffectEvent(()=>{
    // Center only the player strip. Scrolling the page pulls readers away from their hand.
    const strip=scroll.current,chip=strip?.querySelector('.active')
    if(!strip||!chip||strip.scrollWidth<=strip.clientWidth)return
    const a=strip.getBoundingClientRect(),b=chip.getBoundingClientRect()
    strip.scrollBy({left:b.left-a.left+(b.width-a.width)/2,behavior:r.botTier===3||strip.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
- },[r.active])
+ })
+ useEffect(()=>{centerPlayer()},[r.active])
  // The server serializes Alter/Potluck and queued NOW actions. Keep an
  // interrupted private choice mounted until its window resumes or expires.
  const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'
@@ -619,20 +625,19 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
  const [suspended,hold]=useState(choice)
  if(!reaction&&(suspended?.kind!==choice?.kind||suspended?.until!==choice?.until))hold(choice)
  const decision=choice??(reaction?suspended:null)
- const overlay=reaction&&(covered||tip||decision)&&(!inspect||decision)
- const showReaction=reaction&&(!inspect||!!decision)&&(overlay||r.prompt?.kind==='watch')
+ const showReaction=reaction&&(!!decision||!inspect&&!historyReaction&&(covered||tip||r.prompt?.kind==='watch'))
  const receiver=(id:string)=>id===r.me?'you':r.players.find(q=>q.id===id)?.name
  const claim=active.claim
  const transfer=claim&&!r.waiting?(mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(claim.by)+', even if it explodes.':''
  const winnerTurn=r.waiting|| (mine?'Your turn':active.name+'’s turn')
  const deadCards=Array.from(new Set(r.hand.map(c=>c.k).filter(k=>isQueuedAction(k)||['nope','watch'].includes(k))))
  const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,r.revive)).join(', '):'You’re out. A Zombie Defuse can bring you back.'
- const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play a teal card or match a gold one. Draw to end your turn.'):r.waiting?'Waiting for the current move to finish.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
+ const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
  return <>
  <Header room={r} show={show} sound={sound} toggle={toggle}>
   {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} tier={hudTier} send={send} busy={busy}/>}
  </Header>
- <section className="board" data-dragging={dragging||undefined}>
+ <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
   <Flights r={r} paused={!motion||dragging||covered||r.botTier===3&&!!r.prompt}/>
   <div className="tableplayers" ref={scroll}>
   {r.players.map((p,i)=><button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
@@ -644,7 +649,7 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
    </button>)}
   </div>
   <div className="turnSlot">
-   {r.pending?<Reactions r={r} send={send} busy={actionBusy} reading={!!inspect||!!showReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
+   {r.pending?<Reactions r={r} send={send} busy={actionBusy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
     <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
    </div>}
   </div>

@@ -5,8 +5,8 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces} from '../game/model.ts'
 
-const {Board,Reveals,HistoryPanel}=await tsImport('../app/play.tsx',import.meta.url)
-const {Avatar,DeckList}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Board,Reveals,HistoryPanel,ReactionTray}=await tsImport('../app/play.tsx',import.meta.url)
+const {Avatar,DeckList,Modal}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
 const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
@@ -61,6 +61,26 @@ test('The host can still respond to a Nope window at every speed',()=>{
   assert.match(html,/>Pass</)
   assert.match(html,/class="timebar"/)
  }
+})
+test('Reading game history keeps one Nope dock and the original auto-pass deadline',()=>{
+ const now=Date.now(),until=now+10000
+ const pending={who:'a',name:'Skip',cards:['skip'],n:0,until}
+ const prompt={kind:'block',title:'Play a Nope?',until,passAt:now+4000,options:[{v:'nope',label:'Nope',card:'nope'},{v:'pass',label:'Pass'}]}
+ const r={...table,history:['skip'],players:[{...human,dead:false},...bots],pending,prompt,now,receivedAt:now}
+ const covered=render(Board,{r,covered:true,historyReaction:true})
+ assert.doesNotMatch(covered,/class="reactionTray"|class="decision"|Resume Play a Nope/)
+ const history=render(Modal,{title:'Game history',children:createElement(HistoryPanel,{r}),dock:createElement(ReactionTray,{r})})
+ for(const html of [board(r),history]){
+  assert.equal(html.match(/class="reactionTray"/g)?.length,1)
+  const dock=html.split('class="reactionTray"')[1]
+  assert.match(dock,/0:04/)
+  assert.match(dock,/>Nope</)
+  assert.match(dock,/>Pass</)
+ }
+ assert.match(history,/class="historyScroll"/)
+ const otherSheet=render(Board,{r,covered:true})
+ assert.match(otherSheet,/class="decision"/)
+ assert.doesNotMatch(otherSheet,/class="reactionTray"/)
 })
 test('Three of a kind filters stale options by the active packs and rule switches',()=>{
  const options=Object.keys(cards).map((card,i)=>({card,label:label(card,true),v:String(i)}))

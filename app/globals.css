@@ -270,7 +270,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 /* Keep the card and its button still when the response area opens and closes. */
 .shade:has(.readingCard){align-items:start;padding-top:max(4dvh,calc(50dvh - 340px))}
 .readingCard .facepair .face:only-child{max-width:min(132px,20dvh)}
-.readingCard :is(p,small),.explain :is(p,small),.decklist p,.decision .intro p,.reactionTray>strong{text-wrap:balance}
+.readingCard :is(p,small),.explain :is(p,small),.decklist p,.decision .intro p,.reactionText strong{text-wrap:balance}
 .readingCard select{width:100%;margin-bottom:8px}
 .readingCard .big{margin:4px 0 12px}
 .readingCard small{display:block;color:var(--teal);font-weight:850}
@@ -614,6 +614,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main:has(.scene){position:static}
   main .scene{position:absolute;min-height:0}
   main.home .dots{mask-image:none}
+  /* Continue the dotted glass above the fixed controls under Safari's status bar. */
+  main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
   /* Opening a saved room must not inherit the title screen's scroll position. */
   body:has(main.home .scene),
   :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
@@ -646,6 +648,12 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   }
   main.play .board{position:relative}
   main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
+  /* Match the extra canvas under Safari's controls. Keep the panel itself
+     centered in the visible viewport and freeze only the covered board. */
+  main.play:has(.hand):has(dialog.shade[open]){overflow-y:hidden}
+  main.play:has(.hand) dialog.shade{
+   height:calc(100dvh + var(--toolbar));padding-bottom:calc(var(--sheet-bottom) + var(--toolbar))
+  }
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
 }
@@ -681,11 +689,13 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 dialog.shade[data-table-sheet] .modal:has(.decision,.reactChoices){background-color:#09253ae0}
 dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff3d6f0}
 .reactionTray .turnStrip{margin-bottom:6px;line-height:1.15;padding:7px}
+.reactionText{display:flex;align-items:center;gap:8px;text-align:left;line-height:1.25}
+.reactionText strong{flex:1;overflow-wrap:anywhere}
 .reactionTray .reactChoices{margin-top:6px}
 .reactionTray .pill{max-width:100%;white-space:normal}
 .reactionTray .reactChoices small,dialog.shade[data-table-sheet] :is(.pauseDecision,.readingCard>small){color:var(--aqua)}
 .reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle,.pill){color:var(--ink)}
-.board:has(.reactionTray){
+.board:has(.reactionTray),.board[data-history-reaction]{
  --tray-space:max(0px,calc(var(--tray-height,min(270px,50dvh)) + 20px + var(--safe-bottom) - var(--hand-clearance,0px)));
  padding-bottom:var(--tray-space)
 }
@@ -701,9 +711,10 @@ dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff
 .activitySlot .stealNotice{position:static;margin:0}
 .activitySlot .stealNotice>div{height:var(--activity)}
 .activitySlot .stealResult .cardArt{width:40px}
-.activitySlot .stealResult>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.activitySlot .stealResult small{white-space:nowrap}
-.activitySlot .stealOpen{padding:5px 9px}
+.activitySlot .stealResult>span{min-width:0;line-height:1.1}
+.activitySlot .stealResult small{white-space:nowrap;overflow:hidden}
+.activitySlot .stealDetail{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-wrap:balance}
+.activitySlot .stealOpen{padding:0 9px}
 .handtitle{align-items:center}
 .arrangeHint{white-space:nowrap}
 .arrangeHint>span:first-child{min-width:0}
@@ -743,6 +754,17 @@ main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
 .decisionFooter,.modal .prefsave{position:sticky;z-index:2;bottom:calc(-24px - var(--safe-bottom));padding:8px 0 calc(14px + var(--safe-bottom));background:var(--paper)}
 .decisionFooter .big{margin-top:4px}
 .modal .pauseDecision{min-height:44px}
+/* Keep position shortcuts and confirmation in flow, even if text scaling
+   or a short viewport makes the placement panel scroll. */
+.insertion+.decisionFooter{position:static;background:none;padding:8px 0 4px}
+@media(max-height:780px),(max-width:480px){
+ .modal:has(.insertion){padding-block:14px}
+ .modal:has(.insertion) :is(.modalHead,.turnStrip,.intro){margin-bottom:10px}
+ .decision:has(.insertion) .facepair{margin:8px auto 14px}
+ .decision:has(.insertion) .face:only-child{max-width:clamp(56px,calc(50dvh - 220px),112px)}
+ .insertion input{display:block;margin:3px 0 6px}
+ .decision:has(.insertion) .pauseDecision{margin-top:6px}
+}
 .modal:has(.historyPanel){display:flex;flex-direction:column;height:min(720px,86dvh);overflow:hidden;padding-bottom:calc(8px + var(--safe-bottom))}
 .modal:has(.historyPanel) .modalHead{flex:none;margin-bottom:10px}
 .historyPanel{min-height:0;display:flex;flex-direction:column;flex:1}
@@ -772,6 +794,9 @@ main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
  .turnStrip strong{font-size:.96rem}
 }
 @media(max-width:380px){
+ .activitySlot .stealResult small{font-size:.75rem}
+ .activitySlot .stealResult small svg{display:none}
+ .activitySlot .stealOpen{padding-inline:6px}
  .handtitle{gap:4px}
  .handtitle h3{font-size:1.15rem}
  .handtitle .glass{padding:0 6px;font-size:.8rem}
@@ -853,16 +878,15 @@ dialog.shade[data-layer="4"]{z-index:60}
 dialog.shade .modal,.play dialog.shade .modal{
  min-height:0;max-height:100%;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-gutter:stable
 }
-/* Let gestures on the shade scroll the board. Only the panel and tint stay fixed. */
-.play .board>dialog.shade[aria-modal=true]{
- position:absolute;inset:calc(-1 * var(--hud-height)) calc(50% - 50vw) 0;
- width:auto;height:auto;min-height:100dvh;background:none;overflow:visible;overscroll-behavior:auto
+/* A dock leaves the board scrollable. A native dialog owns scrolling
+   until it closes, including when a reaction arrives during history. */
+html:has(main.play dialog.shade[open]){overflow:hidden}
+dialog.shade:has(.historyPanel){animation:none}
+dialog.shade:has(>.reactionTray){
+ grid-template-rows:minmax(0,1fr) auto;row-gap:12px;
+ --sheet-bottom:calc(10px + var(--safe-bottom))
 }
-.play .board>dialog.shade[aria-modal=true]::before{content:"";position:fixed;inset:0;background:#03131fd9;pointer-events:none}
-.play .board>dialog.shade[aria-modal=true] .modal{
- position:fixed;inset:var(--sheet-top) var(--sheet-right) var(--sheet-bottom) var(--sheet-left);margin:auto;height:fit-content;
- max-width:calc(100vw - var(--sheet-left) - var(--sheet-right));max-height:calc(100dvh - var(--sheet-top) - var(--sheet-bottom))
-}
+dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dvh}
 .modal .modalHead button,.modal .pup{flex:none}
 .modal :is(.playerLabel strong,.playerLabel small,.playerline strong,.turnStrip strong,.orderline strong,.option>span,.modalHead h2){
  white-space:normal;overflow:visible;overflow-wrap:anywhere;unicode-bidi:isolate

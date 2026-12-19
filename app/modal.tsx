@@ -3,7 +3,7 @@ import {useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
 
-type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;boardPrompt:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
+type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
 const layers:Layer[]=[]
 let active:Layer|undefined,original:Element|null=null
 let restoreScroll:(()=>void)|undefined
@@ -83,12 +83,7 @@ function sync(){
  for(const fn of changes)fn()
  if(!next)return
  const root=next.root,previous=next.focus
- // A top-layer dialog cuts off the board's native scroll chain in WebKit.
- // Keep the prompt in the board and retain the same focus trap and tap shield.
- if(next.boardPrompt){
-  root.setAttribute('aria-modal','true')
-  root.show()
- }else root.showModal()
+ root.showModal()
  const box=root.firstElementChild as HTMLElement
  box.focus({preventScroll:true})
  box.scrollTop=next.scroll
@@ -97,17 +92,15 @@ function sync(){
   if(active===next&&previous?.isConnected&&!previous.matches(':disabled'))previous.focus({preventScroll:true})
  })
 }
-export function Modal({title,close,children,wide=false,priority=1,tableSheet=false}:{title:string;close?:()=>void;children:ReactNode;wide?:boolean;priority?:number;tableSheet?:boolean}){
+export function Modal({title,close,children,dock,wide=false,priority=1,tableSheet=false}:{title:string;close?:()=>void;children:ReactNode;dock?:ReactNode;wide?:boolean;priority?:number;tableSheet?:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
  const dismiss=useRef(close),outside=useRef(false)
  useLayoutEffect(()=>{dismiss.current=close})
  useLayoutEffect(()=>{
   const root=ref.current!
   const board=root.closest('main.play')
-  const boardPrompt=!!(board&&root.querySelector('.decision')&&getComputedStyle(board).overflowY==='auto')
-  const layer:Layer={root,priority,tableSheet,boardPrompt,scroll:0,dismiss:()=>dismiss.current?.()}
+  const layer:Layer={root,priority,tableSheet,scroll:0,dismiss:()=>dismiss.current?.()}
   if(!tracking)lock()
-  const boundary=boardPrompt?root.firstElementChild as HTMLElement:root
   // Short sheets and the backdrop have no scroll range to contain a gesture.
   const contain=(e:WheelEvent|TouchEvent)=>{
    if(!e.cancelable||e.ctrlKey||('touches' in e&&e.touches.length!==1))return
@@ -123,15 +116,15 @@ export function Modal({title,close,children,wide=false,priority=1,tableSheet=fal
    e.preventDefault()
   }
   if(board){
-   boundary.addEventListener('wheel',contain,{passive:false})
-   boundary.addEventListener('touchmove',contain,{passive:false})
+   root.addEventListener('wheel',contain,{passive:false})
+   root.addEventListener('touchmove',contain,{passive:false})
   }else if(!tableSheet&&!restoreScroll)lockScroll()
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
   return()=>{
-   boundary.removeEventListener('wheel',contain)
-   boundary.removeEventListener('touchmove',contain)
+   root.removeEventListener('wheel',contain)
+   root.removeEventListener('touchmove',contain)
    layers.splice(layers.indexOf(layer),1)
    sync()
    queueMicrotask(()=>{
@@ -171,5 +164,6 @@ export function Modal({title,close,children,wide=false,priority=1,tableSheet=fal
    <div className="modalHead"><h2>{title}</h2>{close&&<button className="circle little" aria-label="Close" onClick={close}><X/></button>}</div>
    {children}
   </div>
+  {dock}
  </dialog>
 }

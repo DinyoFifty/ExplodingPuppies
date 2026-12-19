@@ -6,7 +6,7 @@ import {botPace,normalizeCode,type View,type Command,type Stats,type Recent,type
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {cueSound} from './effects'
-import {Board,Spectator,Reveals,HistoryPanel,Winner,outFor,type ReceivedView} from './play'
+import {Board,Spectator,Reveals,HistoryPanel,ReactionTray,Winner,outFor,type ReceivedView} from './play'
 import {Preferences} from './preferences'
 import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
 import {PreferenceStore} from './preference-store'
@@ -202,6 +202,7 @@ function Game(){
     return data as T
    }finally{clearTimeout(timer);reads.current.delete(ctl)}
  },[lost])
+ const step=r?.step
  const send=useCallback(async (c:Command)=>{
   if(lock.current||document.hidden||!navigator.onLine||disconnected||current.current&&blocked&&!revoked.current)return
   const claim=['join','create','rejoin','spectate'].includes(c.action)
@@ -219,7 +220,7 @@ function Game(){
    // Bind the tap to the decision the user saw, even if a bot-only
    // render is waiting for the next animation frame.
    const numbered=prev?.leaseEpoch&&!claim&&!prev.spectator
-   const data=await request({code:prev?.code,step:r?.step,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,
+   const data=await request({code:prev?.code,step,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,
     actionSeq:numbered?++actions.current:undefined})
    if(lock.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
    if(c.action==='forget'||c.action==='leave'){
@@ -257,7 +258,7 @@ function Game(){
    }
    setError(e.message)
   }finally{if(lock.current===ticket){lock.current=null;setPendingAction('')}}
- },[blocked,disconnected,waking,lost,supersede,audio,request,r?.step,reset,shownext])
+ },[blocked,disconnected,waking,lost,supersede,audio,request,step,reset,shownext])
  useLayoutEffect(()=>{
    let live=true
    let session:ProfileSession|undefined,store:PreferenceStore|undefined
@@ -545,6 +546,8 @@ function Game(){
  const close=()=>show('')
  const input={onKeyDownCapture:stopRepeat,onClickCapture:guard}
  const unavailable=busy||blocked
+ const historyOpen=['history','breakdown','discard'].includes(modal)
+ const historyReaction=historyOpen&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&r.prompt?.kind==='block'
  if(outdated)return <main><section className="paper finish">
   <h2>Game updated</h2><p>Reload to use the new version and reconnect.</p>
   <button className="big gold" onClick={()=>location.reload()}>Reload room</button>
@@ -564,9 +567,10 @@ function Game(){
   {!r?home&&!resume?<Landing taken={code=>request<{taken:number[];playing:boolean}>({action:'pups',code})} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} hudTier={hudTier} speedPending={pendingAction==='botSpeed'} covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} hudTier={hudTier} speedPending={pendingAction==='botSpeed'} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
-  {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
+  {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
+   dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable&&pendingAction!=='botSpeed'}/>}>
    {modal==='help'&&<Help r={r}/>}
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
    {modal==='review'&&(stats?<Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
@@ -579,7 +583,7 @@ function Game(){
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
-   {r&&['history','breakdown','discard'].includes(modal)&&<HistoryPanel r={r} section={modal} key={r.match}/>}
+   {r&&historyOpen&&<HistoryPanel r={r} section={modal} key={r.match}/>}
    {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
     {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
     {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left{p.dead?' · Inactive':''}</small>}
