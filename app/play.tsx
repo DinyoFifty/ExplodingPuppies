@@ -82,15 +82,6 @@ function TargetPicker({r,title,players,chosen,tower,pick}:Targets){
  </>
 }
 function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
- // Give the last ultra-speed flight one frame sequence to finish. Never
- // hold a reaction, an emergency save or a nearly expired decision.
- const [settling,settle]=useState(()=>typeof window!=='undefined'&&r.botTier===3&&!['watch','block','danger'].includes(m.kind)&&
-  (r.untimed||remainingMs(deadline(r,m.until),0)>5000))
- useEffect(()=>{
-  if(!settling)return
-  const timer=window.setTimeout(()=>settle(false),120)
-  return ()=>window.clearTimeout(timer)
- },[settling])
  const [minimized,minimize]=useState(false)
  const [order,setOrder]=useState(m.cards?.map((_,i)=>i)||[])
  const [pos,setPos]=useState(0)
@@ -102,7 +93,6 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  const insert=m.kind==='insert',sort=m.kind==='order',reaction=m.kind==='block'||m.kind==='watch'
  const choose=(v:string)=>send({action:'choose',step:r.step,v,order,window:m.until})
  function move(i:number,d:number){const x=order.slice();[x[i],x[i+d]]=[x[i+d],x[i]];setOrder(x)}
- if(settling)return null
  const targets=m.kind==='revive'||m.kind==='target'
  if(minimized){
   if(!reaction&&(r.prompt?.kind==='block'||r.prompt?.kind==='watch'))return null
@@ -625,7 +615,7 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
   {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} send={send} busy={busy}/>}
  </Header>
  <section className="board" data-ultra={r.botTier===3||undefined} data-dragging={dragging||undefined}>
-  <Flights r={r} paused={!motion||dragging||covered}/>
+  <Flights r={r} paused={!motion||dragging||covered||r.botTier===3&&!!r.prompt}/>
   <div className="tableplayers" ref={scroll}>
   {r.players.map((p,i)=><button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
     <span className="position"><Avatar dog={p.dog}/><b>{(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1}</b></span><span><strong title={p.name}>{p.id===r.me?'You':p.name}</strong>

@@ -61,8 +61,10 @@ function Game(){
  // Authoritative state advances immediately. Only bot-only paints may wait
  // for the next frame. A response, room switch or reset supersedes that frame.
  const frame=useRef<number|undefined>(undefined)
+ const paintTimer=useRef<number|undefined>(undefined)
  const cancelPaint=useCallback(()=>{
   if(frame.current!==undefined)cancelAnimationFrame(frame.current)
+  window.clearTimeout(paintTimer.current)
   frame.current=undefined
  },[])
  useEffect(()=>cancelPaint,[cancelPaint])
@@ -76,10 +78,13 @@ function Game(){
    cancelPaint()
    setRoom(v)
   }else if(frame.current===undefined){
-   frame.current=requestAnimationFrame(()=>{
-    frame.current=undefined
+   const flush=()=>{
+    cancelPaint()
     setRoom(current.current)
-   })
+   }
+   frame.current=requestAnimationFrame(flush)
+   // A resumed webview may defer its first animation frame.
+   paintTimer.current=window.setTimeout(flush,50)
   }
  },[cancelPaint])
  const shownext=useCallback((next:View&{offset?:number},claim=false)=>{
@@ -133,7 +138,7 @@ function Game(){
    setSaved(rooms.current!.list())
    setHome({...identity.current!.latest(),initial:''})
  },[audio,cancelPaint,stopReads])
- const request=useCallback(async function request<T=View&{left?:boolean;offset?:number;same?:boolean}>(cmd:Command|ProfileCommand|PreferenceCommand):Promise<T>{
+ const request=useCallback(async function request<T=View&{left?:boolean;offset?:number;same?:boolean}>(cmd:Command|ProfileCommand|PreferenceCommand,ctl=new AbortController()):Promise<T>{
    let start=Date.now()
    const action=cmd.action,room=current.current
    const claim=['create','join','rejoin'].includes(action)
@@ -145,8 +150,8 @@ function Game(){
    const seq=sequence.current
    const channel=socket.current
    const reply=polling?await channel?.read(body):undefined
-   if(polling&&(channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
-   const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),polling?6500:12000)
+   if(polling&&(ctl.signal.aborted||channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
+   const timer=setTimeout(()=>ctl.abort(),polling?6500:12000)
    const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
    if(background)reads.current.add(ctl)
    try{
@@ -193,7 +198,7 @@ function Game(){
    }else if(data.code){
     if(c.action==='join'||c.action==='create')rooms.current!.joined(data.code)
     shownext(data,claim)
-    if(c.action==='botSpeed')window.dispatchEvent(new Event('ep-pace'))
+    if(c.action==='botSpeed'||data.botTier===3&&['draw','play','choose'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
    setOffline(false)
    return true
@@ -374,19 +379,20 @@ function Game(){
  useEffect(()=>{
   if(!roomCode||mirror||outdated)return
   const channel=socket.current=new RoomSocket(roomCode)
-  let stop=false,timer:ReturnType<typeof setTimeout>,inFlight=false,failures=0,hidden=false,full=true
+  let stop=false,timer:ReturnType<typeof setTimeout>,inFlight:AbortController|undefined,failures=0,hidden=false,full=true
   const poll=async()=>{
    if(stop||hidden||inFlight||revoked.current)return
    clearTimeout(timer)
    const old=current.current
    if(!old)return
    const seq=sequence.current
+   const started=performance.now()
+   const read=inFlight=new AbortController()
    try{
     if(!lock.current&&!document.hidden){
-     inFlight=true
      const data=await request({code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
-      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle})
-     if(!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
+      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read)
+     if(inFlight===read&&!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
       if(data.code){
        shownext(data)
        full=false
@@ -402,7 +408,7 @@ function Game(){
      }
     }
    }catch(e){
-    if(stop||seq!==sequence.current||current.current!==old||lock.current||revoked.current)return
+    if(inFlight!==read||stop||seq!==sequence.current||current.current!==old||lock.current||revoked.current)return
     if(e instanceof RequestError&&e.superseded){supersede();return}
     if(e instanceof RequestError&&([403,404,410,422].includes(e.status)||old.spectator&&e.status===400)){
      if(!old.spectator)rooms.current!.drop(roomCode,e.status===410)
@@ -412,39 +418,52 @@ function Game(){
      if(failures>=retryLimit){setExhausted(true);channel.stop()}
     }
    }finally{
-    inFlight=false
-    const room=current.current
-    if(!stop&&!hidden&&!revoked.current&&room&&failures<retryLimit){
-     const pace=room.spectator?1500:room.phase==='play'&&room.pausedAt==null?botPace(room).poll:1250
-     timer=setTimeout(poll,seq!==sequence.current?0:failures?retryDelay(failures-1):pace)
+    // A superseded read must never unlock or reschedule the new poll.
+    if(inFlight===read&&!stop&&seq===sequence.current){
+     inFlight=undefined
+     const room=current.current
+     if(!hidden&&!revoked.current&&room&&failures<retryLimit){
+      const playing=!room.spectator&&room.phase==='play'&&room.pausedAt==null
+      const pace=room.spectator?1500:playing?botPace(room).poll:1250
+      const elapsed=playing&&room.botTier===3?performance.now()-started:0
+      timer=setTimeout(poll,failures?retryDelay(failures-1):Math.max(0,pace-elapsed))
+     }
     }
    }
   }
+  function cancelPoll(){
+   clearTimeout(timer)
+   inFlight?.abort();inFlight=undefined
+  }
   function hide(){
    if(hidden||stop)return
-   hidden=true;sequence.current++;clearTimeout(timer);channel.stop();cancelPaint()
+   hidden=true;sequence.current++;cancelPoll();channel.stop();cancelPaint()
    const room=current.current
    if(room&&!room.spectator&&!lost(room))void request({action:'disconnect',code:roomCode}).catch(()=>{})
   }
   function paceChanged(){
-   if(stop||hidden||inFlight||failures)return
-   clearTimeout(timer)
+   if(stop||hidden||failures)return
+   // The acknowledged action already superseded the previous view.
+   cancelPoll()
    timer=setTimeout(poll,0)
   }
   function drop(){
-   sequence.current++;clearTimeout(timer);channel.stop();stopReads();cancelPaint();audio.cancel()
+   sequence.current++;cancelPoll();channel.stop();stopReads();cancelPaint();audio.cancel()
    hidden=true;full=true;setOffline(true)
   }
-  function wake(){
+  function wake(event?:Event){
    if(document.hidden||stop||revoked.current||!navigator.onLine)return
    if(hidden)sequence.current++
+   else if(event?.type==='resume'){sequence.current++;cancelPoll();channel.stop();cancelPaint()}
    hidden=false;full=true;failures=0;channel.retry();setExhausted(false);setWaking(true);void poll()
   }
   const visible=()=>document.hidden?hide():wake()
   if(!navigator.onLine)drop()
   else if(document.hidden)hide()
-  else timer=setTimeout(poll,400)
+  else timer=setTimeout(poll,current.current?.phase==='play'&&current.current.botTier===3&&!current.current.spectator?0:400)
   document.addEventListener('visibilitychange',visible)
+  document.addEventListener('freeze',hide)
+  document.addEventListener('resume',wake)
   window.addEventListener('pagehide',hide)
   window.addEventListener('pageshow',wake)
   window.addEventListener('offline',drop)
@@ -452,9 +471,11 @@ function Game(){
   window.addEventListener('ep-pace',paceChanged)
   window.addEventListener('ep-retry',wake)
   return()=>{
-   stop=true;clearTimeout(timer);channel.stop()
+   stop=true;cancelPoll();channel.stop()
    if(socket.current===channel)socket.current=null
    document.removeEventListener('visibilitychange',visible)
+   document.removeEventListener('freeze',hide)
+   document.removeEventListener('resume',wake)
    window.removeEventListener('pagehide',hide)
    window.removeEventListener('pageshow',wake)
    window.removeEventListener('offline',drop)
