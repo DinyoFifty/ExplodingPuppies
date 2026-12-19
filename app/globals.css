@@ -572,6 +572,11 @@ html{scrollbar-gutter:stable}
 :root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
+ /* Scroll the dotted scene with the table so Safari can't clip it at the toolbar. */
+ main.play .scene{position:absolute;min-height:0}
+ :is(html,body):has(main.play[data-palette="indigo"]){background-color:#243865}
+ :is(html,body):has(main.play[data-palette="forest"]){background-color:#144643}
+ :is(html,body):has(main.play[data-palette="lagoon"]){background-color:#103e50}
  /* Leave room for Safari's toolbar even when the reported inset collapses. */
  :root{--toolbar:96px;--hand-clearance:calc(var(--toolbar) + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
  @supports (height:100lvh){:root{--toolbar:max(96px,100lvh - 100svh)}}
