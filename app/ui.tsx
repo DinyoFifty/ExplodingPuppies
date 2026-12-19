@@ -64,6 +64,40 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  const full=used.length>=capacity()
  function rename(nickname:string){setName(nickname);edit({nickname});setWarn('')}
  const nameBox=useRef<HTMLInputElement>(null)
+ useEffect(()=>{
+  const main=nameBox.current?.closest('main')
+  const viewport=window.visualViewport
+  if(!main||!viewport)return
+  // Safari normally pans the field into view. Compensate only for the
+  // remaining overlap, including the keyboard accessory bar.
+  let lift=0,frame=0
+  const update=()=>{
+   const input=document.activeElement
+   let next=0
+   if(input instanceof HTMLInputElement&&main.contains(input)&&viewport.scale===1&&
+      viewport.height<main.clientHeight-80){
+    const bottom=input.getBoundingClientRect().bottom+lift
+    next=Math.max(0,Math.ceil(bottom+72-viewport.height-viewport.offsetTop))
+   }
+   if(next===lift)return
+   lift=next
+   if(lift)main.style.setProperty('--keyboard-shift',`0 -${lift}px`)
+   else main.style.removeProperty('--keyboard-shift')
+  }
+  const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update)}
+  viewport.addEventListener('resize',schedule)
+  viewport.addEventListener('scroll',schedule)
+  main.addEventListener('focusin',schedule)
+  main.addEventListener('focusout',schedule)
+  return()=>{
+   cancelAnimationFrame(frame)
+   viewport.removeEventListener('resize',schedule)
+   viewport.removeEventListener('scroll',schedule)
+   main.removeEventListener('focusin',schedule)
+   main.removeEventListener('focusout',schedule)
+   main.style.removeProperty('--keyboard-shift')
+  }
+ },[])
  const lookup=useRef(taken)
  useEffect(()=>{
   if(!join||code.length!==7)return

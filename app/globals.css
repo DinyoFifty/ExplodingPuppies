@@ -17,7 +17,8 @@ img{display:block;width:100%}
 main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;display:flex;align-items:center;flex-direction:column;padding:0 clamp(15px,3vw,48px) 32px;overflow-x:clip}
 :root{--table-gradient:radial-gradient(ellipse at 50% 48%,#14636a,#103e50 55%,var(--table-edge) 100%)}
 .scene{position:fixed;inset:0;min-height:100lvh;overflow:hidden;z-index:-3;pointer-events:none;background:var(--table-gradient)}
-.scene.bright{background:radial-gradient(ellipse at 35% 45%,#148993,#075468 43%,#0b364d 78%,#0a2b42)}
+:root{--home-gradient:radial-gradient(ellipse at 35% 45%,#148993,#075468 43%,#0b364d 78%,#0a2b42)}
+.scene.bright{background:var(--home-gradient)}
 .rays,.dots{position:absolute;inset:0}
 .rays{background:repeating-conic-gradient(from -4deg at 35% 48%,#ffffff08 0 7deg,transparent 7deg 16deg);opacity:.26}
 .bright .rays{opacity:.95}
@@ -589,17 +590,19 @@ html{scrollbar-gutter:stable}
 :root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
- /* The artwork can extend under browser chrome without adding travel to the
-    title. Only real overflow (saved rooms, a short screen or zoom) can scroll. */
+ /* The title never scrolls. Keep the artwork outside the form's bounds
+    so Safari can sample it above and below the visible page. */
  html:has(main.home .landing),body:has(main.home .landing){
   overflow:hidden;overscroll-behavior-y:none
  }
+ html:has(main.home .landing){background:var(--table-dots),var(--home-gradient) var(--table-edge)}
+ body:has(main.home .landing){background:transparent}
  main.home:has(.landing){
-  height:100dvh;min-height:0;overflow-y:auto;overscroll-behavior-y:none;
-  padding-bottom:var(--safe-bottom);scroll-padding-bottom:var(--safe-bottom)
+  height:100dvh;min-height:0;overflow:visible;padding-bottom:var(--safe-bottom)
  }
- main.home:has(dialog[open]){overflow-y:hidden}
  main.home .nav{flex:none}
+ main.home :is(.nav,.landing){translate:var(--keyboard-shift,none)}
+ main.home .inbox{scroll-margin-block:12px 72px}
  /* Paint through the mobile viewport, including the area beyond the hand. */
  html:has(main.play,main.lobby){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
  body:has(main.play,main.lobby){background:transparent}
@@ -626,7 +629,10 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main.home .dots{mask-image:none}
   /* Continue the dotted glass above the fixed controls under Safari's status bar. */
   main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
-  /* Opening a saved room must not inherit the title screen's scroll position. */
+  /* Use a distinct alignment point when switching from the room HUD to
+     the full-bleed title. Let Safari pan to an input without snapping back. */
+  html:has(main.home .landing){--menu-top:96px}
+  html:has(main.home .entry input:focus){scroll-snap-type:none}
   body:has(main.home .scene){
    padding-block:var(--menu-top) var(--toolbar)
   }
@@ -669,14 +675,35 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
 }
+@media(min-width:736px) and (any-pointer:coarse){
+ main.home .landing{min-height:0;overflow-y:auto}
+}
 @media(max-width:735px){
- /* Shrink only the logo before letting a tall form scroll. */
- .landing{min-height:0;justify-content:flex-start;padding-bottom:0}
- .landing .hero{display:flex;flex-direction:column;min-height:88px}
+ /* The logo takes the remaining space after the saved room and controls.
+    Only the form can scroll on very short screens or with enlarged text. */
+ .landing{flex:1 1 0;min-height:0;justify-content:center;padding-bottom:0;container-type:size}
+ .landing .hero{display:flex;flex-direction:column;min-height:0}
  .landing h1{min-height:0;width:100%;aspect-ratio:1}
  .landing .hero img{height:100%!important;object-fit:contain}
  .landing .playerRange{flex:none;white-space:nowrap}
- .landing .entry{flex:none;margin-bottom:14px}
+ .landing .entry{
+  flex:none;margin-bottom:14px;max-height:calc(100% - 24px);
+  overflow-y:auto;overscroll-behavior-y:contain
+ }
+ @container (height < 600px){
+  .savedGames{margin-bottom:8px;padding-bottom:8px}
+  .savedRow{padding-block:4px}
+  .savedRow .pup{width:36px}
+  .savedGames summary{padding-top:8px}
+ }
+ @container (height < 535px){
+  .entry:has(.savedGames){padding-block:12px 18px}
+  .entry:has(.savedGames) .portrait{width:68px}
+ }
+ @container (height < 480px){
+  .landing .hero{display:none}
+  .landing .entry{max-height:calc(100% - 14px)}
+ }
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}

@@ -579,7 +579,7 @@ function Game(){
   {error&&<p role="alert">{error}</p>}
  </section></main>
  const soundControls={sound,toggle:()=>{audio.toggle(!sound);save('mute',sound?'1':'0');setSound(!sound)}}
- return <main ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+ return <main key={r?'room':'home'} ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Recovery room={r}>
   {home&&!resume&&<Scene home={!r}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
