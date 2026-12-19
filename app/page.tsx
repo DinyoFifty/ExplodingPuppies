@@ -525,16 +525,34 @@ function Game(){
   if(r?.phase==='lobby'){
    const list=document.querySelector<HTMLElement>('main.lobby .lobbyScroll')
    if(!list||getComputedStyle(list).overflowY!=='auto')return
-   // Discard only partial restores of the room heading. Leave setup readers
-   // and native momentum alone on resize, room updates and ordinary scrolls.
-   const restoreHeading=()=>{
-    const code=list.querySelector('.roomCode')
-    if(list.scrollTop>0&&code&&code.getBoundingClientRect().bottom>list.getBoundingClientRect().top)list.scrollTop=0
+   const card=list.querySelector('.roster'),code=card?.querySelector('.roomCode')
+   if(!card||!code)return
+   // WebKit can restore an offset after pageshow. Only settle a cut-off
+   // heading, never a rubber-band pull or a position deeper in Game setup.
+   const events=new AbortController(),options={passive:true,signal:events.signal}
+   let touching=false,timer=0
+   const restoreHeading=(animate=false)=>{
+    if(touching||list.scrollTop<=0||list.scrollTop>=list.scrollHeight-list.clientHeight)return
+    const edge=list.getBoundingClientRect().top
+    if(card.getBoundingClientRect().top>=edge||code.getBoundingClientRect().bottom<=edge)return
+    const smooth=animate&&!list.closest('.calm')&&!matchMedia('(prefers-reduced-motion: reduce)').matches
+    list.scrollTo({top:0,behavior:smooth?'smooth':'instant'})
    }
-   let frame=requestAnimationFrame(restoreHeading)
-   const restored=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(restoreHeading)}
-   window.addEventListener('pageshow',restored)
-   return ()=>{cancelAnimationFrame(frame);window.removeEventListener('pageshow',restored)}
+   const settle=()=>restoreHeading(true)
+   if('onscrollend' in window)list.addEventListener('scrollend',settle,options)
+   else{
+    // Older Safari lacks scrollend. Wait for both release and momentum to stop.
+    const idle=()=>{clearTimeout(timer);if(!touching)timer=window.setTimeout(settle,160)}
+    const touch=(e:TouchEvent)=>{touching=e.touches.length>0;idle()}
+    list.addEventListener('scroll',idle,options)
+    list.addEventListener('touchstart',touch,options)
+    list.addEventListener('touchend',touch,options)
+    list.addEventListener('touchcancel',touch,options)
+   }
+   let frame=requestAnimationFrame(()=>restoreHeading())
+   const restored=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>restoreHeading())}
+   window.addEventListener('pageshow',restored,options)
+   return ()=>{events.abort();clearTimeout(timer);cancelAnimationFrame(frame)}
   }
   const top=parseFloat(getComputedStyle(document.body).getPropertyValue('--menu-top'))
   if(!top)return
