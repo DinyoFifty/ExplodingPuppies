@@ -1967,18 +1967,18 @@ test('Clairvoyance gives a dead watcher a full private reveal, then restores the
  }
 })
 
-test('Ultra keeps its move pace with held NOW cards and protects human Nope and Clairvoyance responses',()=>{
+for(const [tier,pace] of botPaces.entries())test(pace.name+' keeps its move pace with held NOW cards and protects human Nope and Clairvoyance responses',()=>{
  for(const k of ['now','alterNow','feed']){
   const {r,p}=table()
-  r.botTier=3
+  r.botTier=tier
   p[0].bot=true;p[0].hand=[]
   p[1].dead=true;p[1].hand=hand(k)
-  assert(!tick(r,r.time+botPaces[3].move-1))
-  assert(tick(r,r.time+botPaces[3].move))
+  assert(!tick(r,r.time+pace.move-1))
+  assert(tick(r,r.time+pace.move))
  }
  for(const [type,k] of [['watch','watch'],['block','nope']]){
   const {r,p,s}=table()
-  r.botTier=3
+  r.botTier=tier
   p[0].bot=p[1].bot=true
   p[1].hand=hand(k);p[2].hand=hand(k)
   p[2].dead=true
