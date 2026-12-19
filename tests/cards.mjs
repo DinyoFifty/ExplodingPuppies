@@ -1967,14 +1967,14 @@ test('Clairvoyance gives a dead watcher a full private reveal, then restores the
  }
 })
 
-test('Human NOW plays, Nope and Clairvoyance keep normal bot delays even on Ultra',()=>{
+test('Ultra keeps its move pace with held NOW cards and protects human Nope and Clairvoyance responses',()=>{
  for(const k of ['now','alterNow','feed']){
   const {r,p}=table()
   r.botTier=3
   p[0].bot=true;p[0].hand=[]
   p[1].dead=true;p[1].hand=hand(k)
-  assert(!tick(r,r.time+move-1))
-  assert(tick(r,r.time+move))
+  assert(!tick(r,r.time+botPaces[3].move-1))
+  assert(tick(r,r.time+botPaces[3].move))
  }
  for(const [type,k] of [['watch','watch'],['block','nope']]){
   const {r,p,s}=table()

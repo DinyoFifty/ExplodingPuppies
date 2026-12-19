@@ -1027,8 +1027,8 @@ export function shiftClocks(r:Room,ms:number){
 // applies only to AI work, including a bot answering a pending prompt.
 function botReady(r:Room,now:number,kind:'move'|'response',humanResponding=false){
  if(r.log.some(note=>(note.revealUntil??0)>now)&&r.players.some(p=>!bot(p)))return false
- // NOW cards can be queued during another decision, even while dead in Zombie mode.
- const canInterrupt=humanResponding||r.players.some(p=>!bot(p)&&(!p.dead||r.revive)&&
+ // Ultra waits for actual human responses. Merely holding a queueable NOW card doesn't slow it.
+ const canInterrupt=humanResponding||r.botTier!==3&&r.players.some(p=>!bot(p)&&(!p.dead||r.revive)&&
    p.hand.some(c=>p.cursed?!r.queue.length:isQueuedAction(c.k)&&usable(r,p,c.k)))
  const pace=canInterrupt?botPaces[0]:botPace(r)
  return now-r.time>=pace[kind]
