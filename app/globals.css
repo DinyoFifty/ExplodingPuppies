@@ -600,42 +600,45 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
-  /* Only the artwork extends above the menu. A second, hidden window
-     offset can strand the header offscreen after focus or restoration. */
-  html:has(main.home .scene,main.lobby .lobbyScroll){position:relative;overflow:hidden}
-  body:has(main.home .scene){
-   --toolbar:min(180px,30svh);position:fixed;inset:0 0 calc(-1 * var(--toolbar));
-   overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;background:transparent;
-   padding-bottom:var(--toolbar);scroll-padding-bottom:var(--toolbar)
+  /* Give the artwork real space behind both Safari bars. Only the hidden
+     outer canvas has an alignment point. Menu, lobby and board scroll freely. */
+  html:has(main .scene){
+   --menu-top:80px;--toolbar:min(180px,30svh);
+   position:relative;overflow:hidden;scroll-snap-type:y mandatory
   }
-  main.home .scene{inset:-80px 0 calc(-1 * var(--toolbar))}
-  /* Keep the extended canvas outside the fixed lobby scrollport. */
-  body:has(main.lobby .lobbyScroll),body:has(main.play .hand){
-   --toolbar:min(180px,30svh);position:relative;min-height:calc(100lvh + var(--toolbar))
+  html:has(main .scene)::before{
+   content:"";position:absolute;top:var(--menu-top);width:100%;height:1px;
+   pointer-events:none;scroll-snap-align:start
   }
-  main.lobby:has(.lobbyScroll){position:static}
-  main.lobby .scene{position:absolute;min-height:0}
-  main.lobby:has(.lobbyScroll) .nav::before{background-color:transparent}
-  main.lobby:has(.lobbyScroll) .dots,main.lobby:has(.lobbyScroll) .nav::before{background-position:center top}
-  main.lobby .lobbyScroll{
-   position:fixed;inset:var(--hud-height) 0 calc(-1 * var(--toolbar));display:flex;flex-direction:column;
-   padding:0 var(--hud-inset) calc(32px + var(--safe-bottom) + var(--toolbar));
+  body:has(main .scene){background:transparent}
+  main:has(.scene){position:static}
+  main .scene{position:absolute;min-height:0}
+  main.home .dots{mask-image:none}
+  /* Opening a saved room must not inherit the title screen's scroll position. */
+  body:has(main.home .scene),
+  :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
+   height:calc(100dvh + var(--menu-top) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
-   scroll-padding-block:12px var(--toolbar)
+   padding-block:var(--menu-top) var(--toolbar);scroll-padding-block:var(--menu-top) var(--toolbar)
+  }
+  body:has(main.lobby .lobbyScroll){padding-top:var(--menu-top);min-height:calc(100lvh + var(--menu-top) + var(--toolbar))}
+  /* Scroll behind the same glass HUD as the board. Reserve its height
+     inside the scrollport for the first card and for focused controls. */
+  main.lobby:has(.lobbyScroll){padding:0}
+  main.lobby .lobbyScroll{
+   display:flex;flex-direction:column;flex:none;width:100%;height:calc(100dvh + var(--toolbar));
+   padding:var(--hud-height) var(--hud-inset) calc(32px + var(--safe-bottom) + var(--toolbar));
+   overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
+   scroll-padding-block:calc(var(--hud-height) + 12px) var(--toolbar)
   }
   main.lobby section.lobby{flex:none}
-  /* Keep the label and code together until the roster scrolls away. */
-  main.lobby .roster .share{display:contents}
-  main.lobby .roster .roomHeading{
-   position:sticky;top:0;z-index:1;background:var(--paper);text-align:center;
-   margin:-10px -12px -4px;padding:10px 12px 4px;border-radius:12px 12px 0 0
-  }
+  /* Keep the code in the roster flow. Only the HUD stays pinned. */
   main.lobby .roster :is(.tag,.roomCode){scroll-margin-block-start:3rem}
-  main.lobby .roster :is(button:not(.roomCode),.manual,.playerlist){scroll-margin-block-start:6rem}
   main.lobby .playerlist{max-height:calc(4 * 46px)}
   /* Let cards pass behind Safari's controls. Matching padding keeps the same scroll range. */
   :root{--hand-clearance:var(--safe-bottom)}
-  html:has(main.play .hand){overflow:hidden;scroll-padding-bottom:0}
+  html:has(main.play .hand){--menu-top:0px;scroll-padding-bottom:0}
+  body:has(main.play .hand){position:relative;min-height:calc(100lvh + var(--toolbar))}
   main.play:has(.hand){
    position:static;height:calc(100dvh + var(--toolbar));padding-bottom:var(--toolbar);
    overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
