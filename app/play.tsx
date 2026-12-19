@@ -3,7 +3,7 @@ import {memo,useEffect,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,botPace,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
 import {createPortal} from 'react-dom'
-import {Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
+import {Header,Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
 import type {Steal} from '../game/model'
 import {Chain,Flights} from './effects'
@@ -560,7 +560,7 @@ const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive}:Tile
   return t.k===u.k&&t.mark===u.mark&&t.paired===u.paired&&t.highlighted===u.highlighted&&t.playable===u.playable
  })))
 
-export function Board({r,send,show,busy,sorted,tips,sort,covered=false,motion=true}:Props&{motion?:boolean;covered?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
+export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=false,motion=true}:Props&{sound:boolean;toggle:()=>void;motion?:boolean;covered?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
  // Keep a single card pinned to its identity. Only a multi-card play depends
@@ -620,9 +620,12 @@ export function Board({r,send,show,busy,sorted,tips,sort,covered=false,motion=tr
  const deadCards=Array.from(new Set(r.hand.map(c=>c.k).filter(k=>isQueuedAction(k)||['nope','watch'].includes(k))))
  const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,r.revive)).join(', '):'You’re out. A Zombie Defuse can bring you back.'
  const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play a teal card or match a gold one. Draw to end your turn.'):r.waiting?'Waiting for the current move to finish.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
- return <section className="board" data-ultra={r.botTier===3||undefined} data-dragging={dragging||undefined}>
-  <Flights r={r} paused={!motion||dragging||covered}/>
+ return <>
+ <Header room={r} show={show} sound={sound} toggle={toggle}>
   {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} send={send} busy={busy}/>}
+ </Header>
+ <section className="board" data-ultra={r.botTier===3||undefined} data-dragging={dragging||undefined}>
+  <Flights r={r} paused={!motion||dragging||covered}/>
   <div className="tableplayers" ref={scroll}>
   {r.players.map((p,i)=><button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
     <span className="position"><Avatar dog={p.dog}/><b>{(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1}</b></span><span><strong title={p.name}>{p.id===r.me?'You':p.name}</strong>
@@ -696,6 +699,7 @@ export function Board({r,send,show,busy,sorted,tips,sort,covered=false,motion=tr
   {showReaction&&r.prompt&&<Decision r={r} send={send} busy={busy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. A face-up Imploding Puppy on top is a certain hit.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
+ </>
 }
 
 

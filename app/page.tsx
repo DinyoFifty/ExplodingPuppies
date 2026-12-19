@@ -489,14 +489,15 @@ function Game(){
   <button className="big plain" onClick={reset}>Back to home</button>
   {error&&<p role="alert">{error}</p>}
  </section></main>
+ const soundControls={sound,toggle:()=>{audio.toggle(!sound);save('mute',sound?'1':'0');setSound(!sound)}}
  return <main {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Recovery room={r}>
   {home&&!resume&&<Scene home={!r}/>}
-  {home&&!resume&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} sound={sound} toggle={()=>{audio.toggle(!sound);save('mute',sound?'1':'0');setSound(!sound)}}/>}
+  {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
   {!r?home&&!resume?<Landing taken={code=>request<{taken:number[];playing:boolean}>({action:'pups',code})} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}

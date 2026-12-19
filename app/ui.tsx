@@ -25,7 +25,7 @@ export function Scene({home}:{home:boolean}){
   return <I key={i} className="doodle" size={size} style={{left:left+'%',top:top+'%',transform:'rotate('+a+'deg)'}}/>})}</>}
  </div>
 }
-export function Header({room,sound,toggle,show}:{room:View|null;sound:boolean;toggle:()=>void;show:(s:string)=>void}){
+export function Header({room,sound,toggle,show,children}:{children?:ReactNode;room:View|null;sound:boolean;toggle:()=>void;show:(s:string)=>void}){
  const canSave=room&&!room.spectator&&room.pausedAt==null&&(room.phase!=='play'||room.me===room.host)
  return <header className="nav"><div className="navgroup">{room?<><button className="glass exitButton" onClick={()=>show('exit')} aria-label={canSave?'Save or leave room':'Leave room'}>{canSave?<Save size={19}/>:<LogOut size={19}/>}<span>{canSave?'Save':'Leave'}</span></button>
  <button className="glass roomid" onClick={()=>show('share')} title="Room details"><Link2 size={17}/>{room.code}</button></>:
@@ -34,6 +34,7 @@ export function Header({room,sound,toggle,show}:{room:View|null;sound:boolean;to
  {room&&<button className="glass" onClick={()=>show('help')} aria-label="How to play"><BookOpen/></button>}
  <button className="glass" onClick={()=>show('stats')} aria-label="My stats"><Trophy/><span className={room?'hideSm':''}> My stats</span></button>
  <button className="glass sound" onClick={toggle} title={sound?'Mute sounds':'Enable sounds'} aria-label={sound?'Mute sounds':'Enable sounds'}>{sound?<Volume2/>:<VolumeX/>}</button>
+ {children}
  </div></header>
 }
 export {Modal} from './modal'

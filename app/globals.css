@@ -510,17 +510,28 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .savedEntry .savedRow small{overflow-wrap:anywhere}
 @media(max-width:380px){.savedEntry .savedRow strong{font-size:1.08rem}.savedEntry .savedRow>svg{display:none}}
 
-/* The speed control stays reachable when a decision covers the board. */
-.play:has(.botSpeed) .nav{position:sticky;top:0;z-index:10;padding-right:157px;background:#0b3045;border-radius:0 0 16px 16px}
-.botSpeed{position:fixed;top:10px;right:max(3vw,calc(50vw - 620px));z-index:18;min-height:48px;gap:8px;padding:4px 10px;border:2px solid #74a5ad;border-radius:14px;background:#0b3045;color:var(--paper);box-shadow:0 3px var(--ink)}
+/* Keep the table scrolling behind one full-width HUD. */
+.play{min-height:100dvh;--safe-top:env(safe-area-inset-top,0px)}
+.play .dots{mask-image:none}
+.play:has(.board) .nav{
+ position:sticky;top:0;z-index:10;flex-wrap:nowrap;
+ padding:calc(12px + var(--safe-top)) env(safe-area-inset-right,0px) 10px env(safe-area-inset-left,0px)
+}
+.play:has(.board) .nav::before{
+ content:"";position:absolute;inset:0 calc(50% - 50vw);z-index:-1;pointer-events:none;background:#09253aeb
+}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+ .play:has(.board) .nav::before{background:#09253aa6;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+}
+.botSpeed{height:44px;gap:8px;padding:0 10px;border:2px solid #74a5ad;border-radius:14px;background:#0b3045;color:var(--paper);box-shadow:0 3px var(--ink)}
 .botSpeed:not(:disabled):hover{background:#12465a}
 .botSpeed svg{width:61px;fill:#0b3045;stroke:#9fbec8;stroke-width:3.5;stroke-linejoin:round}
 .botSpeed path{transition:none}
 .botSpeed .lit{fill:var(--gold);stroke:#fff1ad}
 .botSpeed span{font:1.1rem/1 var(--display);min-width:60px;text-align:left}
 .botSpeed small{font:900 .7rem/1.25 Nunito,sans-serif;color:var(--aqua);text-transform:uppercase;letter-spacing:.04em}
-.play:has(.botSpeed) .actionDock,.play:has(.botSpeed) .stealNotice{top:74px}
-.play:has(.botSpeed) .reactionBar{scroll-margin-top:76px}
+.play .actionDock,.play .stealNotice{top:calc(70px + var(--safe-top))}
+.play .reactionBar{scroll-margin-top:calc(76px + var(--safe-top))}
 .play .shade{padding-top:74px}
 .play .modal{max-height:calc(100dvh - 94px)}
 .reveals{position:fixed;top:5px;left:12px;right:12px;z-index:17;display:grid;justify-items:center;gap:4px;pointer-events:none}
@@ -530,20 +541,22 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .revealNotice .cardArt{width:38px;flex:none}
 .revealNotice small{color:var(--teal);display:flex;align-items:center;gap:4px}
 .revealNotice strong{font-size:1.12rem}
-@media(max-width:735px){
- .play:has(.botSpeed) .nav{padding-right:78px;gap:4px;padding-bottom:10px}
- .botSpeed{right:12px;top:9px;min-height:44px;padding:4px 6px;border-radius:12px}
+@media(max-width:735px),(max-width:860px) and (orientation:landscape){
+ .play:has(.botSpeed) .nav{gap:4px}
+ .botSpeed{padding:0 6px;border-radius:12px}
  .botSpeed svg{width:52px}
- .botSpeed span{display:none}
+ .botSpeed span,.play .nav:has(.botSpeed) .hideSm{display:none}
  .play:has(.botSpeed) .reveals{right:86px}
+}
+@media(max-width:735px){
  .revealNotice{width:100%;gap:6px;padding:5px 7px;font-size:.91rem}
  .revealNotice small{font-size:.8rem}
  .revealNotice strong{font-size:1rem}
 }
-@media(max-width:475px){
- .play:has(.botSpeed) .nav .exitButton span,.play:has(.botSpeed) .nav .roomid svg{display:none}
- .play:has(.botSpeed) .nav .glass{padding:0;width:44px}
- .play:has(.botSpeed) .nav .roomid{padding:0 5px;width:auto;letter-spacing:.03em}
+@media(max-width:510px),(max-width:640px) and (orientation:landscape){
+ .play:has(.board) .nav .exitButton span,.play:has(.board) .nav .roomid svg{display:none}
+ .play:has(.board) .nav .glass{padding:0;width:44px}
+ .play:has(.board) .nav .roomid{padding:0 5px;width:auto;letter-spacing:.03em}
 }
 @media(max-width:375px){
  .revealNotice .cardArt{display:none}
@@ -560,7 +573,8 @@ html{scrollbar-gutter:stable}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
  /* Leave room for Safari's toolbar even when the reported inset collapses. */
- :root{--hand-clearance:calc(84px + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
+ :root{--toolbar:96px;--hand-clearance:calc(var(--toolbar) + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
+ @supports (height:100lvh){:root{--toolbar:max(96px,100lvh - 100svh)}}
  html:has(main.play .hand){scroll-padding-bottom:var(--hand-clearance)}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
@@ -616,7 +630,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 .rack[data-arranging] button.inhand:is(:hover,:active,.chosen){transform:none}
 .rack[data-arranging] .inhand[data-gap]>*{opacity:0}
 .handFloat{transition:opacity .1s}
-.actionDock{padding-bottom:calc(12px + var(--safe-bottom));max-height:calc(100dvh - 90px);overflow-y:auto}
+.actionDock{padding-bottom:calc(12px + var(--safe-bottom));max-height:calc(100dvh - 90px - var(--safe-top,0px));overflow-y:auto}
 .toast{bottom:auto;top:calc(6px + env(safe-area-inset-top,0px));pointer-events:none;width:max-content;max-width:calc(100% - 24px);overflow-wrap:anywhere}
 main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
 
@@ -716,19 +730,18 @@ main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
  .modal:has(.prefs){scroll-padding-bottom:calc(88px + var(--safe-bottom))}
 }
 @media(max-width:425px){
- .play:has(.botSpeed) .nav{gap:5px;padding-right:66px}
+ .play:has(.botSpeed) .nav{gap:5px}
  .play:has(.botSpeed) .navgroup{gap:5px}
- .play:has(.botSpeed) .botSpeed{padding-inline:3px;right:8px}
- .play:has(.botSpeed) .nav .roomid{font-size:.84rem}
+ .play:has(.botSpeed) .botSpeed{padding-inline:3px}
+ .play:has(.botSpeed) .botSpeed svg{width:42px}
+ .play:has(.board) .nav .roomid{font-size:.84rem;padding-inline:2px}
  .prefline{display:grid;grid-template-columns:26px minmax(0,1fr)}
  .prefline select{grid-column:1/-1;width:100%}
 }
 @media(max-width:382px){
  .play:has(.botSpeed) .nav,.play:has(.botSpeed) .navgroup{gap:4px}
- .play:has(.botSpeed) .nav{width:calc(100% + 16px);padding-right:62px}
  .play:has(.botSpeed) .nav .roomid{width:44px;font-size:0;gap:0}
  .play:has(.botSpeed) .nav .roomid svg{display:block}
- .play:has(.botSpeed) .botSpeed svg{width:42px}
  .handtitle .glass{padding-inline:6px}
  .orderline .move{gap:4px}
 }
