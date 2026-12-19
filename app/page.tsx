@@ -198,7 +198,7 @@ function Game(){
    }else if(data.code){
     if(c.action==='join'||c.action==='create')rooms.current!.joined(data.code)
     shownext(data,claim)
-    if(c.action==='botSpeed'||data.botTier===3&&['draw','play','choose'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
+    if(c.action==='botSpeed'||data.botTier===3&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
    setOffline(false)
    return true
@@ -390,11 +390,11 @@ function Game(){
    const read=inFlight=new AbortController()
    try{
     if(!lock.current&&!document.hidden){
-     // Bound the first stalled Ultra read. Retries keep the normal timeout and backoff.
-     const ultraBot=!failures&&!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier===3&&
-      old.players.some(p=>p.bot&&p.id===(old.focus||old.active))
+     // Give Ultra retries more time on slow links without blocking a turn for 6.5s.
+     const ultraPoll=!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier===3
+     const pollTimeout=ultraPoll?(failures?2400:1200):undefined
      const data=await request({code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
-      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,ultraBot?1200:undefined)
+      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,pollTimeout)
      if(inFlight===read&&!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
       if(data.code){
        shownext(data)

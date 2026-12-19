@@ -186,7 +186,7 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
  const held=id&&r.hand.some(c=>c.id===id&&c.k===k)
  const quickPlay=canQueue(r,k)&&held
  const m=r.prompt&&['block','watch'].includes(r.prompt.kind)?r.prompt:null,end=m?.passAt||m?.until
- return <Modal title={label(k,r.revive)} close={close}>
+ return <Modal title={label(k,r.revive)} close={close} tableSheet>
    <div className="readingCard">
      <div className="facepair"><Face k={k} revive={r.revive}/></div>
      <p>{explain(k,r.revive)}</p>
