@@ -496,6 +496,21 @@ function Game(){
   return ()=>{current=false;setStats(null);setFail(false)}
  },[modal,r?.phase,request])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
+ const menu=home&&!resume&&!mirror&&!outdated&&(!r||r.phase==='lobby')
+ useLayoutEffect(()=>{
+  if(!menu)return
+  // Safari can reset the outer canvas on resize. Menu gestures scroll only the body.
+  const top=parseFloat(getComputedStyle(document.body).getPropertyValue('--menu-top'))
+  if(!top)return
+  const align=()=>{if(window.scrollY!==top)window.scrollTo(0,top)}
+  document.body.scrollTo(0,0)
+  align()
+  window.addEventListener('resize',align)
+  return ()=>{
+   window.removeEventListener('resize',align)
+   window.scrollTo(0,0)
+  }
+ },[menu,r?.phase])
  const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[request])
  function backHome(){
   if(roomCode&&!revoked.current)void request({action:'disconnect',code:roomCode}).catch(()=>{})

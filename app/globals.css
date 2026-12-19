@@ -586,6 +586,15 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
+  /* Keep the menu artwork on the outer canvas, behind both Safari bars. */
+  html:has(main:is(.home,.lobby) .scene){position:relative;overflow:hidden}
+  body:has(main:is(.home,.lobby) .scene){
+   --menu-top:80px;--toolbar:min(180px,30svh);
+   height:calc(100dvh + var(--menu-top) + var(--toolbar));overflow-y:auto;background:transparent;
+   padding-block:var(--menu-top) var(--toolbar);scroll-padding-block:var(--menu-top) var(--toolbar)
+  }
+  main:is(.home,.lobby):has(.scene){position:static}
+  main:is(.home,.lobby) .scene{position:absolute;min-height:0}
   /* Let cards pass behind Safari's controls. Matching padding keeps the same scroll range. */
   :root{--hand-clearance:var(--safe-bottom)}
   html:has(main.play .hand){overflow:hidden;scroll-padding-bottom:0}
