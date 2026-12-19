@@ -4,7 +4,7 @@ import {botPace,type View,type Command,type Stats,type Recent,type SavedRoom,lab
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {cueSound} from './effects'
-import {Board,HistoryPanel,Winner,outFor,type ReceivedView} from './play'
+import {Board,Reveals,HistoryPanel,Winner,outFor,type ReceivedView} from './play'
 import {Preferences,options,type Options} from './preferences'
 
 import {read,save,openProfile,rememberProfile} from './identity'
@@ -176,6 +176,7 @@ export default function Home(){
   {!r?home&&!resume?<Landing taken={async code=>(await request<{taken:number[]}>({action:'pups',code})).taken} send={send} name0={home.name} dog0={home.dog} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={busy} back={()=>{setError('');history.replaceState(null,'','/')}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={busy} home={reset} show={show}/>:
     r.phase==='lobby'?<Lobby r={r} send={send} busy={busy} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={busy} show={show}/>:<Board key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={busy} show={show} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+  {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}

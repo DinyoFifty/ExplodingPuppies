@@ -1,6 +1,6 @@
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
-import {packList,counts,requestCards,botPaces,botPace,canChangeSpeed,deckVersion,capacity,turnMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
+import {packList,counts,requestCards,botPaces,botPace,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 type Job={type:string;lift?:boolean;discardAt?:number; who:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
@@ -26,6 +26,7 @@ const top=(r:Room)=>r.discard.at(-1)
 const discard=(r:Room,k:Key)=>{if(k!=='god')r.discard.push(k)}
 function log(r:Room,text:string,key?:Key,who?:string,marked?:string){
  r.log.unshift({text,key,seq:++r.serial,for:who,marked});r.log.length=Math.min(55,r.log.length)
+ return r.log[0]
 }
 // Keep the first owner of each pup, including seats in older shared rooms.
 export function uniquePups(r:Room){
@@ -282,7 +283,7 @@ function playBark(r:Room,p:Seat,aim?:string){
  cue(r,p.id,rival?.id||'discard','play','bark')
  if(!rival){
    p.barking=true
-   log(r,p.name+' placed a Barking Puppy face up. The other puppy can now hit them.','bark')
+   log(r,p.name+' placed a Barking Puppy face up. The other puppy can now hit them.','bark').revealUntil=0
    return
  }
  delete p.barking
@@ -290,7 +291,7 @@ function playBark(r:Room,p:Seat,aim?:string){
    if(rival.barking)delete rival.barking
    else rival.hand.splice(rival.hand.findIndex(c=>c.k==='bark'),1)
  }
- log(r,p.name+' triggered both Barking Puppies on '+rival.name+'!','bark')
+ log(r,p.name+' triggered both Barking Puppies on '+rival.name+'!','bark').revealUntil=0
  push(r,job('danger',rival.id,{k:'bark'}))
 }
 function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string){
@@ -720,12 +721,20 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  }
  case 'insert':{
    const i=v==='random'?rand(r.deck.length+1):Number(v)
-   placement(r,i,j.k!,[...(j.seen||[]),p.id])
+   const viewers=[...new Set([...(j.seen||[]),p.id])]
+   placement(r,i,j.k!,viewers)
    r.deck.splice(i,0,j.k!)
    if(j.lift)liftCurse(r,p)
    cue(r,p.id,'pile')
-   log(r,p.name+' put '+(j.k==='bark'?'a Barking Puppy back.':j.k==='up'?'the Imploding Puppy back face up.':'an Exploding Puppy back.'),j.k)
-   for(const w of [...(j.seen||[]),p.id])log(r,'Placement: '+label(j.k!,r.revive)+' at #'+(i+1)+' of '+r.deck.length+' from the top.',j.k,w)
+   const event=log(r,p.name+' put '+(j.k==='bark'?'a Barking Puppy back.':j.k==='up'?'the Imploding Puppy back face up.':'an Exploding Puppy back.'),j.k)
+   if(j.k==='up'||j.k==='bark')event.revealUntil=0
+   for(const w of viewers){
+     const note=log(r,'Placement: '+label(j.k!,r.revive)+' at #'+(i+1)+' of '+r.deck.length+' from the top.',j.k,w)
+     if(!bot(seat(r,w))){
+       note.placement={slot:i+1,total:r.deck.length,watch:w!==p.id}
+       note.revealUntil=0
+     }
+   }
    break
  }
  case 'deal':push(r,job('duel',q!.id,{to:p.id,v:v==='me'?p.id:q!.id}));break
@@ -744,6 +753,11 @@ function nowSlot(p:Seat,cardId:string,kind:Key='now'){
  return p.hand.findIndex(c=>c.k===kind&&c.id===cardId)
 }
 function drain(r:Room,now:number){
+ // Stamp new reveals once, using the same room clock for commands and AI.
+ // Include a normal polling interval for clients waiting on the next view.
+ for(const note of r.log){
+   if(note.revealUntil===0)note.revealUntil=now+revealMs+botPaces[0].poll
+ }
  if(r.shuffles)r.shuffles=r.shuffles.filter(({who,cardId,kind})=>{
    const owner=seat(r,who)
    return !owner.cursed&&!bot(owner)&&(!owner.dead||r.revive)&&nowSlot(owner,cardId,kind)>=0
@@ -943,10 +957,21 @@ function botTurn(r:Room,p:Seat){
 export function shiftClocks(r:Room,ms:number){
  if(ms<=0)return
  r.time+=ms
+ for(const note of r.log)if(note.revealUntil)note.revealUntil+=ms
  for(const j of r.queue){
   if(j.until!==undefined)j.until+=ms
   if(j.auto)for(const id of Object.keys(j.auto))j.auto[id]+=ms
  }
+}
+// Human choices and automatic passes keep their own deadlines. This gate
+// applies only to AI work, including a bot answering a pending prompt.
+function botReady(r:Room,now:number,kind:'move'|'response',humanResponding=false){
+ if(r.log.some(note=>(note.revealUntil??0)>now)&&r.players.some(p=>!bot(p)))return false
+ // NOW cards can be queued during another decision, even while dead in Zombie mode.
+ const canInterrupt=humanResponding||r.players.some(p=>!bot(p)&&(!p.dead||r.revive)&&
+   p.hand.some(c=>p.cursed?!r.queue.length:isQueuedAction(c.k)&&usable(r,p,c.k)))
+ const pace=canInterrupt?botPaces[0]:botPace(r)
+ return now-r.time>=pace[kind]
 }
 // Progress is clocked by room polls. A compare-and-swap in the storage layer
 // allows only one client to advance a bot or time out the same decision.
@@ -960,9 +985,7 @@ export function tick(r:Room,now:number){
     if(due.length)j.pass!.push(...due.map(q=>q.id))
     else {
       const q=waits.find(bot)
-      // A fast bot counter must not cut short a person's chance to react.
-      const pace=waits.some(player=>!bot(player))?botPaces[0]:botPace(r)
-      if(!q||age<pace.response)return false
+      if(!q||!botReady(r,now,'response',waits.some(player=>!bot(player))))return false
       const nope=j.type==='block'&&shouldBlock(r,q,j)
       const v=q.cursed?(nope||j.type==='watch'&&rand(5)===0?'blind':'pass'):j.type==='watch'?'watch':nope?'nope':'pass'
       respond(r,q,v,[],now)
@@ -971,13 +994,7 @@ export function tick(r:Room,now:number){
  }else if(j?.type!=='give'||giveSlots(r,seat(r,j.who),j).length){
    // An obsolete donation goes straight to drain, even without a turn timer.
    const p=seat(r,j?.who||r.active)
-   if(r.untimed&&!bot(p))return false
-   if(age<(bot(p)?botPace(r).move:turnMs))return false
-   // NOW has no prompt. Keep the normal gap before a free bot play or draw
-   // when someone can intervene, including blind plays and Zombie spectators.
-   if(!j&&bot(p)&&age<botPaces[0].move&&r.players.some(q=>
-     !bot(q)&&(!q.dead||r.revive)&&q.hand.some(c=>q.cursed||isQueuedAction(c.k)&&legal(r,q,c.k))
-   ))return false
+   if(bot(p)?!botReady(r,now,'move'):r.untimed||age<turnMs)return false
    if(j)autoAnswer(r,p,now)
    else if(bot(p))botTurn(r,p)
    else {log(r,p.name+' timed out.');draw(r,p)}
@@ -1164,6 +1181,6 @@ export function view(r:Room,guest:string,now:number):View{
    barking:q.barking,tower:q.tower,claim:q.claim,barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')})),
   now,me:p.id,layout:p.cursed?undefined:p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:shuffles?.find(x=>x.who===p.id)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   steals:steals?.filter(s=>s.by===p.id||s.from===p.id)??[],
-  log:log.filter(e=>!e.for||e.for===p.id).map(({marked,seq,text,key})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text,key}),prompt:r.pausedAt==null?prompt(r,p):null,waiting,focus,
+  log:log.filter(e=>!e.for||e.for===p.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text,key,revealUntil,placement}),prompt:r.pausedAt==null?prompt(r,p):null,waiting,focus,
   legal:p.cursed?[]:p.hand.map(c=>r.pausedAt==null&&legal(r,p,c.k)),choices:!p.cursed&&has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
 }

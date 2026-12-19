@@ -10,6 +10,7 @@ export const packs = {
 export type Pack = keyof typeof packs
 export const packList=Object.keys(packs) as Pack[]
 export const turnMs=120000
+export const revealMs=3000
 export const saveDays=30
 export const soloGraceMs=60_000
 export const capacity=()=>10
@@ -227,7 +228,7 @@ export function requestCards(r:SeatedTable,options:Option[]){
 export type Item={k:Key;mark?:boolean;id?:string}
 export type Option={v:string;label:string;dog?:number;card?:Key}
 export type Prompt={kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
-export type Note={text:string;key?:Key;seq:number}
+export type Note={text:string;key?:Key;seq:number;revealUntil?:number;placement?:{slot:number;total:number;watch:boolean}}
 export type Steal={seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
 export type View=Table&{players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;

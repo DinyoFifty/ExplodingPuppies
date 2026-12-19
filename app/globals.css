@@ -171,19 +171,6 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .empty svg{width:37%;height:auto;transform:rotate(-15deg)}
 .pilecount{justify-content:center;margin-top:21px;font-size:1rem;white-space:nowrap;font-weight:900}
 .tableactions{width:220px;display:flex;flex-direction:column;align-items:center}
-.botSpeed{width:100%;min-height:66px;margin-top:10px;padding:8px 12px;gap:12px;border:var(--stroke);border-radius:15px;background:#0b3045;color:var(--paper);box-shadow:inset 0 2px #ffffff30,0 4px var(--ink)}
-.botSpeed:not(:disabled):hover{background:#12465a}
-.botSpeed svg{width:76px;fill:#0b3045;stroke:#9fbec8;stroke-width:3.5;stroke-linejoin:round}
-.botSpeed path{transition:fill .12s,stroke .12s}
-.botSpeed .lit{fill:var(--gold);stroke:#fff1ad}
-.botSpeed span{font:1.32rem/1 var(--display);min-width:70px;text-align:left}
-.botSpeed small{font:900 .73rem/1.25 Nunito,sans-serif;color:var(--aqua);text-transform:uppercase;letter-spacing:.04em}
-@media(max-width:735px){
- .botSpeed{padding:7px 3px;flex-direction:column;gap:4px;border-radius:12px}
- .botSpeed svg{width:60px}
- .botSpeed span{text-align:center;font-size:1.1rem}
- .botSpeed small{font-size:.67rem}
-}
 .risk{display:grid;width:100%;grid-template-columns:1fr max-content;gap:6px 12px;text-align:left;padding:10px 12px;background:#07283988;border:1px solid #aae2db42;border-radius:14px}
 .risk>span{gap:6px;font-size:.95rem}.risk b{font-size:1.1rem;color:#ffdb57}.risk i{display:block;grid-column:1/-1;background:#061c2ab0;border-radius:4px;height:6px;overflow:hidden}
 .risk em{display:block;height:100%;min-width:2%;background:#ffbd34;border-radius:4px;transition:width .3s}
@@ -515,3 +502,44 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .savedEntry .circle:hover{background:#ffc597}
 .savedEntry .savedRow small{overflow-wrap:anywhere}
 @media(max-width:380px){.savedEntry .savedRow strong{font-size:1.08rem}.savedEntry .savedRow>svg{display:none}}
+
+/* The speed control stays reachable when a decision covers the board. */
+.play:has(.botSpeed) .nav{position:sticky;top:0;z-index:10;padding-right:157px;background:#0b3045;border-radius:0 0 16px 16px}
+.botSpeed{position:fixed;top:10px;right:max(3vw,calc(50vw - 620px));z-index:18;min-height:48px;gap:8px;padding:4px 10px;border:2px solid #74a5ad;border-radius:14px;background:#0b3045;color:var(--paper);box-shadow:0 3px var(--ink)}
+.botSpeed:not(:disabled):hover{background:#12465a}
+.botSpeed svg{width:61px;fill:#0b3045;stroke:#9fbec8;stroke-width:3.5;stroke-linejoin:round}
+.botSpeed path{transition:fill .12s,stroke .12s}
+.botSpeed .lit{fill:var(--gold);stroke:#fff1ad}
+.botSpeed span{font:1.1rem/1 var(--display);min-width:60px;text-align:left}
+.botSpeed small{font:900 .7rem/1.25 Nunito,sans-serif;color:var(--aqua);text-transform:uppercase;letter-spacing:.04em}
+.play:has(.botSpeed) .actionDock,.play:has(.botSpeed) .stealNotice{top:74px}
+.play:has(.botSpeed) .reactionBar{scroll-margin-top:76px}
+.play:is(:has(.botSpeed),:has(.revealNotice)) .shade{padding-top:74px}
+.play:is(:has(.botSpeed),:has(.revealNotice)) .modal{max-height:calc(100dvh - 94px)}
+.reveals{position:fixed;top:5px;left:12px;right:12px;z-index:17;display:grid;justify-items:center;gap:4px;pointer-events:none}
+.play:has(.botSpeed) .reveals{right:176px}
+.revealNotice{display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 14px;background:var(--cream);color:var(--ink);border:var(--stroke);border-radius:14px;box-shadow:0 3px var(--ink);line-height:1.15}
+.revealNotice .cardArt{width:38px;flex:none}
+.revealNotice small{color:var(--teal);display:flex;align-items:center;gap:4px}
+.revealNotice strong{font-size:1.12rem}
+@media(max-width:735px){
+ .play:has(.botSpeed) .nav{padding-right:78px;gap:4px;padding-bottom:10px}
+ .botSpeed{right:12px;top:9px;min-height:44px;padding:4px 6px;border-radius:12px}
+ .botSpeed svg{width:52px}
+ .botSpeed span{display:none}
+ .play:has(.botSpeed) .reveals{right:86px}
+ .revealNotice{width:100%;gap:6px;padding:5px 7px;font-size:.91rem}
+ .revealNotice small{font-size:.8rem}
+ .revealNotice strong{font-size:1rem}
+}
+@media(max-width:475px){
+ .play:has(.botSpeed) .nav .exitButton span,.play:has(.botSpeed) .nav .roomid svg{display:none}
+ .play:has(.botSpeed) .nav .glass{padding:0;width:38px}
+ .play:has(.botSpeed) .nav .roomid{padding:0 5px;width:auto;letter-spacing:.03em}
+}
+@media(max-width:375px){
+ .play:has(.botSpeed) .nav .glass:not(.roomid){width:32px}
+ .play:has(.botSpeed) .navgroup{gap:3px}
+ .play:has(.botSpeed) .nav{padding-right:70px}
+ .revealNotice .cardArt{display:none}
+}

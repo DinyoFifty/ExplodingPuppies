@@ -1927,3 +1927,90 @@ test('Solo spectators get four distinct bot delays and no early moves',()=>{
   assert.equal(p[1].draws,1)
  }
 })
+
+test('Clairvoyance gives a dead watcher a full private reveal, then restores the chosen bot pace',()=>{
+ for(const tier of botPaces.keys()){
+  const {r,p,act,s,choose}=table()
+  r.botTier=tier;r.host=p[2].id
+  p[0].bot=p[1].bot=true
+  p[0].hand=hand('zombie')
+  p[1].hand=[]
+  p[2].dead=p[3].dead=true
+  p[2].hand=hand('watch')
+  p[3].cause='bark'
+  r.deck=['boom','skip','dog4']
+  act(0,'draw');choose(0,'0-zombie')
+  assert.equal(s(2).prompt.kind,'watch')
+  assert(!tick(r,r.time+response-1))
+  choose(2,'watch');choose(0,p[3].id)
+  choose(0,'2');choose(0,'0');choose(0,'3')
+  const results=s(2).log.filter(x=>x.placement)
+  assert.deepEqual(results.map(x=>[x.key,x.placement.slot,x.placement.total,x.placement.watch]),
+    [['boom',4,5,true],['bark',1,4,true],['bark',3,3,true]])
+  assert.match(results[0].text,/#4 of 5 from the top/)
+  assert(!s(3).log.some(x=>x.placement||x.text.includes('from the top')))
+  const end=results[0].revealUntil
+  assert(end-r.time>=3000)
+  act(2,'botSpeed',{match:r.match,v:String(tier)})
+  assert.equal(s(2).log.find(x=>x.placement).revealUntil,end)
+  assert(!tick(r,end-1))
+  assert(tick(r,end))
+  assert.equal(r.botTier,(tier+1)%4)
+ }
+})
+
+test('Human NOW plays, Nope and Clairvoyance keep normal bot delays even on Ultra',()=>{
+ for(const k of ['now','alterNow','feed']){
+  const {r,p}=table()
+  r.botTier=3
+  p[0].bot=true;p[0].hand=[]
+  p[1].dead=true;p[1].hand=hand(k)
+  assert(!tick(r,r.time+move-1))
+  assert(tick(r,r.time+move))
+ }
+ for(const [type,k] of [['watch','watch'],['block','nope']]){
+  const {r,p,s}=table()
+  r.botTier=3
+  p[0].bot=p[1].bot=true
+  p[1].hand=hand(k);p[2].hand=hand(k)
+  p[2].dead=true
+  const until=r.time+10000
+  r.queue=[{type,who:p[0].id,to:p[0].id,pass:[],seen:[],k:'skip',until,seq:['skip']}]
+  assert(!tick(r,r.time+response-1))
+  assert.equal(s(2).prompt.until,until)
+  assert(tick(r,r.time+response))
+ }
+})
+
+test('Changing speed does not dismiss or shorten Future, Favor, target, defuse or insertion choices',()=>{
+ for(const key of ['see','alter','share','favor','boom','implode','two','three']){
+  const {r,p,act,play,s,choose}=table()
+  p[1].bot=true
+  if(key==='boom'||key==='implode'){
+    p[0].hand=hand('defuse')
+    r.deck.unshift(key);act(0,'draw')
+  }else if(key==='two'||key==='three'){
+    p[0].hand=hand('dog4','dog4','dog4')
+    play(0,key==='two'?[0,1]:[0,1,2])
+  }else if(key==='favor'){
+    p[1].bot=false;p[0].hand=hand('favor')
+    play(0,[0],undefined,p[1].id)
+  }else{
+    p[0].hand=hand(key);play(0)
+  }
+  const who=key==='favor'?1:0
+  const before=s(who).prompt
+  assert(before)
+  for(const tier of botPaces.keys()){
+   act(0,'botSpeed',{match:r.match,v:String(tier)})
+   assert.deepEqual(s(who).prompt,before)
+   assert(!tick(r,before.until-1))
+  }
+  if(key==='implode'){
+   choose(0,'1')
+   assert(s(0).log[0].placement)
+   assert(!s(1).log.some(e=>e.placement))
+   assert(!tick(r,r.time+2999))
+  }
+ }
+})

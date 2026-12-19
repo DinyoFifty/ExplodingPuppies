@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
-import {requestCards,botsRemaining,canChangeSpeed,botPaces,botPace,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
+import {revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,botPace,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
 import {Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
 import type {Steal} from '../game/model'
@@ -317,6 +317,34 @@ function BlindHand({r,send,busy}:Props){
     <div key={i}><Back/></div>)}</div>:<small>You have no cards left.</small>}
  </section>
 }
+// Start a fresh reading interval on arrival, even if the poll was slow.
+// Key each notice by log sequence so taps and newer placements cannot reset it.
+function Reveal({note,now,revive}:{note:Note;now:number;revive:boolean}){
+ const [visible,setVisible]=useState(()=>(note.revealUntil??0)>now)
+ useEffect(()=>{
+   if(!visible)return
+   const timer=setTimeout(()=>setVisible(false),revealMs)
+   return ()=>clearTimeout(timer)
+ },[visible])
+ if(!visible)return null
+ const spot=note.placement
+ return <div className="revealNotice">
+   {note.key&&<CardArt k={note.key}/>}
+   {spot?<span><small><LockKeyhole size={14}/>{spot.watch?'Clairvoyance NOW':'Your placement'} · {label(note.key!,revive)}</small>
+     <strong>#{spot.slot} of {spot.total} from the top</strong></span>:<span>{note.text}</span>}
+ </div>
+}
+export function Reveals({r}:{r:View}){
+ return <div className="reveals" role="status" aria-live="polite">
+  {r.log.map((note,i)=>{
+    if(!note.revealUntil)return null
+    // An authorized player sees the detailed placement instead of its public summary.
+    const prior=r.log[i-1]
+    if(!note.placement&&prior?.placement&&prior.key===note.key&&prior.revealUntil===note.revealUntil)return null
+    return <Reveal key={note.seq} note={note} now={r.now} revive={r.revive}/>
+  })}
+ </div>
+}
 function BotSpeed({r,send,busy}:Props){
  const tier=r.botTier??0
  const pace=botPace(r)
@@ -374,6 +402,7 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
  const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play a teal card or match a gold one. Draw to end your turn.'):r.waiting?'Waiting for the current move to finish.':'Tap a card to read its effect.'
  return <section className="board">
   <Flights r={r}/>
+  {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} send={send} busy={busy}/>}
   <div className="tableplayers" ref={scroll}>
   {r.players.map((p,i)=><button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
     <span className="position"><Avatar dog={p.dog}/><b>{(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1}</b></span><span><strong>{p.id===r.me?'You':p.name}</strong>
@@ -401,7 +430,6 @@ export function Board({r,send,show,busy,sorted,tips,sort}:Props&{show:(v:string)
     <aside className="tableactions">
     {r.meter&&!me.cursed&&<button className="risk" onClick={()=>setTip(true)}><span><TriangleAlert size={18}/> Draw risk</span><b>{r.risk}</b><i><em style={{width:r.risk.split('–').at(-1)}}/></i></button>}
     {sel.length?<button className="big draw plain" onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:!me.dead&&<button className={'big draw '+(own?'gold':'plain')} disabled={!canDraw} onClick={()=>send({action:'draw'})}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</button>}
-    {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} send={send} busy={busy}/>}
     {r.packs.includes('good')&&<div className="god"><Crown size={17}/> {r.godFree?'God Dog on mat':'God Dog in play'}</div>}
     </aside>
   </div>

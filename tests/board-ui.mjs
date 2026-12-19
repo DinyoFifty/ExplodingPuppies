@@ -5,7 +5,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces} from '../game/model.ts'
 
-const {Board}=await tsImport('../app/play.tsx',import.meta.url)
+const {Board,Reveals}=await tsImport('../app/play.tsx',import.meta.url)
 const {Avatar,DeckList}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
@@ -86,4 +86,19 @@ test('Deck breakdown shows pre-deal totals, eight-card hands and Tower reserve',
   const html=render(DeckList,{r:{...table,phase:'lobby',players:Array(n),curse:true}})
   assert(html.includes(n+' players · '+total+' cards · '+(total-8*n-(n>=4?6:0))+' in the draw pile'))
  })
+})
+
+test('Multiple placements stay readable together at every speed without replaying expired log entries',()=>{
+ const placement={slot:3,total:16,watch:true}
+ const log=[{seq:4,key:'boom',placement,revealUntil:4000},
+   {seq:3,key:'up',placement:{...placement,slot:1,total:15},revealUntil:3900},
+   {seq:2,key:'up',text:'Public summary',revealUntil:3900},
+   {seq:1,key:'bark',text:'Old result',revealUntil:999}]
+ for(const botTier of botPaces.keys()){
+   const html=render(Reveals,{r:{...table,botTier,log,now:1000}})
+   assert.match(html,/Clairvoyance NOW/)
+   assert.match(html,/#3 of 16 from the top/)
+   assert.match(html,/#1 of 15 from the top/)
+   assert.doesNotMatch(html,/Public summary|Old result/)
+ }
 })

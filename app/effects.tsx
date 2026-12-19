@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useRef} from 'react'
 import {ChevronRight,Flame} from 'lucide-react'
-import {botPace,type Cue,type View,type Key,label} from '../game/model'
+import {type Cue,type View,type Key,label} from '../game/model'
 import {Back,CardArt,Face} from './ui'
 
 const sounds:Partial<Record<Key,number[]>>={
@@ -40,10 +40,7 @@ export function Flights({r}:{r:View}){
      return [Math.max(20,Math.min(innerWidth-20,rect.left+rect.width/2)),
        Math.max(28,Math.min(innerHeight-28,rect.top+rect.height/2))]
    }
-   const botSpeed=Math.min(1,botPace(r).move/740)
    fresh.slice(-4).forEach((c,i)=>{
-     const involved=r.players.filter(p=>p.id===c.from||p.id===c.to)
-     const speed=involved.length&&involved.every(p=>p.bot||p.away)?botSpeed:1
      const a=spot(c.from),b=spot(c.to)
      const card=root.querySelector<HTMLElement>('[data-event="'+c.seq+'"]')
      if(!card||!a||!b)return
@@ -54,7 +51,7 @@ export function Flights({r}:{r:View}){
        {opacity:1,offset:.18},
        {opacity:1,transform:pose((a[0]+b[0])/2,(a[1]+b[1])/2-27,7*tilt,1.08),offset:.52},
        {opacity:0,transform:pose(b[0],b[1],16*tilt,.58)}
-     ],{duration:390*speed,delay:i*105*speed,easing:'cubic-bezier(.25,.66,.38,1)'})
+     ],{duration:390,delay:i*105,easing:'cubic-bezier(.25,.66,.38,1)'})
    })
  },[r])
  return <div className="flights" ref={layer} aria-hidden="true">{r.cues?.map(c=>
