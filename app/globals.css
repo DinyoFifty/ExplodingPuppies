@@ -1,6 +1,6 @@
 @font-face{font-family:Lilita;src:url(/fonts/lilita.woff2);font-display:swap}
 @font-face{font-family:Nunito;src:url(/fonts/nunito.woff2);font-weight:200 1000;font-display:swap}
-:root{--ink:#071d30;--cream:#fff1cd;--paper:#fff3d6;--aqua:#61e0cf;--gold:#ffca36;--stroke:3px solid var(--ink);--display:Lilita,'Arial Rounded MT Bold',sans-serif;--teal:#155e65;color:var(--ink);font:750 16px/1.32 Nunito,system-ui,sans-serif}
+:root{color-scheme:only light;--ink:#071d30;--cream:#fff1cd;--paper:#fff3d6;--aqua:#61e0cf;--gold:#ffca36;--stroke:3px solid var(--ink);--display:Lilita,'Arial Rounded MT Bold',sans-serif;--teal:#155e65;color:var(--ink);font:750 16px/1.32 Nunito,system-ui,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{min-height:100%;margin:0;background:#0b2a3d}
 button,input,select{font:inherit;color:inherit;outline-offset:4px}
@@ -38,7 +38,8 @@ main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;disp
 .playerRange{justify-content:center;gap:10px;color:var(--cream);font-size:1.32rem;letter-spacing:.03em;text-shadow:0 2px 0 var(--ink);margin-top:26px}
 .playerRange svg{color:var(--gold)}.playerRange span{width:46px;height:2px;background:#61b2b9;border-radius:100%}
 .paper{color:var(--ink);background:var(--paper);border:4px solid var(--ink);border-radius:30px;box-shadow:inset 0 3px 0 #ffffffe0,inset 0 -6px 0 #e9c691,0 8px 0 var(--ink),0 22px 36px #00182835;position:relative;padding:28px}
-.entry{width:100%;padding:clamp(23px,2.6vw,42px);padding-bottom:38px;max-width:445px;justify-self:center;animation:pop .28s ease-out}
+/* Keep the join and saved-room card opaque when it remounts over the scene. */
+.entry{width:100%;padding:clamp(23px,2.6vw,42px);padding-bottom:38px;max-width:445px;justify-self:center}
 .pickTitle{font-size:clamp(2rem,3.1vw,2.7rem);text-align:center}
 .pickTitle:before,.pickTitle:after{content:'';background:var(--ink);display:inline-block;width:14px;height:4px;vertical-align:middle;box-shadow:0 -9px 0 -1px currentColor,0 9px 0 -1px currentColor;border-radius:50%;transform:rotate(9deg);margin:0 12px 4px 0}
 .pickTitle:after{margin:0 0 4px 12px;transform:rotate(-9deg)}.goBack{position:absolute;top:22px;left:18px}.goBack+.pickTitle:after,.goBack+.pickTitle:before{display:none}

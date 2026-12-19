@@ -176,3 +176,30 @@ test('A capped attack history keeps all unpaid turns and rejects duplicate card 
  assert.equal(r.chain.reduce((sum,l)=>sum+l.remaining,0),200)
  assert.deepEqual([r.log.length,r.cues.length,r.steals.length],[55,8,128])
 })
+
+test('Landing and lobby panels start opaque before room data arrives',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const html=readFileSync('index.html','utf8')
+ const css=readFileSync('app/globals.css','utf8')
+ assert.match(html,/<meta name="color-scheme" content="only light">/)
+ assert.match(css,/:root\s*\{[^}]*--paper:\s*#fff3d6\b/)
+ assert.match(css,/\.paper\s*\{[^}]*background:\s*var\(--paper\)/)
+ // The pop animation starts at 22% opacity. It belongs on the artwork only.
+ for(const [,body] of css.matchAll(/\.(?:entry|paper|roster|rules)\s*\{([^}]*)\}/g))
+  assert.doesNotMatch(body,/(?:^|;)\s*(?:animation(?:-name)?|opacity|filter)\s*:/)
+})
+
+test('Pages service worker cleans up legacy caches without serving old CSS',async()=>{
+ const {cleanupScript}=await import('../worker/cache.ts')
+ const {runInNewContext}=await import('node:vm')
+ const handlers={},deleted=[]
+ runInNewContext(cleanupScript('current'),{
+  self:{addEventListener:(event,fn)=>{handlers[event]=fn},clients:{claim:async()=>{},matchAll:async()=>[]}},
+  caches:{keys:async()=>['ep-v1','exploding-puppies:css','other-app'],delete:async key=>deleted.push(key)}
+ })
+ assert.equal(handlers.fetch,undefined)
+ let activation
+ handlers.activate({waitUntil:task=>{activation=task}})
+ await activation
+ assert.deepEqual(deleted,['ep-v1','exploding-puppies:css'])
+})

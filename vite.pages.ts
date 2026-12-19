@@ -11,7 +11,8 @@ export default defineConfig(({mode})=>{
  const server=serverOrigin((process.env.VITE_BACKEND_URL??process.env.GAME_ORIGIN)?.trim(),preview)
  if(process.env.CI&&!server)throw Error('Configure VITE_BACKEND_URL before publishing Pages.')
  return {
-  base,build:{outDir:'out',emptyOutDir:true},
+  // Load one content-hashed stylesheet in the head before React mounts.
+  base,build:{outDir:'out',emptyOutDir:true,cssCodeSplit:false},
   define:{
    __EP_BASE__:JSON.stringify(base),__EP_BUILD__:JSON.stringify(build),
    __EP_SERVER__:local?'window.location.origin':JSON.stringify(server),__EP_DEBUG__:preview&&process.env.EP_DEBUG==='1'
