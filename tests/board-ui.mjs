@@ -164,11 +164,11 @@ test('Turn context follows direction, skips eliminated seats and includes curren
   }
  }
 })
-test('History uses chronological server event IDs even for identical text and a rolling log',()=>{
+test('History shows newest server event IDs first even for identical text and a rolling log',()=>{
  const log=[31,29,28].map(seq=>({seq,text:'Same move'}))
  for(const list of [log,[{seq:35,text:'Same move'},...log.slice(0,2)]]){
   const html=render(HistoryPanel,{r:{...table,history:[],log:list}})
-  assert.deepEqual([...html.matchAll(/data-event-id="(\d+)"/g)].map(m=>+m[1]),list.map(l=>l.seq).reverse())
+  assert.deepEqual([...html.matchAll(/data-event-id="(\d+)"/g)].map(m=>+m[1]),list.map(l=>l.seq))
   assert(!html.includes('Jump to latest'))
  }
 })

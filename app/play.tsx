@@ -374,77 +374,66 @@ const HistoryContents=memo(function HistoryContents({r,discard}:{r:View;discard:
   </details>}
  </section>}
  <details className="more" open={discard||undefined}><summary>Discard pile · newest first</summary>{r.history.map((k,i)=><p className="historyRow" key={r.discard-i}><CardArt k={k}/>{label(k,r.revive)}</p>)}{!r.history.length&&<p>No cards yet.</p>}</details>
- <div className="tag">Recent moves</div>
- <div className="events">{r.log.slice().reverse().map(({seq:eventId,key,text})=>
+ <div className="tag" data-recent-moves>Recent moves</div>
+ <div className="events">{r.log.map(({seq:eventId,key,text})=>
   <div key={eventId} data-event-id={eventId}>{key?<CardArt k={key}/>:<PawPrint size={20}/>}<span>{text}</span></div>
  )}</div></>
 })
 export function HistoryPanel({r,section='history'}:{r:View;section?:string}){
  const viewport=useRef<HTMLDivElement>(null)
- const following=useRef(section==='history')
- const [paused,setPaused]=useState(section!=='history')
- const [browsing,browse]=useState(false)
  const live=useActivityView(r)
- const [displayed,display]=useState(r)
- function pinned(){
+ // Freeze the whole reading view. New moves can also evict old entries
+ // or change the height of the private history and attack chain above it.
+ const [reading,setReading]=useState<View|null>(null)
+ const [following,setFollowing]=useState(section==='history')
+ const displayed=reading??(following?live:r)
+ const lastTop=useRef(0)
+ const near=16
+ function latestTop(){
   const el=viewport.current!
-  return el.scrollHeight-el.clientHeight-el.scrollTop<=2
+  const heading=el.querySelector<HTMLElement>('[data-recent-moves]')!
+  return Math.max(0,Math.min(el.scrollHeight-el.clientHeight,heading.offsetTop-3))
  }
+ // Keep the heading in place if the chain above it changes while following.
+ useLayoutEffect(()=>{
+  const el=viewport.current!,top=latestTop()
+  const pinned=el.scrollTop>near&&Math.abs(el.scrollTop-lastTop.current)<=near
+  if(following&&pinned&&top!==lastTop.current)el.scrollTop=top
+  lastTop.current=top
+ },[displayed,following])
  function pause(){
-  browse(true)
-  if(!following.current)return
-  following.current=false
-  // Freeze the chain, private results and the rolling log together. The
-  // server evicts old entries, so preserving scrollTop alone is insufficient.
-  setPaused(true)
+  setReading(displayed)
+  setFollowing(false)
+ }
+ function follow(){
+  setReading(null)
+  setFollowing(true)
  }
  function jump(){
-  following.current=true
-  browse(true)
-  setPaused(false)
-  display(r)
   const el=viewport.current!
-  el.scrollTop=el.scrollHeight
+  const top=latestTop()
+  if(Math.abs(el.scrollTop-top)<=1)follow()
+  else el.scrollTo({top,behavior:'smooth'})
  }
- useLayoutEffect(()=>{
-  const el=viewport.current!
-  if(following.current)el.scrollTop=el.scrollHeight
- },[displayed])
- useLayoutEffect(()=>{
-  if(!browsing&&!following.current&&section!=='history'){
-   if(r!==displayed){
-    const frame=requestAnimationFrame(()=>display(r))
-    return ()=>cancelAnimationFrame(frame)
-   }
-   return
-  }
-  if(!following.current||live.step<displayed.step||live===displayed)return
-  // Let wheel, touch and scrollbar movement settle before appending.
-  const frame=requestAnimationFrame(()=>{
-   if(!following.current)return
-   if(!pinned())pause()
-   else display(live)
-  })
-  return ()=>cancelAnimationFrame(frame)
- },[live,displayed,browsing,section,r])
  function onScroll(){
-  if(!pinned())pause()
-  else if(!following.current&&browsing)jump()
+  const y=viewport.current!.scrollTop,top=latestTop()
+  if(following){
+   if(y>top+near)pause()
+  }else if(Math.abs(y-top)<=near||(section==='history'&&y<=near))follow()
+  else if(!reading)pause()
  }
- const fresh=paused&&r.log[0]?.seq!==displayed.log[0]?.seq
  // A scrolled-back log is a reading snapshot. Keep the current top and
  // debt outside that scroll region so a counter never looks copyable later.
  const inspecting=section!=='history'
  return <div className="historyPanel">
   {inspecting&&<LiveDiscard r={r}/>}
   <div className="historyScroll" tabIndex={0} role="region" aria-label="Game history entries" ref={viewport}
-    onScroll={onScroll} onWheel={e=>{if(e.deltaY<0)pause()}}
-    onKeyDown={e=>{if(['Home','PageUp','ArrowUp'].includes(e.key))pause()}}
+    onScroll={onScroll}
     onClick={e=>{if((e.target as Element).closest('summary'))pause()}}>
    <HistoryContents r={displayed} discard={section==='discard'}/>
   </div>
-  <div className="historyFooter">{paused&&<button className="pill" onClick={jump}>
-   <ArrowDownToLine/>{fresh?'New moves · Jump to latest':'Jump to latest'}
+  <div className="historyFooter">{!following&&<button className="pill" onClick={jump}>
+   <ArrowUp/>Jump to latest
   </button>}</div>
  </div>
 }

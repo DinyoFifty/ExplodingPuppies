@@ -499,11 +499,14 @@ function Game(){
  const menu=home&&!resume&&!mirror&&!outdated&&(!r||r.phase==='lobby')
  useLayoutEffect(()=>{
   if(!menu)return
-  // Safari can reset the outer canvas on resize. Menu gestures scroll only the body.
   const top=parseFloat(getComputedStyle(document.body).getPropertyValue('--menu-top'))
   if(!top)return
-  const align=()=>{if(window.scrollY!==top)window.scrollTo(0,top)}
   document.body.scrollTo(0,0)
+  if(r?.phase==='lobby'){
+   if(window.scrollY)window.scrollTo(0,0)
+   return
+  }
+  const align=()=>{if(window.scrollY!==top)window.scrollTo(0,top)}
   align()
   window.addEventListener('resize',align)
   return ()=>{

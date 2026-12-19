@@ -587,14 +587,18 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
   /* Keep the menu artwork on the outer canvas, behind both Safari bars. */
-  html:has(main:is(.home,.lobby) .scene){position:relative;overflow:hidden}
-  body:has(main:is(.home,.lobby) .scene){
+  html:has(main.home .scene,main.lobby){position:relative;overflow:hidden}
+  body:has(main.home .scene,main.lobby){
    --menu-top:80px;--toolbar:min(180px,30svh);
    height:calc(100dvh + var(--menu-top) + var(--toolbar));overflow-y:auto;background:transparent;
    padding-block:var(--menu-top) var(--toolbar);scroll-padding-block:var(--menu-top) var(--toolbar)
   }
   main:is(.home,.lobby):has(.scene){position:static}
   main:is(.home,.lobby) .scene{position:absolute;min-height:0}
+  /* Offset the lobby canvas in layout so toolbar changes never scroll the window. */
+  body:has(main.lobby){margin-top:calc(-1 * var(--menu-top))}
+  main.lobby .scene{top:calc(-1 * var(--menu-top))}
+  main.lobby .playerlist{max-height:calc(4 * 46px)}
   /* Let cards pass behind Safari's controls. Matching padding keeps the same scroll range. */
   :root{--hand-clearance:var(--safe-bottom)}
   html:has(main.play .hand){overflow:hidden;scroll-padding-bottom:0}
@@ -609,7 +613,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
-.tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden}
+.tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint;transform:translateZ(0)}
 .tableplayers::-webkit-scrollbar,.links::-webkit-scrollbar{display:none}
 .playerchip{height:80px}
 .chipEffects{display:flex;align-items:center;gap:5px}
@@ -703,7 +707,7 @@ main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
 .modal:has(.historyPanel){display:flex;flex-direction:column;height:min(720px,86dvh);overflow:hidden;padding-bottom:calc(8px + var(--safe-bottom))}
 .modal:has(.historyPanel) .modalHead{flex:none;margin-bottom:10px}
 .historyPanel{min-height:0;display:flex;flex-direction:column;flex:1}
-.historyScroll{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:thin;padding:3px 6px 8px 2px}
+.historyScroll{position:relative;min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:thin;padding:3px 6px 8px 2px}
 .historyScroll .events span{min-width:0;overflow-wrap:break-word}
 .historyScroll .more{margin:12px 0}
 .historyFooter{display:flex;justify-content:center;align-items:center;height:52px;flex:none}
