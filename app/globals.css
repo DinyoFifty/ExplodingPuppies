@@ -428,8 +428,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  .exitButton span{display:none}.exitButton{width:39px;padding:0}.nav .roomid{letter-spacing:.055em;padding:0 7px}
 }
 
-/* Public table activity. No pointer targets or layout shifts from flights. */
-.flights{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:9}
+/* Anchor flights at the viewport origin without a full-screen layer for Safari to tint. */
+.flights{position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:9}
 .flyingCard{position:absolute;left:0;top:0;width:clamp(47px,6vw,68px);opacity:0;filter:drop-shadow(0 7px 4px #071d3040)}
 .flyingCard .face,.flyingCard .back{border-width:2px}
 .playerchip.active .position{animation:takeSeat .32s ease-out}
