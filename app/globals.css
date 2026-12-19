@@ -2,7 +2,8 @@
 @font-face{font-family:Nunito;src:url(/fonts/nunito.woff2);font-weight:200 1000;font-display:swap}
 :root{color-scheme:only light;--ink:#071d30;--cream:#fff1cd;--paper:#fff3d6;--aqua:#61e0cf;--gold:#ffca36;--stroke:3px solid var(--ink);--display:Lilita,'Arial Rounded MT Bold',sans-serif;--teal:#155e65;color:var(--ink);font:750 16px/1.32 Nunito,system-ui,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{min-height:100%;margin:0;background:#0b3434}
+:root{--table-edge:#09253a;--table-dots:radial-gradient(circle,#04192a5c 1.25px,transparent 1.5px) center / 6px 6px}
+html,body{min-height:100%;margin:0;background:var(--table-edge) var(--table-dots)}
 button,input,select{font:inherit;color:inherit;outline-offset:4px}
 button{background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;font-weight:900;transition:transform .14s var(--motion-ease);user-select:none}
 button:disabled{cursor:default}
@@ -14,12 +15,12 @@ strong,b{font-weight:950}small{font-size:.88rem;font-weight:750;display:block}
 svg{flex:none;stroke-width:2.5}
 img{display:block;width:100%}
 main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;display:flex;align-items:center;flex-direction:column;padding:0 clamp(15px,3vw,48px) 32px;overflow-x:clip}
-.scene{position:fixed;inset:0;overflow:hidden;z-index:-3;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,#14636a,#103e50 55%,#09253a 100%)}
+.scene{position:fixed;inset:0;min-height:100lvh;overflow:hidden;z-index:-3;pointer-events:none;background:radial-gradient(ellipse at 50% 48%,#14636a,#103e50 55%,var(--table-edge) 100%)}
 .scene.bright{background:radial-gradient(ellipse at 35% 45%,#148993,#075468 43%,#0b364d 78%,#0a2b42)}
 .rays,.dots{position:absolute;inset:0}
 .rays{background:repeating-conic-gradient(from -4deg at 35% 48%,#ffffff08 0 7deg,transparent 7deg 16deg);opacity:.26}
 .bright .rays{opacity:.95}
-.dots{background:radial-gradient(circle,#04192a5c 1.25px,transparent 1.5px) center / 6px 6px;mask-image:radial-gradient(ellipse at center,transparent 19%,#000a 90%)}
+.dots{background:var(--table-dots);mask-image:radial-gradient(ellipse at center,transparent 19%,#000a 90%)}
 .scene:after{content:'';position:absolute;inset:0;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23fff' d='M0 0h180v180H0z' filter='url(%23a)' opacity='.5'/%3E%3C/svg%3E");background-size:145px;mix-blend-mode:overlay;opacity:.35}
 .doodle{position:absolute;color:#83e2d52c}
 .floating{position:absolute;width:clamp(140px,13vw,244px);opacity:.28;filter:drop-shadow(8px 10px 0 #071d30)}
@@ -557,8 +558,12 @@ main[data-palette="forest"] .scene{background:radial-gradient(ellipse at 50% 48%
 html{scrollbar-gutter:stable}
 :root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
-main:is(.home,.lobby)::after{
- content:"";position:fixed;inset:auto 0 0;height:var(--safe-bottom);background:#0b3434;pointer-events:none
+@media(max-width:735px),(any-pointer:coarse){
+ /* Leave room for Safari's toolbar even when the reported inset collapses. */
+ :root{--hand-clearance:calc(84px + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
+ html:has(main.play .hand){scroll-padding-bottom:var(--hand-clearance)}
+ main.play:has(.hand){padding-bottom:0}
+ main.play .hand{padding-bottom:var(--hand-clearance)}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden}
