@@ -586,12 +586,13 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
-  /* Only the table scrolls. Anchor the scene to the taller canvas behind Safari's controls. */
+  /* Let cards pass behind Safari's controls. Matching padding keeps the same scroll range. */
   :root{--hand-clearance:var(--safe-bottom)}
   html:has(main.play .hand){overflow:hidden;scroll-padding-bottom:0}
-  body:has(main.play .hand){position:relative;min-height:calc(100lvh + min(180px,30svh))}
+  body:has(main.play .hand){--toolbar:min(180px,30svh);position:relative;min-height:calc(100lvh + var(--toolbar))}
   main.play:has(.hand){
-   position:static;height:100dvh;overflow-y:auto;scroll-padding-bottom:var(--hand-clearance);
+   position:static;height:calc(100dvh + var(--toolbar));padding-bottom:var(--toolbar);
+   overflow-y:auto;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
   main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
