@@ -578,18 +578,20 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  html:has(main.play){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
  body:has(main.play){background:transparent}
  main.play .scene{position:absolute;min-height:0}
- /* Leave room for Safari's toolbar even when the reported inset collapses. */
+ /* Reserve toolbar space on mobile browsers without the extended table below. */
  :root{--toolbar:96px;--hand-clearance:calc(var(--toolbar) + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
  @supports (height:100lvh){:root{--toolbar:max(96px,100lvh - 100svh)}}
  html:has(main.play .hand){scroll-padding-bottom:var(--hand-clearance)}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
+  /* Safari already reserves its toolbar outside the visible hand. */
+  :root{--hand-clearance:var(--safe-bottom)}
   /* Keep artwork under Safari's controls. Only settle back after passing the hand. */
   html:has(main.play .tableEnd[data-past]){scroll-snap-type:y proximity;scroll-padding-bottom:0}
   main.play .tableEnd{display:block;position:absolute;top:calc(100% + 1px);width:1px;height:1px;pointer-events:none}
   main.play:has(.hand){scroll-snap-align:end}
-  main.play:has(.hand) .scene{bottom:max(-160px,-25svh)}
+  main.play:has(.hand) .scene{bottom:max(-180px,-30svh)}
   main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
