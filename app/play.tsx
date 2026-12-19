@@ -563,16 +563,6 @@ const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive}:Tile
 export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=false,motion=true}:Props&{sound:boolean;toggle:()=>void;motion?:boolean;covered?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
- const tableEnd=useRef<HTMLDivElement>(null)
- useLayoutEffect(()=>{
-  const end=tableEnd.current
-  if(!end||!CSS.supports('-webkit-touch-callout','none'))return
-  const observer=new IntersectionObserver(entries=>{
-   end.toggleAttribute('data-past',entries[entries.length-1].isIntersecting)
-  })
-  observer.observe(end)
-  return()=>observer.disconnect()
- },[])
  // Keep a single card pinned to its identity. Only a multi-card play depends
  // on that exact table step and the original slot numbers.
  const pinned=selected.single?r.hand.findIndex(c=>c.id===selected.single):-1
@@ -645,9 +635,11 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
     {p.claim&&<small className="powers interception"><CardArt k="take"/><span>→ {receiver(p.claim.by)}</span></small>}</span></span>
    </button>)}
   </div>
-  {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
-   <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
-  </div>}
+  <div className="turnSlot">
+   {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
+    <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
+   </div>}
+  </div>
   <div className="felt">
     <div className="piles">
     <div className="stack">
@@ -709,7 +701,6 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
   {showReaction&&r.prompt&&<Decision r={r} send={send} busy={busy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. A face-up Imploding Puppy on top is a certain hit.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
- <div className="tableEnd" ref={tableEnd} aria-hidden="true"/>
  </>
 }
 

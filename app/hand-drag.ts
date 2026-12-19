@@ -25,6 +25,8 @@ function suppressRelease(){
 export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void,dragging:(active:boolean)=>void){
  const listeners=new AbortController()
  const {signal}=listeners
+ const table=rack.closest('main')
+ const scroller=table&&getComputedStyle(table).overflowY==='auto'?table:window
  let g:Gesture|undefined
  let settling:number|undefined,release:(()=>void)|undefined
 
@@ -52,7 +54,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
    const edge=64
    const amount=s.y<edge&&bounds.top<0?s.y-edge:
     s.y>innerHeight-edge&&bounds.bottom>innerHeight?s.y-innerHeight+edge:0
-   if(amount)window.scrollBy(0,Math.sign(amount)*Math.min(14,Math.ceil(Math.abs(amount)/4)))
+   if(amount)scroller.scrollBy(0,Math.sign(amount)*Math.min(14,Math.ceil(Math.abs(amount)/4)))
   }
  }
  function lift(s:Gesture){

@@ -264,6 +264,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 /* Keep the card and its button still when the response area opens and closes. */
 .shade:has(.readingCard){align-items:start;padding-top:max(4dvh,calc(50dvh - 340px))}
 .readingCard .facepair .face:only-child{max-width:min(132px,20dvh)}
+.readingCard :is(p,small),.explain :is(p,small),.decklist p,.decision .intro p,.reactionTray>strong{text-wrap:balance}
 .readingCard select{width:100%;margin-bottom:8px}
 .readingCard .big{margin:4px 0 12px}
 .readingCard small{display:block;color:var(--teal);font-weight:850}
@@ -271,10 +272,11 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .readingResponse p{margin:6px 0;font-size:.96rem}
 .queuedShuffle{padding:9px 12px;margin-top:10px;font-weight:900;background:#b8f3e1;color:var(--ink);border-radius:14px}
 .queuedShuffle .pill{flex-shrink:0;min-height:43px}
-@media(max-height:680px){
- .readingCard .facepair{float:left;margin:0 14px 10px 0}
+@media(min-width:360px) and (max-height:680px){
+ .readingCard{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;align-items:start}
+ .readingCard .facepair{margin:0 0 10px}
  .readingCard .facepair .face:only-child{width:68px}
- .readingCard .big,.readingResponse{clear:both}
+ .readingCard>:nth-child(n+3){grid-column:1/-1}
 }
 .findCard{position:sticky;top:-1px;z-index:2;display:flex;align-items:center;gap:8px;padding:0 12px;margin:0 0 14px;color:var(--teal);background:#fffdf5;border:2px solid var(--ink);border-radius:12px;box-shadow:0 2px var(--ink)}
 .findCard:focus-within{outline:3px solid #159e98;outline-offset:1px}
@@ -572,7 +574,6 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 html{scrollbar-gutter:stable}
 :root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
-.tableEnd{display:none}
 @media(max-width:735px),(any-pointer:coarse){
  /* Paint through the mobile viewport, including the area beyond the hand. */
  html:has(main.play){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
@@ -585,13 +586,14 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
-  /* Safari already reserves its toolbar outside the visible hand. */
+  /* Only the table scrolls. Anchor the scene to the taller canvas behind Safari's controls. */
   :root{--hand-clearance:var(--safe-bottom)}
-  /* Keep artwork under Safari's controls. Only settle back after passing the hand. */
-  html:has(main.play .tableEnd[data-past]){scroll-snap-type:y proximity;scroll-padding-bottom:0}
-  main.play .tableEnd{display:block;position:absolute;top:calc(100% + 1px);width:1px;height:1px;pointer-events:none}
-  main.play:has(.hand){scroll-snap-align:end}
-  main.play:has(.hand) .scene{bottom:max(-180px,-30svh)}
+  html:has(main.play .hand){overflow:hidden;scroll-padding-bottom:0}
+  body:has(main.play .hand){position:relative;min-height:calc(100lvh + min(180px,30svh))}
+  main.play:has(.hand){
+   position:static;height:100dvh;overflow-y:auto;scroll-padding-bottom:var(--hand-clearance);
+   -webkit-overflow-scrolling:touch
+  }
   main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
@@ -602,7 +604,9 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 .playerchip{height:80px}
 .chipEffects{display:flex;align-items:center;gap:5px}
 .chipEffects .powers{margin-top:1px;white-space:nowrap}
-.board :is(.turnline,.reactionBar){height:var(--banner);margin:6px 0 0;padding:10px 16px;animation:none}
+/* Keep the scroll range stable while the reaction and turn banners swap. */
+.turnSlot{height:var(--banner);margin-top:6px}
+.board :is(.turnline,.reactionBar){height:100%;margin:0;padding:10px 16px;animation:none}
 .turncopy,.declared,.playedCards,.chips,.activitySlot,.links,.intro p,.orderline strong,.option>span,.modalHead h2,.modal .playerline>div{min-width:0}
 .turncopy :is(h2,p),.declared :is(h3,p,small),.latestMove,.playerLabel strong,.modal .playerline strong,.turnStrip strong{
  display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
@@ -698,7 +702,8 @@ main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
  .board{--banner:86px;--activity:58px}
  .tableplayers{height:79px}
  .playerchip{height:66px}
- .board :is(.turnline,.reactionBar){padding:7px 10px;margin-top:3px}
+ .turnSlot{margin-top:3px}
+ .board :is(.turnline,.reactionBar){padding:7px 10px}
  .playedCards .cardArt:not(:only-child){width:26px}
  .playedCards .cardArt+.cardArt{margin-left:-10px}
  .board .draw{height:48px;margin-top:7px}
