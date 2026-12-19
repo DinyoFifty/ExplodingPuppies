@@ -178,7 +178,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .piles{display:flex;gap:clamp(20px,3.2vw,44px)}
 .stack{width:clamp(110px,15.8vh,160px);text-align:center}.pile{width:100%;display:block;position:relative}
 .topdeck{transform:rotate(-4deg);border-radius:10%;box-shadow:-1px 4px #fbefdb,-2px 6px var(--ink),-3px 9px #fbefdb,-4px 12px var(--ink)}
-.topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}.discarded{transform:rotate(4deg)}
+@media(hover:hover) and (pointer:fine){.topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}}
+.discarded{transform:translateZ(0) rotate(4deg);transition:none}
 .empty{align-items:center;justify-content:center;flex-direction:column;gap:10px;border:2px dashed #ffffff57;background:#07263940;color:#c2e2df9e;box-shadow:none}
 .empty svg{width:37%;height:auto;transform:rotate(-15deg)}
 .pilecount{justify-content:center;margin-top:21px;font-size:1rem;white-space:nowrap;font-weight:900}
@@ -435,7 +436,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .flights{position:fixed;top:0;left:0;width:0;height:0;pointer-events:none;z-index:9}
 .flyingCard{position:absolute;left:0;top:0;width:clamp(47px,6vw,68px);opacity:0;filter:drop-shadow(0 7px 4px #071d3040)}
 .flyingCard .face,.flyingCard .back{border-width:2px}
-.playerchip.active .position{animation:takeSeat .32s ease-out}
+.playerchip.active .position.enter{animation:takeSeat .32s ease-out}
 @keyframes takeSeat{0%{transform:translateY(3px) scale(.95)}45%{transform:translateY(-3px) scale(1.09)}100%{transform:none}}
 .chainStrip,.ownEffects{display:flex;color:#ffde8d;gap:5px;width:100%;margin-top:8px;justify-content:flex-start;font-size:.91rem}
 .chainStrip{background:#401f2da6;border:1px solid #ff946166;border-radius:13px;padding:4px 9px}
@@ -514,17 +515,24 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 @media(max-width:380px){.savedEntry .savedRow strong{font-size:1.08rem}.savedEntry .savedRow>svg{display:none}}
 
 /* Keep the table scrolling behind one full-width HUD. */
-.play{min-height:100dvh;--safe-top:env(safe-area-inset-top,0px)}
-.play .dots{mask-image:none}
-.play:has(.board) .nav{
- position:sticky;top:0;z-index:10;flex-wrap:nowrap;
+.play{min-height:100dvh}
+main:is(.play,.lobby){--safe-top:env(safe-area-inset-top,0px)}
+main:is(.play,.lobby) .dots{mask-image:none}
+main:is(.play:has(.board),.lobby){
+ --hud-height:calc(66px + var(--safe-top));--hud-inset:clamp(15px,3vw,48px);
+ padding-top:var(--hud-height)
+}
+main:is(.play:has(.board),.lobby) .nav{
+ position:fixed;top:0;inset-inline:var(--hud-inset);width:auto;margin-inline:auto;
+ height:var(--hud-height);z-index:10;flex-wrap:nowrap;
  padding:calc(12px + var(--safe-top)) env(safe-area-inset-right,0px) 10px env(safe-area-inset-left,0px)
 }
-.play:has(.board) .nav::before{
- content:"";position:absolute;inset:0 calc(50% - 50vw);z-index:-1;pointer-events:none;background:#09253aeb
+main:is(.play:has(.board),.lobby) .nav::before{
+ content:"";position:absolute;inset:0 calc(50% - 50vw);z-index:-1;pointer-events:none;background:#09253ac9
 }
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
- .play:has(.board) .nav::before{background:#09253aa6;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+ /* Keep the dots sharp over the glass, including behind the safe area. */
+ main:is(.play:has(.board),.lobby) .nav::before{background:var(--table-dots) #09253a99;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 }
 .botSpeed{height:44px;gap:8px;padding:0 10px;border:2px solid #74a5ad;border-radius:14px;background:#0b3045;color:var(--paper);box-shadow:0 3px var(--ink)}
 .botSpeed:not(:disabled):hover{background:#12465a}
@@ -552,22 +560,23 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  .play:has(.botSpeed) .reveals{right:86px}
 }
 @media(max-width:735px){
+ main:is(.play:has(.board),.lobby){--hud-inset:14px}
  .revealNotice{width:100%;gap:6px;padding:5px 7px;font-size:.91rem}
  .revealNotice small{font-size:.8rem}
  .revealNotice strong{font-size:1rem}
 }
 @media(max-width:510px),(max-width:640px) and (orientation:landscape){
- .play:has(.board) .nav .exitButton span,.play:has(.board) .nav .roomid svg{display:none}
- .play:has(.board) .nav .glass{padding:0;width:44px}
- .play:has(.board) .nav .roomid{padding:0 5px;width:auto;letter-spacing:.03em}
+ :is(.play:has(.board),main.lobby) .nav .exitButton span,:is(.play:has(.board),main.lobby) .nav .roomid svg{display:none}
+ :is(.play:has(.board),main.lobby) .nav .glass{padding:0;width:44px}
+ :is(.play:has(.board),main.lobby) .nav .roomid{padding:0 5px;width:auto;letter-spacing:.03em}
 }
 @media(max-width:375px){
  .revealNotice .cardArt{display:none}
 }
 
 /* The first visible room frame uses the palette from the saved table. */
-:is(main[data-palette="indigo"],html:has(main.play[data-palette="indigo"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#3f5485,#243865 55%,#142238 100%)}
-:is(main[data-palette="forest"],html:has(main.play[data-palette="forest"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#266b56,#144643 55%,#092b36 100%)}
+:is(main[data-palette="indigo"],html:has(main:is(.play,.lobby)[data-palette="indigo"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#3f5485,#243865 55%,#142238 100%)}
+:is(main[data-palette="forest"],html:has(main:is(.play,.lobby)[data-palette="forest"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#266b56,#144643 55%,#092b36 100%)}
 .spectating{width:min(100%,540px);display:grid;gap:14px}
 
 /* Keep the board geometry independent of the current actor and log text. */
@@ -576,8 +585,8 @@ html{scrollbar-gutter:stable}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
  /* Paint through the mobile viewport, including the area beyond the hand. */
- html:has(main.play){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
- body:has(main.play){background:transparent}
+ html:has(main.play,main.lobby){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
+ body:has(main.play,main.lobby){background:transparent}
  main.play .scene{position:absolute;min-height:0}
  /* Reserve toolbar space on mobile browsers without the extended table below. */
  :root{--toolbar:96px;--hand-clearance:calc(var(--toolbar) + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
@@ -608,14 +617,16 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    overflow-y:auto;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
+  main.play .board{position:relative}
+  main.play:has(.reactionTray,dialog[open]){overscroll-behavior-y:none}
   main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
-.tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint;transform:translateZ(0)}
+.tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint;transform:translateZ(0);clip-path:inset(0)}
 .tableplayers::-webkit-scrollbar,.links::-webkit-scrollbar{display:none}
-.playerchip{height:80px}
+.playerchip{height:80px;transition:none}
 .chipEffects{display:flex;align-items:center;gap:5px}
 .chipEffects .powers{margin-top:1px;white-space:nowrap}
 /* Keep the scroll range stable while the reaction and turn banners swap. */
@@ -651,7 +662,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  padding-bottom:var(--tray-space)
 }
 .board[data-dragging] .reactionTray{pointer-events:none}
-.board[data-ultra] :is(.playerchip.active .position,.arrive,.stealNotice>div){animation:none}
+.board[data-ultra] .stealNotice>div{animation:none}
 .board[data-dragging] .flights{visibility:hidden}
 .board .draw{height:56px;margin:10px 0 0;line-height:1.05}
 .board .risk{height:62px;grid-template-columns:minmax(0,1fr) max-content;gap:5px}
@@ -777,16 +788,19 @@ main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
  .play:has(.botSpeed) .navgroup{gap:5px}
  .play:has(.botSpeed) .botSpeed{padding-inline:3px}
  .play:has(.botSpeed) .botSpeed svg{width:42px}
- .play:has(.board) .nav .roomid{font-size:.84rem;padding-inline:2px}
+ :is(.play:has(.board),main.lobby) .nav .roomid{font-size:.84rem;padding-inline:2px}
  .prefline{display:grid;grid-template-columns:26px minmax(0,1fr)}
  .prefline select{grid-column:1/-1;width:100%}
 }
 @media(max-width:382px){
  .play:has(.botSpeed) .nav,.play:has(.botSpeed) .navgroup{gap:4px}
- .play:has(.botSpeed) .nav .roomid{width:44px;font-size:0;gap:0}
- .play:has(.botSpeed) .nav .roomid svg{display:block}
+ :is(.play:has(.board),main.lobby) .nav .roomid{font-size:clamp(11px,calc(10vw - 25px),13px);letter-spacing:0}
  .handtitle .glass{padding-inline:6px}
  .orderline .move{gap:4px}
+}
+@media(max-width:359px){
+ .play:has(.botSpeed) .nav .roomid{width:44px;font-size:0;gap:0}
+ .play:has(.botSpeed) .nav .roomid svg{display:block}
 }
 
 @media(max-width:345px){

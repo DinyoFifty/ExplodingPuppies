@@ -40,7 +40,8 @@ function Game(){
  const [audio]=useState(()=>new GameAudio())
  const [guard]=useState(guardClicks)
  function remember(o:Options){setPrefs(o);void preferences.current?.update(o)}
- const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[busy,setBusy]=useState(false)
+ const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
+ const busy=!!pendingAction
  const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(()=>read('mute')!=='1'),[offline,setOffline]=useState(false)
  const [disconnected,setDisconnected]=useState(()=>typeof window!=='undefined'&&!navigator.onLine)
  const [home,setHome]=useState<(ProfileFields&{initial:string})|null>(null)
@@ -70,7 +71,7 @@ function Game(){
  },[])
  useEffect(()=>cancelPaint,[cancelPaint])
  const supersede=useCallback(()=>{
-  audio.exit();cancelPaint();stopReads();lock.current=null;setBusy(false)
+  audio.exit();cancelPaint();stopReads();lock.current=null;setPendingAction('')
   revoked.current=true;setMirror(true);setWaking(false);show('');socket.current?.stop()
  },[audio,cancelPaint,stopReads])
  const paint=useCallback((v:ReceivedView,coalesce=false)=>{
@@ -115,9 +116,11 @@ function Game(){
    if(v.pausedAt==null&&!document.hidden){
     const cue=prev?.match===v.match&&prev?.pausedAt==null&&prev?.phase==='play'
        ?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq||0)).reverse().map(cueSound).find(Boolean):undefined
+    const prompt=v.prompt&&(prev?.match!==v.match||prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
     if(v.phase==='end'&&v.phase!==prev?.phase)audio.chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
-    else if(v.prompt?.kind==='danger')audio.chime([240,170,110])
-    else if(v.prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))audio.chime([523,784])
+    else if(prompt?.kind==='block'||prompt?.kind==='watch')audio.effect('react')
+    else if(prompt?.kind==='danger')audio.chime([240,170,110])
+    else if(prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))audio.chime([523,784])
     else if(cue)audio.chime(cue,v.botTier===3)
     else if(v.players.length!==prev?.players.length)audio.chime([392,523])
    }
@@ -128,7 +131,7 @@ function Game(){
  },[audio,leaseKey,lost,paint,supersede])
  const reset=useCallback(()=>{
    socket.current?.stop()
-   lock.current=null;setBusy(false)
+   lock.current=null;setPendingAction('')
    stopReads()
    sequence.current++
    audio.exit()
@@ -178,9 +181,10 @@ function Game(){
    return
   }
   const ticket=Symbol()
-  lock.current=ticket;setBusy(true);setError('')
+  lock.current=ticket;setPendingAction(c.action);setError('')
   const prev=current.current
-  if(c.action!=='arrange')audio.chime([380])
+  if(c.action==='choose'&&c.v==='pass')audio.effect('pass')
+  else if(c.action!=='arrange')audio.chime([380])
   try{
    if(!prev)void identity.current!.flush()
    // Bind the tap to the decision the user saw, even if a bot-only
@@ -223,7 +227,7 @@ function Game(){
     if(leaving)return true
    }
    setError(e.message)
-  }finally{if(lock.current===ticket){lock.current=null;setBusy(false)}}
+  }finally{if(lock.current===ticket){lock.current=null;setPendingAction('')}}
  }
  useLayoutEffect(()=>{
    let live=true
@@ -496,6 +500,7 @@ function Game(){
   return ()=>{current=false;setStats(null);setFail(false)}
  },[modal,r?.phase,request])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
+ useEffect(()=>{if(modal==='prefs')audio.effect('prefs')},[modal,audio])
  const menu=home&&!resume&&!mirror&&!outdated&&(!r||r.phase==='lobby')
  useLayoutEffect(()=>{
   if(!menu)return
@@ -541,7 +546,7 @@ function Game(){
   {!r?home&&!resume?<Landing taken={code=>request<{taken:number[];playing:boolean}>({action:'pups',code})} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} speedPending={pendingAction==='botSpeed'} covered={!!modal||blocked} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}>
    {modal==='help'&&<Help r={r}/>}

@@ -1,10 +1,20 @@
 import {debug} from '../game/build.ts'
+const effects={
+ lift:{notes:[430,650],length:.055,gap:.032},
+ swap:{notes:[870],length:.032,gap:.06},
+ drop:{notes:[335,205],length:.063,gap:.026},
+ sort:{notes:[470,580,685,835,990],length:.032,gap:.029},
+ prefs:{notes:[587,880],length:.12,gap:.065},
+ react:{notes:[740,554],length:.11,gap:.075},
+ pass:{notes:[330],length:.075,gap:.04}
+}
 // One owner per mounted game. Never fall through from blocked Web Audio to
 // media playback, which can override the phone's silent-mode policy.
 export class GameAudio{
  private ctx?:AudioContext
  private voices=new Map<OscillatorNode,()=>void>()
  private nextBotCue=0
+ private cooldown=new Map<keyof typeof effects,number>()
  private hooks?:AbortController
  private active=false
  private enabled=true
@@ -31,17 +41,21 @@ export class GameAudio{
   if(this.hooks&&!this.hooks.signal.aborted)return
   this.hooks=new AbortController()
   const opts={capture:true,passive:true,once:true,signal:this.hooks.signal}
-  for(const event of ['pointerdown','touchstart','keydown','click'])
+  for(const event of ['pointerdown','touchstart','touchend','keydown','click'])
    window.addEventListener(event,this.unlock,opts)
  }
- private unlock=()=>{void this.resume()}
+ private unlock=(e:Event)=>{
+  // Let the touch gesture unlock iOS audio before the long-press timer runs.
+  if(e.type==='pointerdown'&&(e as PointerEvent).pointerType==='touch')return
+  void this.resume()
+ }
  private async resume(){
-  this.hooks?.abort()
   if(!this.active||!this.enabled||document.hidden)return
   const generation=this.generation
   try{
    const Context=window.AudioContext??(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext
    if(!Context){
+    this.hooks?.abort()
     // HTML-only browsers can prime a short local clip on the first gesture.
     // No asset request or looping silent track.
     this.media??=new Audio(softTone())
@@ -65,8 +79,10 @@ export class GameAudio{
    }
    const audioCtx=this.ctx
    await audioCtx.resume()
-   if(generation===this.generation&&audioCtx.state!=='running')this.arm()
-  }catch{if(generation===this.generation)this.arm()}
+   if(generation!==this.generation)return
+   this.hooks?.abort()
+   if(audioCtx.state!=='running')this.arm()
+  }catch{if(generation===this.generation){this.hooks?.abort();this.arm()}}
  }
  toggle(enabled:boolean){
   this.enabled=enabled
@@ -74,6 +90,7 @@ export class GameAudio{
   else this.dispose()
  }
  cancel(){
+  this.cooldown.clear()
   for(const [osc,release] of this.voices){
    try{osc.stop()}catch{}
    release()
@@ -94,7 +111,16 @@ export class GameAudio{
   }
  }
  exit(){this.dispose();this.arm()}
- chime(notes:number[],fastBot=false){
+ effect=(name:keyof typeof effects)=>{
+  if(!this.active||!this.enabled||document.hidden)return
+  const now=performance.now()/1000
+  if(now<(this.cooldown.get(name)??0))return
+  const cue=effects[name]
+  this.cooldown.set(name,now+Math.max(.06,cue.length+cue.gap*(cue.notes.length-1)))
+  if(name==='lift')this.cooldown.set('swap',now+.06)
+  this.chime(cue.notes,false,cue)
+ }
+ chime(notes:number[],fastBot=false,short?:{length:number;gap:number}){
   if(!this.active||!this.enabled||document.hidden||!notes.length)return
   try{
    const ctx=this.ctx
@@ -113,7 +139,8 @@ export class GameAudio{
    }
    for(const [i,hz] of notes.entries()){
     if(this.voices.size>=12)break
-    const t=ctx.currentTime+i*.08,osc=ctx.createOscillator(),gain=ctx.createGain()
+    const t=ctx.currentTime+i*(short?.gap??.08),osc=ctx.createOscillator(),gain=ctx.createGain()
+    const end=t+(short?.length??.18)
     const release=()=>{
      this.voices.delete(osc)
      osc.onended=null
@@ -121,9 +148,15 @@ export class GameAudio{
     }
     osc.onended=release
     this.voices.set(osc,release)
-    osc.type='sine';osc.frequency.value=hz;osc.connect(gain);gain.connect(ctx.destination)
-    gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(.055,t+.009);gain.gain.exponentialRampToValueAtTime(.0001,t+.17)
-    osc.start(t);osc.stop(t+.18)
+    osc.type=short?'triangle':'sine';osc.frequency.value=hz;osc.connect(gain);gain.connect(ctx.destination)
+    if(short&&short.length<.07){
+     osc.frequency.setValueAtTime(hz,t)
+     osc.frequency.exponentialRampToValueAtTime(hz*.55,end)
+    }
+    gain.gain.setValueAtTime(.001,t)
+    gain.gain.exponentialRampToValueAtTime(short ? .036 : .055,t+(short ? .003 : .009))
+    gain.gain.exponentialRampToValueAtTime(.0001,end-(short ? .002 : .01))
+    osc.start(t);osc.stop(end)
    }
   }catch{this.cancel();this.arm()}
  }

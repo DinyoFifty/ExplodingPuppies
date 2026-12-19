@@ -22,7 +22,7 @@ function suppressRelease(){
  return stop
 }
 
-export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void,dragging:(active:boolean)=>void){
+export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void,dragging:(active:boolean)=>void,effect:(cue:'lift'|'swap'|'drop')=>void){
  const listeners=new AbortController()
  const {signal}=listeners
  const table=rack.closest('main')
@@ -32,6 +32,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
 
  function preview(s:Gesture,to:number){
   if(s.to===to)return
+  if(g===s&&to>=0&&s.to>=0)effect('swap')
   s.to=to
   const order=moveSlot(s.cards,s.from,to)
   const centers=s.centers
@@ -67,6 +68,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   s.centers=s.cards.map(c=>({x:c.offsetLeft+c.offsetWidth/2,y:c.offsetTop+c.offsetHeight/2}))
   rack.appendChild(ghost)
   s.lifted=ghost
+  effect('lift')
   dragging(true)
   rack.dataset.arranging=''
   s.card.dataset.gap=''
@@ -96,7 +98,10 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   dragging(false)
   release?.()
   release=suppressRelease()
-  if(drop&&s.to>=0&&s.from!==s.to)commit(s.from,s.to)
+  if(drop&&s.to>=0&&s.from!==s.to){
+   commit(s.from,s.to)
+   effect('drop')
+  }
  }
  function start(target:EventTarget|null,point:Point,id:number,touch:boolean){
   const card=target instanceof Element?target.closest<HTMLButtonElement>('.inhand'):null

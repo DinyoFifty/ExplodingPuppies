@@ -1,5 +1,4 @@
 'use client'
-import {gameBuild} from '../game/build'
 import {useState} from 'react'
 import {Check,Layers3} from 'lucide-react'
 import {label,reactionTypes,type ReactionType} from '../game/model'
@@ -46,7 +45,6 @@ export function Preferences({initial,busy,onSave}:{initial:Options;busy:boolean;
    <input type="checkbox" checked={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.checked})}/>
    {{sorted:'Sort my hand automatically',tips:'Show card tips on tap/hover',motion:'Animate card movements'}[k]}
   </label>)}
-  <small className="buildStamp" title={gameBuild}>Build {gameBuild.slice(0,8)}</small>
   <div className="prefsave"><button className="big gold" disabled={busy} onClick={()=>onSave(draft)}><Check/>Save preferences</button></div>
  </div>
 }

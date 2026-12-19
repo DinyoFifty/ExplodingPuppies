@@ -6,6 +6,7 @@ import {createPortal} from 'react-dom'
 import {Header,Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
 import type {Steal} from '../game/model'
+import type {GameAudio} from './audio'
 import {Chain,Flights} from './effects'
 import {GripHorizontal,Search} from 'lucide-react'
 import {useHandOrder} from './use-hand-order'
@@ -549,7 +550,18 @@ const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive}:Tile
   return t.k===u.k&&t.mark===u.mark&&t.paired===u.paired&&t.highlighted===u.highlighted&&t.playable===u.playable
  })))
 
-export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=false,motion=true}:Props&{sound:boolean;toggle:()=>void;motion?:boolean;covered?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
+// Latch the entrance style when the seat changes hands or a new discard lands.
+// Changing speed must never restart an existing card's animation.
+const PlayerSeat=memo(function PlayerSeat({dog,seat,ultra}:{dog:number;seat:number;ultra:boolean}){
+ const [enter]=useState(!ultra)
+ return <span className={enter?'position enter':'position'}><Avatar dog={dog}/><b>{seat}</b></span>
+})
+const DiscardFace=memo(function DiscardFace({card,revive,ultra}:{card:Key;revive:boolean;ultra:boolean}){
+ const [enter]=useState(!ultra)
+ return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
+})
+
+export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=false,motion=true,effect,speedPending}:Props&{effect:GameAudio['effect'];speedPending:boolean;sound:boolean;toggle:()=>void;motion?:boolean;covered?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}){
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
  // Keep a single card pinned to its identity. Only a multi-card play depends
@@ -571,10 +583,12 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
  }
  const [tip,setTip]=useState(false)
  const me=r.players.find(p=>p.id===r.me)!,active=r.players.find(p=>p.id===r.active)!
- const mine=r.active===r.me,canDraw=mine&&!me.dead&&!r.waiting&&!r.prompt&&!busy&&!sel.length&&!covered
+ const mine=r.active===r.me
+ const drawReady=mine&&!me.dead&&!r.waiting&&!r.prompt&&(!busy||speedPending)&&!sel.length&&!covered
+ const draw=()=>{if(drawReady&&!busy)void send({action:'draw'})}
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
- const {rack,indices,enabled,dragging,custom,onKey,announcement,reset}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion)
+ const {rack,indices,enabled,dragging,custom,onKey,announcement,reset}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect)
  const tiles=indices.map(i=>{
   const {id,k,mark}=r.hand[i]
   const paired=sel.length?partners.includes(i):matches(r,[i]).length>0
@@ -585,14 +599,28 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
   const card=target instanceof Element?target.closest<HTMLElement>('.inhand'):null
   return tiles.findIndex(t=>t.cardId===card?.dataset.cardId)
  }
+ const board=useRef<HTMLElement>(null)
+ useLayoutEffect(()=>{
+  const content=board.current!,table=content.closest('main')!
+  if(getComputedStyle(table).overflowY!=='auto')return
+  // WebKit exposes negative scrollTop during a pull. Dampen only the excess
+  // visually, leaving the native gesture and return trajectory in control.
+  const resist=()=>{
+   const excess=-table.scrollTop-48
+   if(excess>0)content.style.top=-excess*excess/(excess+64)+'px'
+   else if(content.style.top)content.style.removeProperty('top')
+  }
+  table.addEventListener('scroll',resist,{passive:true})
+  return ()=>table.removeEventListener('scroll',resist)
+ },[])
  const scroll=useRef<HTMLDivElement>(null)
  useEffect(()=>{
    // Center only the player strip. Scrolling the page pulls readers away from their hand.
    const strip=scroll.current,chip=strip?.querySelector('.active')
    if(!strip||!chip||strip.scrollWidth<=strip.clientWidth)return
    const a=strip.getBoundingClientRect(),b=chip.getBoundingClientRect()
-   strip.scrollBy({left:b.left-a.left+(b.width-a.width)/2,behavior:r.botTier===3||strip.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
- },[r.active,r.botTier])
+   strip.scrollBy({left:b.left-a.left+(b.width-a.width)/2,behavior:strip.closest('[data-ultra],.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+ },[r.active])
  // The server serializes Alter/Potluck and queued NOW actions. Keep an
  // interrupted private choice mounted until its window resumes or expires.
  const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'
@@ -613,11 +641,11 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
  <Header room={r} show={show} sound={sound} toggle={toggle}>
   {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} send={send} busy={busy}/>}
  </Header>
- <section className="board" data-ultra={r.botTier===3||undefined} data-dragging={dragging||undefined}>
+ <section className="board" ref={board} data-ultra={r.botTier===3||undefined} data-dragging={dragging||undefined}>
   <Flights r={r} paused={!motion||dragging||covered||r.botTier===3&&!!r.prompt}/>
   <div className="tableplayers" ref={scroll}>
   {r.players.map((p,i)=><button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
-    <span className="position"><Avatar dog={p.dog}/><b>{(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1}</b></span><span><strong title={p.name}>{p.id===r.me?'You':p.name}</strong>
+    <PlayerSeat key={p.id===r.active?'active':'idle'} dog={p.dog} seat={(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1} ultra={r.botTier===3}/><span><strong title={p.name}>{p.id===r.me?'You':p.name}</strong>
     <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':p.connected===false?' · Away':''}</>}{p.god&&<Crown size={14}/>} {!!p.marks.length&&<Eye size={14}/>}</small>
     <span className="chipEffects">{p.cursed&&<small className="powers curseFlag"><CardArt k="curse"/>Cursed</small>}
     {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}
@@ -632,17 +660,17 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
   <div className="felt">
     <div className="piles">
     <div className="stack">
-    <button data-spot="pile" disabled={!canDraw} onClick={()=>send({action:'draw'})} className={'pile topdeck '+(canDraw?'ready':'')} aria-label="Draw from pile">{r.up?<Face k="up" revive={r.revive}/>:<Back/>}</button>
+    <button data-spot="pile" disabled={!drawReady} aria-disabled={speedPending||undefined} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label="Draw from pile">{r.up?<Face k="up" revive={r.revive}/>:<Back/>}</button>
     <div className="pilecount"><span>Draw pile</span><b>{r.pile}</b></div>
     </div>
     <div className="stack">
-    <button data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label="View discard pile">{r.top?<div key={r.discard+':'+r.top} className="arrive"><Face k={r.top} revive={r.revive}/></div>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
+    <button data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label="View discard pile">{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} ultra={r.botTier===3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
     <div className="pilecount"><span>Discard</span><b>{r.discard}</b></div>
     </div>
     </div>
     <aside className="tableactions">
     {r.meter&&!me.cursed&&<button className="risk" onClick={()=>setTip(true)}><span><TriangleAlert size={18}/> Draw risk</span><b>{r.risk}</b><i><em style={{transform:'scaleX('+(parseFloat(r.risk.split('–').at(-1)!)||0)/100+')'}}/></i></button>}
-    {sel.length?<button className="big draw plain" onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:!me.dead&&<button className={'big draw '+(own?'gold':'plain')} disabled={!canDraw} onClick={()=>send({action:'draw'})}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</button>}
+    {sel.length?<button className="big draw plain" onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:!me.dead&&<button className={'big draw '+(own?'gold':'plain')} disabled={!drawReady} aria-disabled={speedPending||undefined} onClick={draw}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</button>}
     {r.packs.includes('good')&&<div className="god"><Crown size={17}/> {r.godFree?'God Dog on mat':'God Dog in play'}</div>}
     </aside>
   </div>
@@ -650,7 +678,7 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
   <div className="hand" inert={covered||!!r.prompt&&r.prompt.kind!=='block'||!!inspect||tip&&!r.prompt}>
    <div className="row handtitle"><h3 data-spot="hand">Your hand <span>{me.count}</span></h3><div className="navgroup">
     <button className="glass" aria-label="Match preferences" title="Match preferences" onClick={()=>show('prefs')}><SlidersHorizontal/><span className="hideSm">Preferences</span></button>
-    {!me.cursed&&<button className={'glass '+(sorted?'sorted':'')} onClick={sort}><ChevronsUpDown size={16}/>{sorted?custom?'My order':'Dealt order':'Sort hand'}</button>}
+    {!me.cursed&&<button className={'glass '+(sorted?'sorted':'')} onClick={()=>{effect('sort');sort()}}><ChevronsUpDown size={16}/>{sorted?custom?'My order':'Dealt order':'Sort hand'}</button>}
    </div></div>
    {enabled&&<div className="arrangeHint">
     <span id="handHint"><GripHorizontal size={16}/><span className="touchHint">Hold and drag to reorder</span><span className="mouseHint">Drag to reorder</span><span className="handAssist">Or press Alt and Left or Right Arrow to move a card.</span></span>

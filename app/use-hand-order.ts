@@ -4,8 +4,9 @@ import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'reac
 import {label,type View} from '../game/model'
 import {handSlots,loadLayout,moveSlot,saveLayout} from './hand-order'
 import {bindHandDrag} from './hand-drag'
+import type {GameAudio} from './audio'
 
-export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,busy:boolean,covered:boolean,motion:boolean){
+export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,busy:boolean,covered:boolean,motion:boolean,effect:GameAudio['effect']){
  const cursed=!!r.players.find(p=>p.id===r.me)?.cursed
  const [dragging,setDragging]=useState(false)
  // Import layouts from games that only remembered this browser's order.
@@ -50,8 +51,8 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
  const latest=useRef(move)
  useLayoutEffect(()=>{latest.current=move})
  useLayoutEffect(()=>{
-  if(visible&&rack.current)return bindHandDrag(rack.current,(from,to)=>latest.current(from,to),setDragging)
- },[visible])
+  if(visible&&rack.current)return bindHandDrag(rack.current,(from,to)=>latest.current(from,to),setDragging,effect)
+ },[visible,effect])
  // Read the entire layout before writing any transforms. A bot-only
  // snapshot has the same ID list and does no geometry work here.
  const positions=useRef(new Map<string,{x:number;y:number}>())
