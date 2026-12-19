@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 'use client'
 import {useState,useEffect,useRef,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
@@ -215,11 +216,29 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
   </div>
  </section>
 }
-const missingArt=new Set<Key>()
+// Both See the Future variants can appear on the discard pile before any card fetch completes.
+const futureArt=import.meta.env?.PROD?import.meta.glob(
+ ['../public/cards/see.webp','../public/cards/see5.webp'],{eager:true,query:'?inline',import:'default'}
+):{}
 export function CardArt({k}:{k:Key}){
- const [failed,fail]=useState<Key>()
- if(failed===k||missingArt.has(k))return <PawPrint aria-hidden="true" className="cardArt artFallback"/>
- return <img onError={()=>{missingArt.add(k);fail(k);diagnostic('art')}} loading="eager" className="cardArt" alt="" aria-hidden="true" draggable={false} width={308} height={308} src={basePath+'cards/'+k+'.webp'}/>
+ return <CardImage key={k} k={k}/>
+}
+function CardImage({k}:{k:Key}){
+ const [attempt,setAttempt]=useState(0)
+ useEffect(()=>{
+  if(attempt<2)return
+  const retry=()=>{if(!document.hidden&&navigator.onLine)setAttempt(0)}
+  window.addEventListener('online',retry)
+  document.addEventListener('visibilitychange',retry)
+  return()=>{
+   window.removeEventListener('online',retry)
+   document.removeEventListener('visibilitychange',retry)
+  }
+ },[attempt])
+ if(attempt>=2)return <PawPrint aria-hidden="true" className="cardArt artFallback"/>
+ const art=futureArt['../public/cards/'+k+'.webp']
+ const src=!attempt&&typeof art==='string'?art:basePath+'cards/'+k+'.webp'+(attempt?'?retry=1':'')
+ return <img onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" className="cardArt" alt="" aria-hidden="true" draggable={false} width={308} height={308} src={src}/>
 }
 export function Face({k,revive,marked=false}:{k:Key;revive:boolean;marked?:boolean}){
  const {name,heading,badge}=cardPrint(k,revive)
