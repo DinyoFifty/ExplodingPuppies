@@ -77,6 +77,7 @@ input::placeholder{color:#728087;font-weight:750}select,.manual{width:100%}
 .warning{color:#a32822;margin-top:8px}.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:var(--cream);box-shadow:0 4px 0 var(--ink);border:var(--stroke);padding:12px 22px;border-radius:14px;z-index:30;min-width:260px;text-align:center}
 .connecting{margin:auto;width:min(78vw,350px);color:var(--cream);text-align:center}.connecting p{margin:28px auto}
 @keyframes pop{0%{opacity:.22;transform:translateY(4px) scale(.955)}72%{transform:scale(1.015)}100%{transform:none}}
+.lobbyScroll{display:contents}
 section.lobby{grid-template-columns:minmax(340px,405px) minmax(380px,475px);gap:36px;align-items:start}
 section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .share{text-align:center}.share .tag{margin:0 0 3px}
@@ -94,6 +95,10 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .switch i.on{background:#46d6af}.switch .on:before{transform:translateX(16px)}
 .switch:not(:disabled):hover strong{color:#0c7081}
 .more{margin:14px 0 0}.more summary,.decklist summary{font-weight:900;cursor:pointer;padding:7px 0}.more p{margin:8px 0}.more select{min-height:42px;font-size:1rem;padding:8px}
+.rules label:is([for="reaction"],[for="first"]){color:#e2fff6}
+.setupSelect{display:block;position:relative}
+.setupSelect select{display:block;-webkit-appearance:none;appearance:none;padding-right:36px;opacity:1;-webkit-text-fill-color:currentColor}
+.setupSelect::after{content:"";position:absolute;pointer-events:none;right:16px;top:50%;width:8px;height:8px;border:solid var(--ink);border-width:0 2px 2px 0;transform:translate3d(0,-70%,0) rotate(45deg)}
 .shade{position:fixed;inset:0;background:#03131fd9;z-index:15;display:grid;place-items:center;padding:15px;overscroll-behavior:contain;animation:fade .18s var(--motion-ease)}
 .modal{width:min(465px,100%);max-height:91vh;max-height:91dvh;overflow:auto;padding:24px 26px 30px;border-radius:24px;outline:none;scrollbar-width:thin;animation:enterModal .18s var(--motion-ease)}
 .modal.wide{width:min(590px,100%)}
@@ -596,17 +601,28 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
   /* Keep the menu artwork on the outer canvas, behind both Safari bars. */
-  html:has(main.home .scene,main.lobby){position:relative;overflow:hidden}
-  body:has(main.home .scene,main.lobby){
+  html:has(main.home .scene,main.lobby .lobbyScroll){position:relative;overflow:hidden}
+  body:has(main.home .scene){
    --menu-top:80px;--toolbar:min(180px,30svh);
    height:calc(100dvh + var(--menu-top) + var(--toolbar));overflow-y:auto;background:transparent;
    padding-block:var(--menu-top) var(--toolbar);scroll-padding-block:var(--menu-top) var(--toolbar)
   }
-  main:is(.home,.lobby):has(.scene){position:static}
-  main:is(.home,.lobby) .scene{position:absolute;min-height:0}
-  /* Offset the lobby canvas in layout so toolbar changes never scroll the window. */
-  body:has(main.lobby){margin-top:calc(-1 * var(--menu-top))}
-  main.lobby .scene{top:calc(-1 * var(--menu-top))}
+  main.home:has(.scene){position:static}
+  main.home .scene{position:absolute;min-height:0}
+  /* Only the content scrolls. The HUD and scrollport share one safe-area edge. */
+  main.lobby:has(.lobbyScroll){
+   --toolbar:min(180px,30svh);position:fixed;inset:0 0 calc(-1 * var(--toolbar));
+   min-height:0;padding:var(--hud-height) 0 0
+  }
+  main.lobby .scene{position:absolute;top:-80px}
+  main.lobby .lobbyScroll{
+   display:flex;flex-direction:column;flex:1;min-height:0;width:100%;
+   padding:0 var(--hud-inset) calc(32px + var(--safe-bottom) + var(--toolbar));
+   overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
+   scroll-padding-block:12px var(--toolbar)
+  }
+  main.lobby section.lobby{flex:none}
+  main.lobby .roster :is(.share,.tag,.roomCode){scroll-margin-top:4rem}
   main.lobby .playerlist{max-height:calc(4 * 46px)}
   /* Let cards pass behind Safari's controls. Matching padding keeps the same scroll range. */
   :root{--hand-clearance:var(--safe-bottom)}
@@ -618,7 +634,6 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    -webkit-overflow-scrolling:touch
   }
   main.play .board{position:relative}
-  main.play:has(.reactionTray,dialog[open]){overscroll-behavior-y:none}
   main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
@@ -650,8 +665,10 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 .reactionTray{
  position:fixed;z-index:12;inset-inline:0;margin-inline:auto;bottom:calc(10px + var(--safe-bottom));
  width:min(580px,100% - 24px);border-radius:16px;padding:12px 14px 14px;
- max-height:50dvh;overflow:auto;text-align:center
+ max-height:50dvh;overflow:auto;overscroll-behavior:contain;text-align:center;background-color:#09253ae0
 }
+dialog.shade[data-table-sheet] .modal:has(.decision,.reactChoices){background-color:#09253ae0}
+dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff3d6f0}
 .reactionTray .turnStrip{margin-bottom:6px;line-height:1.15;padding:7px}
 .reactionTray .reactChoices{margin-top:6px}
 .reactionTray .pill{max-width:100%;white-space:normal}
@@ -814,7 +831,9 @@ dialog.shade::backdrop{background:transparent}
 dialog.shade,.play dialog.shade{
  z-index:30;position:fixed;margin:0;border:0;color:inherit;width:100%;max-width:none;
  height:100vh;height:100dvh;max-height:none;overflow:hidden;overscroll-behavior:none;
- padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))
+ --sheet-top:max(12px,env(safe-area-inset-top));--sheet-right:max(12px,env(safe-area-inset-right));
+ --sheet-bottom:max(12px,env(safe-area-inset-bottom));--sheet-left:max(12px,env(safe-area-inset-left));
+ padding:var(--sheet-top) var(--sheet-right) var(--sheet-bottom) var(--sheet-left)
 }
 dialog.shade[data-layer="2"]{z-index:40}
 dialog.shade[data-layer="3"]{z-index:50}
@@ -822,6 +841,16 @@ dialog.shade[data-table-sheet] .modal{animation:none}
 dialog.shade[data-layer="4"]{z-index:60}
 dialog.shade .modal,.play dialog.shade .modal{
  min-height:0;max-height:100%;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-gutter:stable
+}
+/* Let gestures on the shade scroll the board. Only the panel and tint stay fixed. */
+.play .board>dialog.shade[aria-modal=true]{
+ position:absolute;inset:calc(-1 * var(--hud-height)) calc(50% - 50vw) 0;
+ width:auto;height:auto;min-height:100dvh;background:none;overflow:visible;overscroll-behavior:auto
+}
+.play .board>dialog.shade[aria-modal=true]::before{content:"";position:fixed;inset:0;background:#03131fd9;pointer-events:none}
+.play .board>dialog.shade[aria-modal=true] .modal{
+ position:fixed;inset:var(--sheet-top) var(--sheet-right) var(--sheet-bottom) var(--sheet-left);margin:auto;height:fit-content;
+ max-width:calc(100vw - var(--sheet-left) - var(--sheet-right));max-height:calc(100dvh - var(--sheet-top) - var(--sheet-bottom))
 }
 .modal .modalHead button,.modal .pup{flex:none}
 .modal :is(.playerLabel strong,.playerLabel small,.playerline strong,.turnStrip strong,.orderline strong,.option>span,.modalHead h2){
@@ -887,8 +916,8 @@ dialog.shade .modal,.play dialog.shade .modal{
  .felt .stack{width:clamp(64px,22vw,109px)}
  .tableactions{min-width:0}
  .tableactions .god{white-space:normal;line-height:1.2}
- .reactionTray{overscroll-behavior:contain;max-height:min(75dvh,24rem);scroll-padding-bottom:5rem}
- .reactionTray .reactChoices{position:sticky;bottom:0;background:var(--table-edge);padding-block:4px}
+ .reactionTray{max-height:min(75dvh,24rem);scroll-padding-bottom:5rem}
+ .reactionTray .reactChoices{position:sticky;bottom:0;background:#09253a66;padding-block:4px}
  .reactionTray .turnStrip{display:none}
 }
 @media(max-width:370px){

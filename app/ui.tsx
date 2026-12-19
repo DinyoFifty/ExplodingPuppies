@@ -181,7 +181,7 @@ export function DeckList({r}:{r:View}){
 export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;busy:boolean}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
  const size=Object.values(tableCounts(r,Math.max(n,2))).reduce((a,b)=>a+b,0)
- return <section className="lobby">
+ return <div className="lobbyScroll"><section className="lobby">
   <div className="paper roster">
    <Share r={r}/>
    <div className="divider"/>
@@ -210,11 +210,13 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
      <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} click={()=>send({action:'quick'})} disabled={locked}/>
      <Switch name="Untimed turns" hint="Take your time. Nope and Clairvoyance still use the response timer." on={!!r.untimed} click={()=>send({action:'untimed'})} disabled={locked}/>
      {n<=3&&<Switch name="Full deck" hint="Use the five-player card pool at a small table." on={r.full} click={()=>send({action:'full'})} disabled={locked}/>}
-     <label htmlFor="reaction">Nope response time</label><select id="reaction" disabled={locked} value={r.reaction} onChange={e=>send({action:'reaction',v:e.target.value})}>{[6,10,15,120].map(x=><option key={x} value={x}>{x===120?'2 minutes':x+' seconds'}</option>)}</select>
-     <label htmlFor="first">First player</label><select id="first" disabled={locked} value={r.first} onChange={e=>send({action:'first',target:e.target.value})}>{r.players.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select>
+     <label htmlFor="reaction">Nope response time</label>
+     <span className="setupSelect"><select id="reaction" disabled={locked} value={r.reaction} onChange={e=>send({action:'reaction',v:e.target.value})}>{[6,10,15,120].map(x=><option key={x} value={x}>{x===120?'2 minutes':x+' seconds'}</option>)}</select></span>
+     <label htmlFor="first">First player</label>
+     <span className="setupSelect"><select id="first" disabled={locked} value={r.first} onChange={e=>send({action:'first',target:e.target.value})}>{r.players.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></span>
    </details>
   </div>
- </section>
+ </section></div>
 }
 // Both See the Future variants can appear on the discard pile before any card fetch completes.
 const futureArt=import.meta.env?.PROD?import.meta.glob(

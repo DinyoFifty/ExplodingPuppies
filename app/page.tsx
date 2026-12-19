@@ -14,6 +14,7 @@ import {GameAudio} from './audio'
 import {guardClicks,stopRepeat} from './input'
 
 import {read,save,openProfile,ProfileSession} from './identity'
+import {readStats,mergeStats,finishRound} from './guest-stats'
 import {SavedRooms} from './saved-rooms'
 import {acceptSnapshot,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
@@ -47,6 +48,12 @@ function Game(){
  const [home,setHome]=useState<(ProfileFields&{initial:string})|null>(null)
  const identity=useRef<ProfileSession|null>(null),rooms=useRef<SavedRooms|null>(null)
  const playerId=useRef(''),current=useRef<ReceivedView|null>(null),lock=useRef<symbol|null>(null),actions=useRef(0)
+ const totals=useRef<Stats|null>(null)
+ const syncStats=useCallback((incoming:Stats)=>{
+  totals.current=mergeStats(playerId.current,totals.current,incoming)
+  setStats(totals.current)
+  setFail(false)
+ },[])
  const [resume,setResume]=useState(false),[waking,setWaking]=useState(false),[mirror,setMirror]=useState(false)
  const [exhausted,setExhausted]=useState(false)
  const blocked=offline||disconnected||waking||exhausted
@@ -98,6 +105,10 @@ function Game(){
    const v={...boundedView(next),receivedAt:Date.now()}
    if(claim){revoked.current=false;setMirror(false);setExhausted(false)}
    if(lost(v)){paint(v);supersede();return}
+   if(v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match){
+    totals.current=finishRound(playerId.current,totals.current,v)
+    setStats(totals.current)
+   }
    if(!v.spectator&&v.leaseEpoch&&claim){
     save(leaseKey(v.code),String(v.leaseEpoch))
     try{broadcasts.current?.postMessage({code:v.code,epoch:v.leaseEpoch})}catch{}
@@ -252,16 +263,29 @@ function Game(){
    function network(){setDisconnected(!navigator.onLine)}
    window.addEventListener('offline',network)
    window.addEventListener('online',network)
-   const start=async({profile,persistent,recovered}:Awaited<ReturnType<typeof openProfile>>)=>{
+   const start=async({profile,persistent,recovered,known}:Awaited<ReturnType<typeof openProfile>>)=>{
     if(!live)return
     tab.current||=crypto.randomUUID()
     playerId.current=profile.playerId
     identity.current=session=new ProfileSession(profile,cmd=>request<PlayerProfile|null>(cmd))
+    totals.current=readStats(profile.playerId)
+    setStats(totals.current)
+    const cache=rooms.current=new SavedRooms(profile.playerId)
+    const code=roomLink(location.search,location.hash)
+    const watching=new URLSearchParams(location.search).get('watch')==='1'
+    const initial=code&&(!cache.dismissed(code)||watching)?code:''
+    if(code&&!initial)replaceUrl(basePath)
+    const ready=!initial&&(!known||profile.nickname!==''||profile.avatarId!==0)
+    if(ready)setHome({...profile,initial})
+    window.addEventListener('pagehide',session.flush)
+    window.addEventListener('online',session.flush)
+    if(known&&!totals.current)void request<Stats>({action:'stats'}).then(s=>{
+     if(live)syncStats(s)
+    }).catch(()=>{})
     preferences.current=store=new PreferenceStore(profile.playerId,cmd=>request<PreferenceRecord|null>(cmd))
     const loadSettings=store.sync().catch(()=>{if(live)diagnostic('preferences')})
     setPrefs(store.value)
-    // Do not mount the editable form, validate links or poll until the
-    // profile has settled. Network failure keeps the synchronous copy.
+    // Wait for server-only recovery and settings before attempting rejoin.
     try{await session.sync(recovered)}catch{
      if(live)setError('Couldn’t sync your profile. Using this browser’s saved details.')
     }
@@ -271,8 +295,6 @@ function Game(){
     window.addEventListener('online',store.flush)
     window.addEventListener('pagehide',store.flush)
     if(!persistent)setError('Browser storage is off. Enable site data to keep your nickname, rooms and stats.')
-    window.addEventListener('pagehide',session.flush)
-    window.addEventListener('online',session.flush)
     try{
      const channel=broadcasts.current=new BroadcastChannel('ep.lease.'+profile.playerId)
      channel.onmessage=({data})=>{
@@ -280,12 +302,7 @@ function Game(){
       if(v&&!v.spectator&&data?.code===v.code&&data.epoch>(v.leaseEpoch??0))supersede()
      }
     }catch{} // Private webviews can disable both storage events and channels.
-    const cache=rooms.current=new SavedRooms(profile.playerId)
-    const code=roomLink(location.search,location.hash)
-    const watching=new URLSearchParams(location.search).get('watch')==='1'
-    const initial=code&&(!cache.dismissed(code)||watching)?code:''
-    if(code&&!initial)replaceUrl(basePath)
-    setHome({...session.profile,initial})
+    if(!ready)setHome({...session.profile,initial})
     if(initial){
      setResume(true)
      try{
@@ -335,7 +352,7 @@ function Game(){
      window.removeEventListener('online',session.flush)
     }
    }
- },[audio,request,reset,shownext,supersede,leaseKey,stopReads])
+ },[audio,request,reset,shownext,supersede,leaseKey,stopReads,syncStats])
  const roomCode=r?.code
  useEffect(()=>{
    if(!home)return
@@ -493,24 +510,35 @@ function Game(){
    window.removeEventListener('ep-retry',wake)
   }
  },[roomCode,mirror,outdated,audio,cancelPaint,stopReads,lost,paint,request,reset,shownext,supersede])
+ const statsView=modal==='stats'||modal==='review'?modal:r?.phase==='end'&&!r.spectator?'end':''
  useEffect(()=>{
-  if(modal!=='stats'&&modal!=='review')return
+  if(!statsView)return
   let current=true
-  request<Stats>({action:'stats'}).then(s=>{if(current){setStats(s);setFail(false)}}).catch(()=>{if(current){setStats(null);setFail(true)}})
-  return ()=>{current=false;setStats(null);setFail(false)}
- },[modal,r?.phase,request])
+  request<Stats>({action:'stats'}).then(s=>{if(current)syncStats(s)}).catch(()=>{if(current)setFail(true)})
+  return ()=>{current=false;setFail(false)}
+ },[statsView,r?.match,request,syncStats])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
  useEffect(()=>{if(modal==='prefs')audio.effect('prefs')},[modal,audio])
  const menu=home&&!resume&&!mirror&&!outdated&&(!r||r.phase==='lobby')
  useLayoutEffect(()=>{
   if(!menu)return
+  if(r?.phase==='lobby'){
+   const list=document.querySelector<HTMLElement>('main.lobby .lobbyScroll')
+   if(!list||getComputedStyle(list).overflowY!=='auto')return
+   // Discard only partial restores of the room heading. Leave setup readers
+   // and native momentum alone on resize, room updates and ordinary scrolls.
+   const restoreHeading=()=>{
+    const code=list.querySelector('.roomCode')
+    if(list.scrollTop>0&&code&&code.getBoundingClientRect().bottom>list.getBoundingClientRect().top)list.scrollTop=0
+   }
+   let frame=requestAnimationFrame(restoreHeading)
+   const restored=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(restoreHeading)}
+   window.addEventListener('pageshow',restored)
+   return ()=>{cancelAnimationFrame(frame);window.removeEventListener('pageshow',restored)}
+  }
   const top=parseFloat(getComputedStyle(document.body).getPropertyValue('--menu-top'))
   if(!top)return
   document.body.scrollTo(0,0)
-  if(r?.phase==='lobby'){
-   if(window.scrollY)window.scrollTo(0,0)
-   return
-  }
   const align=()=>{if(window.scrollY!==top)window.scrollTo(0,top)}
   align()
   window.addEventListener('resize',align)
@@ -518,7 +546,7 @@ function Game(){
    window.removeEventListener('resize',align)
    window.scrollTo(0,0)
   }
- },[menu,r?.phase])
+ },[menu,r?.phase,roomCode])
  const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[request])
  function backHome(){
   if(roomCode&&!revoked.current)void request({action:'disconnect',code:roomCode}).catch(()=>{})
@@ -553,7 +581,7 @@ function Game(){
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
    {modal==='review'&&(stats?<Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
      const data=await request<Stats>({action:'rate',match,rating})
-     setStats(data)
+     syncStats(data)
    }}/>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
    {modal==='prefs'&&<Preferences initial={prefs} busy={unavailable} onSave={async o=>{
      if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}

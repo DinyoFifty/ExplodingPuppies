@@ -3,7 +3,7 @@ import {useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
 
-type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
+type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;boardPrompt:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
 const layers:Layer[]=[]
 let active:Layer|undefined,original:Element|null=null
 let restoreScroll:(()=>void)|undefined
@@ -83,7 +83,12 @@ function sync(){
  for(const fn of changes)fn()
  if(!next)return
  const root=next.root,previous=next.focus
- root.showModal()
+ // A top-layer dialog cuts off the board's native scroll chain in WebKit.
+ // Keep the prompt in the board and retain the same focus trap and tap shield.
+ if(next.boardPrompt){
+  root.setAttribute('aria-modal','true')
+  root.show()
+ }else root.showModal()
  const box=root.firstElementChild as HTMLElement
  box.focus({preventScroll:true})
  box.scrollTop=next.scroll
@@ -98,9 +103,11 @@ export function Modal({title,close,children,wide=false,priority=1,tableSheet=fal
  useLayoutEffect(()=>{dismiss.current=close})
  useLayoutEffect(()=>{
   const root=ref.current!
-  const layer:Layer={root,priority,tableSheet,scroll:0,dismiss:()=>dismiss.current?.()}
+  const board=root.closest('main.play')
+  const boardPrompt=!!(board&&root.querySelector('.decision')&&getComputedStyle(board).overflowY==='auto')
+  const layer:Layer={root,priority,tableSheet,boardPrompt,scroll:0,dismiss:()=>dismiss.current?.()}
   if(!tracking)lock()
-  const onBoard=!!root.closest('main.play')
+  const boundary=boardPrompt?root.firstElementChild as HTMLElement:root
   // Short sheets and the backdrop have no scroll range to contain a gesture.
   const contain=(e:WheelEvent|TouchEvent)=>{
    if(!e.cancelable||e.ctrlKey||('touches' in e&&e.touches.length!==1))return
@@ -115,16 +122,16 @@ export function Modal({title,close,children,wide=false,priority=1,tableSheet=fal
    }
    e.preventDefault()
   }
-  if(onBoard){
-   root.addEventListener('wheel',contain,{passive:false})
-   root.addEventListener('touchmove',contain,{passive:false})
+  if(board){
+   boundary.addEventListener('wheel',contain,{passive:false})
+   boundary.addEventListener('touchmove',contain,{passive:false})
   }else if(!tableSheet&&!restoreScroll)lockScroll()
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
   return()=>{
-   root.removeEventListener('wheel',contain)
-   root.removeEventListener('touchmove',contain)
+   boundary.removeEventListener('wheel',contain)
+   boundary.removeEventListener('touchmove',contain)
    layers.splice(layers.indexOf(layer),1)
    sync()
    queueMicrotask(()=>{

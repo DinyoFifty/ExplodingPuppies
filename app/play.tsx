@@ -277,7 +277,7 @@ function Reactions({r,send,busy,reading}:Props&{reading:boolean}){
  },[trayOpen])
  useLayoutEffect(()=>{
   if(responding)choices.current?.focus({preventScroll:true})
- },[pending.until,responding])
+ },[m?.until,responding])
  const blocked=pending.n%2===1
  return <div className={'reactionBar '+(m?'respond':'')}>
    <div className="row">
@@ -584,7 +584,9 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
  const [tip,setTip]=useState(false)
  const me=r.players.find(p=>p.id===r.me)!,active=r.players.find(p=>p.id===r.active)!
  const mine=r.active===r.me
- const drawReady=mine&&!me.dead&&!r.waiting&&!r.prompt&&(!busy||speedPending)&&!sel.length&&!covered
+ // A tier change holds the send lock without changing the current decision.
+ const actionBusy=busy&&!speedPending
+ const drawReady=mine&&!me.dead&&!r.waiting&&!r.prompt&&!actionBusy&&!sel.length&&!covered
  const draw=()=>{if(drawReady&&!busy)void send({action:'draw'})}
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
@@ -653,7 +655,7 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
    </button>)}
   </div>
   <div className="turnSlot">
-   {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
+   {r.pending?<Reactions r={r} send={send} busy={actionBusy} reading={!!inspect||!!showReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
     <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
    </div>}
   </div>
@@ -713,9 +715,9 @@ export function Board({r,send,show,sound,toggle,busy,sorted,tips,sort,covered=fa
    {!r.hand.length&&<div className="nohand">No cards in hand.{!me.dead&&' Draw on your turn.'}</div>}
    </div>}
   </div>
-  {inspect&&<CardPreview r={r} send={send} busy={busy} card={inspect} close={()=>setInspect(null)}/>}
-  {decision&&<Decision r={r} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until}/>}
-  {showReaction&&r.prompt&&<Decision r={r} send={send} busy={busy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
+  {inspect&&<CardPreview r={r} send={send} busy={actionBusy} card={inspect} close={()=>setInspect(null)}/>}
+  {decision&&<Decision r={r} send={send} busy={actionBusy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until}/>}
+  {showReaction&&r.prompt&&<Decision r={r} send={send} busy={actionBusy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. A face-up Imploding Puppy on top is a certain hit.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
  </>
