@@ -1,7 +1,7 @@
 'use client'
 import {useState,useEffect,useRef,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
-import {basePath,gameBuild} from '../game/build'
+import {basePath} from '../game/build'
 import {diagnostic} from './transport'
 import {inks,cardPrint} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
@@ -109,7 +109,6 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    <button className="big gold" disabled={busy||full} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':join?'Join room':'Create room'}</button>
    {join&&availability?.code===code&&availability.playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
    {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><KeyRound/> Join room</button>}
-   <small className="buildStamp" title={gameBuild}>Build {gameBuild.slice(0,8)}</small>
   </form>
  </section>
 }
