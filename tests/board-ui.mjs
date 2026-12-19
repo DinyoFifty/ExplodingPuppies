@@ -6,7 +6,7 @@ import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces} from '../game/model.ts'
 
 const {Board,Reveals,HistoryPanel,ReactionTray}=await tsImport('../app/play.tsx',import.meta.url)
-const {Avatar,DeckList,Modal}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Avatar,DeckList,Modal,Lobby}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
 const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
@@ -228,4 +228,15 @@ test('Expired private placements leave both notification slots available to late
  assert.match(html,/New reveal/)
  assert.match(html,/Second reveal/)
  assert.doesNotMatch(html,/Clairvoyance NOW/)
+})
+
+test('Start stays locked while saving setup and only keeps its ready style with enough players',()=>{
+ const lobby=(players,savingSetup)=>render(Lobby,{r:{...table,phase:'lobby',players,combos:false},busy:true,savingSetup})
+ const start=html=>html.match(/<button class="big gold start"[^>]*>/)[0]
+ const saving=lobby(table.players,true)
+ assert.match(start(saving),/disabled/)
+ assert.match(start(saving),/data-saving-setup/)
+ assert.doesNotMatch(start(lobby([human],true)),/data-saving-setup/)
+ assert.doesNotMatch(start(lobby(table.players,false)),/data-saving-setup/)
+ assert.match(saving,/aria-label="Special combos" aria-checked="false"/)
 })

@@ -214,7 +214,7 @@ export function DeckList({r}:{r:View}){
  {r.packs.includes('good')&&<p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p>}
  <p className="fine">{r.phase!=='lobby'&&(r.deckVersion??9)<11?'This round keeps the deck it started with.':r.full&&n<4?'Full deck uses the five-player card pool with hazards adjusted for this table.':'Two and three players use smaller starter sets. Four players get the same card types as five, with fewer duplicates. Larger groups add copies in steps. Matching dogs come in sets of four.'}</p></>
 }
-export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;busy:boolean}){
+export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
  const size=Object.values(tableCounts(r,Math.max(n,2))).reduce((a,b)=>a+b,0)
  return <div className="lobbyScroll"><section className="lobby">
@@ -230,7 +230,7 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
    </div>)}
    </div>
    {n<2&&<p className="waiting">Invite a friend or add a bot to start.</p>}
-   {host?<button className="big gold start" onClick={()=>send({action:'start'})} disabled={n<2||busy}><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting">Waiting for the host to start…</div>}
+   {host?<button className="big gold start" data-saving-setup={n>=2&&savingSetup?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting">Waiting for the host to start…</div>}
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
   <div className="paper rules">
@@ -242,7 +242,7 @@ export function Lobby({r,send,show,busy}:{r:View;send:Act;show:(s:string)=>void;
    <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} disabled={locked} click={()=>send({action:'curse'})}><CardArt k="curse"/></Switch>
    <details className="more"><summary>More settings</summary>
      <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} click={()=>send({action:'meter'})} disabled={locked}/>
-     <Switch name="Special combos" hint="Play matching pairs and triples. Defuses are save-only." on={r.combos} click={()=>send({action:'combos'})} disabled={locked}/>
+     <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} click={()=>send({action:'combos'})} disabled={locked}/>
      <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} click={()=>send({action:'quick'})} disabled={locked}/>
      <Switch name="Untimed turns" hint="Take your time. Nope and Clairvoyance still use the response timer." on={!!r.untimed} click={()=>send({action:'untimed'})} disabled={locked}/>
      {n<=3&&<Switch name="Full deck" hint="Use the five-player card pool at a small table." on={r.full} click={()=>send({action:'full'})} disabled={locked}/>}
@@ -304,7 +304,7 @@ export function Help({r}:{r:View|null}){
  <li><strong>Play or pass.</strong> Tap a teal card to see its effect, then confirm the play. Gold outlines show matches. Tap again to deselect. Draw to end your turn.</li>
  <li><strong>Arrange your hand.</strong> Drag a card with your mouse or hold and drag on a phone. You can also focus a card and press Alt with the left or right arrow. Moving a card turns off automatic sorting. New cards go at the end. A pair lets a rival pick a slot in your manual order. Slots lock when the picker opens. Sorting only changes your view. Tap Sort hand to group cards, My order to switch back or Reset order to restore the deal.</li>
  <li><strong>Dodge the blast.</strong> Use a {label('zombie',rev)} and secretly choose where to put the Exploding Puppy back. {rev?'If anyone is dead, you must also revive one of them. While dead you can still use Nope and NOW cards.':'Zombie art stays on Defuses. Anyone who explodes is out for the round.'}</li>
- <li><strong>Make a match.</strong> Pick a dog and a matching card to choose a slot in a rival’s hand. A Feral Dog can stand in for any matching dog. Special combos allow other matching pairs and let you name a card with three of a kind. You can’t spend a Defuse or Zombie Defuse in a pair or triple, even with Clone. Choose a target before you commit. A combo skips the printed actions.</li>
+ <li><strong>Make a match.</strong> Play two matching Dogs to pick a slot in a rival’s hand, or three to ask for a card by name. Feral Dog can stand in for any Dog. Turn on Special combos to match other eligible cards with the same title. You can’t spend a Defuse or Zombie Defuse in a pair or triple, even with Clone. Choose a target before you commit. A combo skips the printed actions.</li>
  <li><strong>Check a steal.</strong> You and the other player see which card changed hands or which request missed. Tap the notice or the discard pile to review your private card history for this round.</li>
  <li><strong>React fast.</strong> When someone plays a card, check who they targeted. You have up to {r?.reaction??10} seconds to play Nope or pass. A second Nope cancels the first. Use Match preferences to pick which plays ask you.</li>
  </ol>
@@ -331,7 +331,7 @@ export function Help({r}:{r:View|null}){
  <p><b>Raising Heck.</b> Inspect the bottom card. Draw it or put it on top for the next draw. Either way, one turn ends. A card moved to the top keeps its orientation.</p>
  <p><b>I’ll Take That.</b> Pick another living player. They see their next draw and pass it to you, even if it’s a hazard. This bypasses the Tower. Skips, attacks and moving a card to the top with Raising Heck leave the claim in place. It expires if either player dies.</p>
  <p><b>Potluck.</b> Starting with you, each living player places one card on top in play order. No shuffle. God Dog stays out of the pile.</p>
- <p><b>Clone.</b> Copy the top discard on your turn if you can play it. Or select one dog and Clone for a pair. Two matching dogs and Clone make three of a kind with Special combos on. If the top discard matches your dog, tap Clone first, then one or two matching dogs. Your dog stays on top. Tap the dog first to put Clone on top instead. The discard never counts toward the set. You can’t copy another Clone or play Clone while dead or off turn, even for NOW cards.</p>
+ <p><b>Clone.</b> Copy the top discard on your turn if you can play it. With Special combos on, add Clone to one eligible card for a pair or two matching cards for a triple. If the top discard matches your dog, tap Clone first, then one or two matching dogs. Your dog stays on top. Tap the dog first to put Clone on top instead. The discard never counts toward the set. You can’t copy another Clone or play Clone while dead or off turn, even for NOW cards.</p>
  <p><b>Attacks.</b> Attacks stack. A Skip clears one owed turn. Super Skip clears them all.</p>
  <p><b>Armageddon.</b> God Dog and Devil Dog must both be on the mat, even when using Clone. The challenger deals two cards in secret. The opponent keeps or swaps. God Dog can copy an action or save, never a Nope. In Zombie mode a God Dog save must revive one dead player if possible. Devil Dog requires a save, but does not go in the pile.</p>
  <p>{r?.untimed?'There’s no turn timer in this room. Nope and Clairvoyance still have a time limit.':'After two minutes without a move the table draws or completes the pending choice.'} When everyone is away, the clock stops. Choose Leave with a bot to let others keep playing while you’re gone.</p></details>

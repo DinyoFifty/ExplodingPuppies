@@ -59,7 +59,7 @@ function join(r:Room,guest:string,c:Command,isBot=false){
  if(!r.host)r.host=r.first=p.id
 }
 export function createRoom(code:string,guest:string,c:Command,now:number):Room{
- const r:Room={schemaVersion:roomSchema,code,palette:paletteFor(code),host:'',first:'',phase:'lobby',reaction:10,packs:[...packList],meter:false,combos:true,curse:false,quick:false,full:false,revive:true,step:1,match:'',turn:0,active:'',direction:1,debt:1,attacked:false,
+ const r:Room={schemaVersion:roomSchema,code,palette:paletteFor(code),host:'',first:'',phase:'lobby',reaction:10,packs:[...packList],meter:false,combos:false,curse:false,quick:false,full:false,revive:true,step:1,match:'',turn:0,active:'',direction:1,debt:1,attacked:false,
   log:[],winner:'',time:now,round:0,players:[],deck:[],discard:[],queue:[],serial:0,playedTurn:0,choices:[]}
  join(r,guest,c);return r
 }

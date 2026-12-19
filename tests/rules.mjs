@@ -40,7 +40,7 @@ test('all blockable actions and combos wait for every eligible response, includi
  for(const k of ['attack','self','haunt','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','skip','super','reverse','bottom','take','heck','dig','arm','mark','swap','now','garbage','grave','feed','pair','triple']){
   const {p,s,act,r}=table(4)
   p[3].dead=true;p[3].cause='boom'
-  p[0].hand=hand(...(k==='pair'?['dog4','feral']:k==='triple'?['dog4','dog4','clone']:[k]))
+  p[0].hand=hand(...(k==='pair'?['dog4','feral']:k==='triple'?['dog4','dog4','dog4']:[k]))
   p[1].hand=hand('nope');p[2].hand=hand('nope')
   act(0,'play',{slots:p[0].hand.map((_,i)=>i),target:p[k==='feed'?3:1].id})
   assert.equal(s(1).prompt.kind,'block',k);assert.equal(s(2).prompt.kind,'block')

@@ -47,7 +47,7 @@ export const cards={
  alter:entry('Alter the Future (3×)','Privately rearrange the top three cards in any order.',3,1),
  alter5:entry('Alter the Future (5×)','Privately rearrange the top five cards in any order.',3,1),
  dig:entry('Dig Deeper','Inspect the top card. Keep it or take the second card and leave the first on top. No effect with one card left.',4,6),
- clone:entry('Clone','Only on your turn, even for NOW cards. Copy the top discard or finish a match. To chain a matching dog, select Clone first. You can’t copy another Clone.',5,5),
+ clone:entry('Clone','Only on your turn, even for NOW cards. Copy the top discard. With Special combos on, you can also complete a pair or triple. You can’t copy another Clone.',5,5),
  feed:entry('Feed the Dead NOW','Play between actions on anyone’s turn, even while dead. Choose a dead player, including yourself. Each other living player gives them a card if able, except an Exploding Puppy.',1,4),
  grave:entry('Grave Robber','Every dead player with cards puts one into the draw pile. Shuffle it. Requires a dead player.',1,7),
  watch:entry('Clairvoyance NOW','After someone plays a Zombie Defuse, watch their secret placements. Dead players can watch too.',3,5),
@@ -273,7 +273,7 @@ export function combo(ks:Key[]){
 
 export function match(ks:Key[],special:boolean){
  if(!combo(ks))return false
- return special||(ks.length===2&&ks.some(k=>k.startsWith('dog')||k==='feral'))
+ return special||ks.every(k=>k.startsWith('dog')||k==='feral')
 }
 
 // Map the visible positions to the original hand indices without moving cards.

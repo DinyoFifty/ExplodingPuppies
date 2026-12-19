@@ -69,6 +69,8 @@ test('Combo results are private across polls, large hands, missed requests and r
  code=(await api(0,'create',{name:'Taker'})).code
  const from=(await api(1,'join',{name:'Target'})).me
  await api(2,'join',{name:'Observer'})
+ assert.equal((await api(0,'view')).combos,false)
+ assert.equal((await api(0,'combos')).combos,true)
  const start=await api(0,'start'),r=state()
  const many=Array(24).fill('skip')
  const hand=(...keys)=>keys.map(k=>({k,id:crypto.randomUUID()}))

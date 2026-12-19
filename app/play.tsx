@@ -147,6 +147,7 @@ function cloneHint(r:View){
  if(top==='bark'||top==='tower')return 'You can’t copy '+label(top,r.revive)+'.'
  if(top==='arm'&&!r.godFree)return 'Armageddon needs God Dog back on the mat.'
  if(['haunt','feed','grave'].includes(top)&&!r.players.some(p=>p.dead))return label(top,r.revive)+' needs a dead player.'
+ if(!r.combos&&(top.startsWith('dog')||top==='feral'))return 'Clone needs Special combos to complete a match.'
  if(top.startsWith('dog')&&r.hand.some(c=>c.k===top))return 'Select a matching '+label(top,r.revive)+' to put it on top of Clone.'
  if(top.startsWith('dog')||top==='feral')return 'You need a matching card in your hand.'
  if(isDefuse(top))return 'If you explode on your turn, you can copy this save while it’s on top.'

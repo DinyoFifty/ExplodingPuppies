@@ -8,6 +8,11 @@ const keys=Object.keys(cards)
 const actions=['attack','self','haunt','skip','super','now','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','take','heck','dig','feed','grave','arm','reverse','bottom','swap','garbage','mark']
 const deadOnly=['haunt','feed','grave']
 const hand=(...ks)=>ks.map(k=>({k}))
+function specialTable(){
+ const fixture=table()
+ fixture.r.combos=true
+ return fixture
+}
 function table(revive=true){
  let t=1000
  const r=createRoom('ABCDEFG','P0',{name:'Host'},++t)
@@ -66,7 +71,7 @@ test('All card types on another player’s turn, while dead, and with revivals o
 })
 test('Each noppable action, pair and triple is individually canceled, then restored by a second Nope',()=>{
  for(const k of [...actions,'pair','triple'])for(const cancel of [true,false]){
-  const {r,p,s,play,choose}=table()
+  const {r,p,s,play,choose}=specialTable()
   const ks=k==='pair'?['dog4','feral']:k==='triple'?['dog7','dog7','clone']:[k]
   p[3].dead=true
   p[0].hand=hand(...ks,'nope')
@@ -91,7 +96,7 @@ test('Each noppable action, pair and triple is individually canceled, then resto
 })
 test('Armageddon on top after a duel locks Clone. A pair from hand steals and always leaves Clone on top',()=>{
  for(const slots of [[0,1],[1,0]]){
-  const {p,r,s,play,choose,reject}=table()
+  const {p,r,s,play,choose,reject}=specialTable()
   p[0].hand=hand('arm')
   p[1].hand=hand('clone','arm')
   play(0);choose(0,p[2].id);choose(0,'me');choose(2,'keep')
@@ -131,7 +136,7 @@ test('Clone can copy a save or counter-Nope only in the proper window',()=>{
 test('Matching dog sets with Feral Dog, Clone or God Dog. Named steals keep their actual identity',()=>{
  for(const k of ['dog4','dog5','dog6','dog7'])for(const other of ['feral','clone','god',k]){
   for(const triple of [false,true]){
-   const {p,s,play,choose}=table()
+   const {p,s,play,choose}=specialTable()
    p[0].hand=hand(k,other,k)
    p[1].hand=hand('streak')
    p[3].dead=true
@@ -356,7 +361,7 @@ test('A blocked pair or triple sends no result. A countered Nope grants just one
 })
 test('A combo that triggers an immediate explosion still identifies the card to both players',()=>{
  for(const card of ['streak','boom']){
-  const {p,play,choose,s}=table()
+  const {p,play,choose,s}=specialTable()
   p[0].hand=hand('dog5','clone','zombie')
   p[1].hand=hand('streak','boom','zombie')
   play(0,[0,1],undefined,p[1].id)
@@ -370,7 +375,7 @@ test('A combo that triggers an immediate explosion still identifies the card to 
 })
 test('Only the two seats see the removed Tower card. No combo alert is sent for Favor',()=>{
  for(const keys of [['favor'],['dog4','feral'],['dog4','dog4','clone']]){
-  const {r,p,play,s}=table()
+  const {r,p,play,s}=specialTable()
   p[0].hand=hand(...keys)
   p[1].tower=2;r.stash=['dog7','dog5']
   play(0,keys.map((_,i)=>i),undefined,p[1].id)
@@ -564,7 +569,7 @@ test('Dead players can cancel Clairvoyance, but the explosion and save cannot be
 })
 test('Discarding a bomb or its protection in a combo explodes once before anyone can Nope the steal',()=>{
  for(const slot of [0,1]){
-  const {p,r,play,choose,s}=table()
+  const {p,r,play,choose,s}=specialTable()
   p[0].hand=hand('streak','boom','clone','zombie')
   p[1].hand=hand('nope')
   r.deck=['skip']
@@ -582,7 +587,7 @@ test('Discarding a bomb or its protection in a combo explodes once before anyone
 
 test('Without a matching discard, any tap order plays the dogs and Clone together with Clone on top',()=>{
  for(const dog of ['dog4','dog5','dog6','dog7'])for(const slots of [[0,1],[1,0],[0,1,2],[1,2,0],[0,2,1],[2,0,1],[1,0,2],[2,1,0]]){
-  const {p,r,s,play,choose}=table()
+  const {p,r,s,play,choose}=specialTable()
   p[0].hand=hand('clone',dog,dog,'clone')
   p[1].hand=hand('nope','see')
   r.discard=['clone']
@@ -601,8 +606,8 @@ test('Without a matching discard, any tap order plays the dogs and Clone togethe
   assert.equal(s(0).legal[p[0].hand.findIndex(c=>c.k==='clone')],false)
  }
 })
-test('A fresh pair works with combos off. Clone cannot use a mismatched triple, a double Clone or the discard alone',()=>{
- const {p,r,s,play,reject}=table()
+test('A fresh Dog pair works with combos off. Clone cannot use a mismatched triple, a double Clone or the discard alone',()=>{
+ const {p,r,s,play,reject}=specialTable()
  p[0].hand=hand('clone','dog5','dog7','clone','dog5','skip')
  r.discard=['dog5'];p[3].dead=true
  assert.equal(s(0).legal[0],false)
@@ -615,12 +620,13 @@ test('A fresh pair works with combos off. Clone cannot use a mismatched triple, 
  r.combos=false
  reject(()=>play(0,[0,1,4],undefined,p[1].id))
  reject(()=>play(0,[0,5],undefined,p[1].id))
- play(0,[0,1],undefined,p[1].id)
+ reject(()=>play(0,[0,1],undefined,p[1].id))
+ play(0,[1,4],undefined,p[1].id)
  assert.equal(s(0).prompt.kind,'steal')
 })
 test('Feral Dog and God Dog keep a named dog beneath Clone. God Dog cannot stand in for a restricted card',()=>{
  for(const wild of ['feral','god']){
-  const {p,r,s,play}=table()
+  const {p,r,s,play}=specialTable()
   p[0].hand=hand('dog4','clone',wild)
   play(0,[0,1,2],undefined,p[1].id)
   assert.deepEqual(r.discard.slice(-2),['dog4','clone'])
@@ -704,7 +710,7 @@ test('Personal Nope settings stay private. Always can only pass without a Nope. 
 })
 test('Pair, triple, counter and action preferences are independent, including copied moves',()=>{
  for(const kind of ['two','three','attack','nope']){
-  const {p,r,s,act,play,choose}=table()
+  const {p,r,s,act,play,choose}=specialTable()
   p[0].hand=hand('clone','dog4','dog4','nope')
   p[1].hand=hand('nope','skip')
   r.discard=['attack']
@@ -739,7 +745,7 @@ test('Untimed turns still close Nope windows. Human turns wait and bots keep pla
 })
 test('A bot can spend one Clone on a pair or triple and declares its target to all players before the Nope',()=>{
  for(const count of [2,3]){
-  const {p,r,s}=table()
+  const {p,r,s}=specialTable()
   p[0].bot=true
   p[0].hand=hand(...(count===2?['clone','dog7']:['clone','dog7','dog7']))
   p[1].hand=hand('nope')
@@ -1270,7 +1276,7 @@ test('Claims never cascade. A death removes every pending claim involving the el
 })
 test('Clone and God Dog intercept with the right physical cards. Pairs stay ordinary steals',()=>{
  for(const k of ['clone','god']){
-  const {r,p,s,act,play}=table()
+  const {r,p,s,act,play}=specialTable()
   p[0].hand=hand(k,'skip');r.discard=['take']
   play(0,[0],k==='god'?'take':undefined,p[1].id)
   assert.equal(s(0).godFree,true)
@@ -1278,7 +1284,7 @@ test('Clone and God Dog intercept with the right physical cards. Pairs stay ordi
   play(0);act(1,'draw')
   assert.deepEqual(r.discard,k==='god'?['take','skip']:['take','skip','clone'])
  }
- const {p,play,s}=table()
+ const {p,play,s}=specialTable()
  p[0].hand=hand('take','take')
  play(0,[0,1],undefined,p[1].id)
  assert(!p[1].claim);assert.equal(s(0).prompt.kind,'steal')
@@ -1788,7 +1794,7 @@ test('Physical Clone never gets off-turn or dead NOW privileges, including throu
 })
 test('Clone-first chains another player’s dog pair or triple into a new steal. Dog-first still finishes with Clone',()=>{
  for(const size of [2,3])for(const count of [2,3])for(const reverse of [true,false]){
-  const {p,r,play,choose,act,s,reject}=table()
+  const {p,r,play,choose,act,s,reject}=specialTable()
   p[0].hand=hand(...Array(size).fill('dog5'))
   p[1].hand=hand('clone',...Array(count-1).fill('dog5'))
   p[2].hand=hand('skip','zombie')
@@ -2110,4 +2116,25 @@ test('Overdue bots take one legal fallback and never time out an untimed human',
  assert(tick(r,r.time+6500))
  assert.equal(r.active,p[1].id)
  assert(!tick(r,r.time+999999))
+})
+
+test('Default tables allow matching Dog pairs and triples, including Feral Dog, without Clone',()=>{
+ for(const set of [['dog4','dog4'],['dog4','feral'],['dog4','dog4','dog4'],['dog4','feral','dog4']]){
+  const {p,s,play}=table()
+  assert.equal(s(0).combos,false)
+  p[0].hand=hand(...set)
+  play(0,set.map((_,i)=>i),undefined,p[1].id)
+  assert.equal(s(0).prompt.kind,set.length===2?'steal':'request')
+ }
+})
+test('Special combos gates action sets and Clone in either order without spending rejected cards',()=>{
+ for(const set of [['potluck','clone'],['clone','potluck'],['skip','skip'],['skip','skip','skip'],['dog4','clone'],['clone','dog4','dog4'],['skip','skip','clone']]){
+  const {r,p,s,play,reject}=table()
+  p[0].hand=hand(...set)
+  const attempt=()=>play(0,set.map((_,i)=>i),undefined,p[1].id)
+  reject(attempt)
+  r.combos=true
+  attempt()
+  assert.equal(s(0).prompt.kind,set.length===2?'steal':'request')
+ }
 })
