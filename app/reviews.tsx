@@ -103,16 +103,16 @@ function Feedback({g,rate}:{g:Recent;rate:Rate}){
   <small role="status">{status}</small>
  </div>
 }
-type Report=(match:string)=>Promise<Recent>
+type Report=(match:string,ctl:AbortController)=>Promise<Recent>
 function RoundDetails({summary,list,report,rate}:{summary:RoundSummary;list:Recent[];report:Report;rate:Rate}){
  const recent=list.find(v=>v.match===summary.match)
  const [older,setOlder]=useState<Recent>()
  const [failed,setFailed]=useState(false)
  useEffect(()=>{
   if(recent||summary.summaryOnly)return
-  let live=true
-  report(summary.match).then(g=>{if(live)setOlder(g)}).catch(()=>{if(live)setFailed(true)})
-  return()=>{live=false}
+  const ctl=new AbortController()
+  report(summary.match,ctl).then(g=>{if(!ctl.signal.aborted)setOlder(g)}).catch(()=>{if(!ctl.signal.aborted)setFailed(true)})
+  return()=>ctl.abort()
  },[recent,summary.match,summary.summaryOnly,report])
  const g=recent||older
  if(summary.summaryOnly)return <p>This game counts toward your totals. Detailed playtest data wasn’t recorded.</p>

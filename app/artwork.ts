@@ -28,3 +28,8 @@ export function cardPrint(k:Key,revive:boolean){
   const heading=lines[k]??(simple.length>9?simple.replace(' ','\n'):simple)
   return {name,heading,badge}
 }
+
+// Use the printed multiplier and orientation in voice control labels.
+export function spokenCard(k:Key,revive:boolean){
+ return label(k,revive).replace(/[()]/g,'').replace('↑','face up')
+}

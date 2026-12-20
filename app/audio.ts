@@ -1,5 +1,9 @@
 import {debug} from '../game/build.ts'
 const effects={
+ tap:{notes:[560],length:.035,gap:0},
+ toggle:{notes:[420,630],length:.045,gap:.036},
+ join:{notes:[392,523],length:.12,gap:.08},
+ leave:{notes:[523,392],length:.11,gap:.065},
  lift:{notes:[430,650],length:.055,gap:.032},
  swap:{notes:[870],length:.032,gap:.06},
  drop:{notes:[335,205],length:.063,gap:.026},
@@ -20,27 +24,41 @@ export class GameAudio{
  private enabled=true
  private media?:HTMLAudioElement
  private generation=0
+ private unlocking=false
+ private volume=1
+ private pending?:{at:number;play:()=>void}
 
- mount(enabled:boolean){
+ mount(enabled:boolean,volume=1){
   this.active=true
   this.enabled=enabled
+  this.setVolume(volume)
   document.addEventListener('visibilitychange',this.visibility)
+  window.addEventListener('pagehide',this.suspend)
+  window.addEventListener('pageshow',this.arm)
   this.arm()
   return ()=>{
    this.active=false
    document.removeEventListener('visibilitychange',this.visibility)
+   window.removeEventListener('pagehide',this.suspend)
+   window.removeEventListener('pageshow',this.arm)
    this.dispose()
   }
  }
+ private suspend=()=>{
+  this.generation++
+  this.unlocking=false
+  this.cancel()
+  this.hooks?.abort()
+ }
  private visibility=()=>{
-  if(document.hidden){this.cancel();this.hooks?.abort()}
+  if(document.hidden)this.suspend()
   else this.arm()
  }
  private arm=()=>{
   if(!this.active||!this.enabled||document.hidden)return
   if(this.hooks&&!this.hooks.signal.aborted)return
   this.hooks=new AbortController()
-  const opts={capture:true,passive:true,once:true,signal:this.hooks.signal}
+  const opts={capture:true,passive:true,signal:this.hooks.signal}
   for(const event of ['pointerdown','touchstart','touchend','keydown','click'])
    window.addEventListener(event,this.unlock,opts)
  }
@@ -49,8 +67,16 @@ export class GameAudio{
   if(e.type==='pointerdown'&&(e as PointerEvent).pointerType==='touch')return
   void this.resume()
  }
+ private unlocked(){
+  this.hooks?.abort()
+  const cue=this.pending
+  this.pending=undefined
+  if(cue&&performance.now()-cue.at<250)cue.play()
+ }
  private async resume(){
   if(!this.active||!this.enabled||document.hidden)return
+  if(this.unlocking&&this.media)return
+  this.unlocking=true
   const generation=this.generation
   try{
    const Context=window.AudioContext??(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext
@@ -65,6 +91,7 @@ export class GameAudio{
     this.media.pause()
     this.media.currentTime=0
     this.media.muted=false
+    this.unlocked()
     return
    }
    if(!this.ctx||this.ctx.state==='closed'){
@@ -80,9 +107,15 @@ export class GameAudio{
    const audioCtx=this.ctx
    await audioCtx.resume()
    if(generation!==this.generation)return
-   this.hooks?.abort()
-   if(audioCtx.state!=='running')this.arm()
-  }catch{if(generation===this.generation){this.hooks?.abort();this.arm()}}
+   if(audioCtx.state==='running')this.unlocked()
+   else this.arm()
+  }catch{if(generation===this.generation){this.pending=undefined;this.hooks?.abort();this.arm()}}
+  finally{if(generation===this.generation)this.unlocking=false}
+ }
+ setVolume(value:number){
+  this.volume=Number.isFinite(value)?Math.max(0,Math.min(1,value)):1
+  if(this.media)this.media.volume=this.volume
+  if(!this.volume)this.cancel()
  }
  toggle(enabled:boolean){
   this.enabled=enabled
@@ -90,16 +123,21 @@ export class GameAudio{
   else this.dispose()
  }
  cancel(){
+  this.pending=undefined
   this.cooldown.clear()
+  this.stopVoices()
+  try{this.media?.pause()}catch{}
+ }
+ private stopVoices(){
   for(const [osc,release] of this.voices){
    try{osc.stop()}catch{}
    release()
   }
-  try{this.media?.pause()}catch{}
  }
  private dispose(){
   this.nextBotCue=0
   this.generation++
+  this.unlocking=false
   this.hooks?.abort()
   this.cancel()
   this.media=undefined
@@ -121,22 +159,30 @@ export class GameAudio{
   this.chime(cue.notes,false,cue)
  }
  chime(notes:number[],fastBot=false,short?:{length:number;gap:number}){
-  if(!this.active||!this.enabled||document.hidden||!notes.length)return
+  if(!this.active||!this.enabled||!this.volume||document.hidden||!notes.length)return
   try{
    const ctx=this.ctx
    if(this.media&&!this.media.muted){
     if(!this.media.paused)return
+    this.media.volume=this.volume
     this.media.currentTime=0
     const media=this.media
     void media.play().catch(()=>{if(this.media===media)this.arm()})
     return
    }
-   if(!ctx||ctx.state!=='running'){this.arm();return}
+   if(!ctx||ctx.state!=='running'){
+    // A click can arrive while Safari is still resuming the first gesture.
+    if(this.unlocking)this.pending={at:performance.now(),play:()=>this.chime(notes,fastBot,short)}
+    this.arm()
+    return
+   }
    if(fastBot){
     if(ctx.currentTime<this.nextBotCue)return
     this.nextBotCue=ctx.currentTime+.5
     notes=notes.slice(0,2)
    }
+   // Replace the previous event's remaining notes when a new one arrives.
+   if(!short)this.stopVoices()
    for(const [i,hz] of notes.entries()){
     if(this.voices.size>=12)break
     const t=ctx.currentTime+i*(short?.gap??.08),osc=ctx.createOscillator(),gain=ctx.createGain()
@@ -153,9 +199,9 @@ export class GameAudio{
      osc.frequency.setValueAtTime(hz,t)
      osc.frequency.exponentialRampToValueAtTime(hz*.55,end)
     }
-    gain.gain.setValueAtTime(.001,t)
-    gain.gain.exponentialRampToValueAtTime(short ? .036 : .055,t+(short ? .003 : .009))
-    gain.gain.exponentialRampToValueAtTime(.0001,end-(short ? .002 : .01))
+    gain.gain.setValueAtTime(.001*this.volume,t)
+    gain.gain.exponentialRampToValueAtTime((short ? .036 : .055)*this.volume,t+(short ? .003 : .009))
+    gain.gain.exponentialRampToValueAtTime(.0001*this.volume,end-(short ? .002 : .01))
     osc.start(t);osc.stop(end)
    }
   }catch{this.cancel();this.arm()}

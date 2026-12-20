@@ -15,6 +15,33 @@ const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me
  packs:packList,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
 
+test('Audio follows new public cues, prioritizes decisions and skips replay on reconnect',async t=>{
+ const {soundChange,cueSound}=await tsImport('../app/effects.tsx',import.meta.url)
+ globalThis.document={hidden:false}
+ t.after(()=>{delete globalThis.document})
+ const heard=[]
+ const audio={effect:name=>heard.push(name),chime:notes=>heard.push(notes)}
+ const draw={seq:1,kind:'move',from:'pile',to:'a'}
+ const play={seq:2,kind:'play',from:'me',to:'discard',k:'see'}
+ const before={...table,cues:[draw]}
+ const after={...table,cues:[draw,play]}
+ soundChange(audio,null,before)
+ soundChange(audio,before,before)
+ soundChange(audio,before,after)
+ soundChange(audio,before,{...after,prompt:{kind:'block',until:1000}})
+ soundChange(audio,before,{...after,pausedAt:12})
+ assert.deepEqual(heard,['join',cueSound(play),'react'])
+ const blast={...after,cues:[play,{seq:3,kind:'out',from:'pile',to:'a'}],phase:'end'}
+ soundChange(audio,after,{...blast,winner:'me'})
+ soundChange(audio,after,{...blast,winner:'a'})
+ assert.notDeepEqual(heard[3],heard[4])
+ document.hidden=true
+ soundChange(audio,before,after)
+ assert.equal(heard.length,5)
+ const events=[draw,play,{kind:'move',from:'a',to:'me'},...['save','out','revive','nope','shuffle'].map(kind=>({kind}))]
+ assert.equal(new Set(events.map(c=>cueSound(c).join(','))).size,events.length)
+})
+
 test('Recovery diagnostics contain counts and decision type without identifying players or revealing cards',async()=>{
  const {debugState}=await tsImport('../app/recovery.tsx',import.meta.url)
  const state=JSON.parse(debugState({...table,version:7,step:4,code:'private',playerId:'secret',

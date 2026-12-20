@@ -1,21 +1,62 @@
 /// <reference types="vite/client" />
 'use client'
-import {useState,useEffect,useRef,type CSSProperties as CSS,type ReactNode} from 'react'
+import {useState,useEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath} from '../game/build'
 import {diagnostic} from './transport'
 import {inks,cardPrint} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
-import {normalizeCode,roomHours,towerSize,type SavedRoom} from '../game/model'
+import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
 export const devices=['Pongo','Biscuit','Rex','Nugget','Boba','Waffles','Bean','Rascal','Blue','Tater','Bolt','Juno','Cookie','Winston','Nacho','Peanut','Coco','Ziggy','Rufus','Wally','Scout','Mochi']
-export function Avatar({dog}:{dog:number}){
- return <span className="pup" style={{backgroundPosition:(dog%4)*100/3+'% '+Math.floor(dog/4)*50+'%'}} role="img" aria-label={pups[dog]}/>
+// All seats share one decoded sprite. Reserve the same square even offline.
+const sprite=basePath+'dogs.webp?v=2'
+const listeners=new Set<()=>void>()
+let spriteState:'idle'|'loading'|'ready'|'failed'='idle'
+function loadSprite(){
+ if(spriteState==='loading'||spriteState==='ready')return
+ spriteState='loading'
+ const image=new Image()
+ const finish=(ready:boolean)=>{
+  spriteState=ready?'ready':'failed'
+  if(!ready)diagnostic('art')
+  for(const changed of listeners)changed()
+ }
+ image.onload=()=>{
+  if(!image.decode)return finish(true)
+  void image.decode().then(()=>finish(true),()=>finish(image.naturalWidth>0))
+ }
+ image.onerror=()=>finish(false)
+ image.src=sprite
 }
-export function Logo(){return <img src={basePath+'puppies.webp'} alt="Exploding Puppies" width={1040} height={1040} style={{height:'auto'}} loading="eager" fetchPriority="high"/>}
+function subscribeSprite(changed:()=>void){
+ listeners.add(changed)
+ if(listeners.size===1){
+  loadSprite()
+  window.addEventListener('online',loadSprite)
+ }
+ return ()=>{
+  listeners.delete(changed)
+  if(!listeners.size)window.removeEventListener('online',loadSprite)
+ }
+}
+const spriteReady=()=>spriteState==='ready'
+export function Avatar({dog}:{dog:number}){
+ const ready=useSyncExternalStore(subscribeSprite,spriteReady,()=>false)
+ return <span className="pup" style={{backgroundPosition:(dog%4)*100/3+'% '+Math.floor(dog/4)*50+'%',backgroundImage:ready?'url('+sprite+')':undefined}} role="img" aria-label={pups[dog]}>
+  {!ready&&<PawPrint aria-hidden="true"/>}
+ </span>
+}
+export function Logo(){
+ const [failed,setFailed]=useState(false)
+ if(failed)return <span className="logoFallback">Exploding Puppies</span>
+ return <picture className="logoArt">
+  <img src={basePath+'puppies.webp'} alt="Exploding Puppies" width={1040} height={1040} loading="eager" fetchPriority="high" decoding="sync" onError={()=>setFailed(true)}/>
+ </picture>
+}
 export function Back(){return <div className="back"><div><PawPrint fill="currentColor"/><b>✦</b><b>✦</b></div></div>}
 export function Scene({home}:{home:boolean}){
  return <div className={'scene '+(home?'bright':'')} aria-hidden="true">
@@ -29,7 +70,7 @@ export function Scene({home}:{home:boolean}){
 export function Header({room,sound,toggle,show,children}:{children?:ReactNode;room:View|null;sound:boolean;toggle:()=>void;show:(s:string)=>void}){
  const canSave=room&&!room.spectator&&room.pausedAt==null&&(room.phase!=='play'||room.me===room.host)
  return <header className="nav"><div className="navgroup">{room?<><button className="glass exitButton" onClick={()=>show('exit')} aria-label={canSave?'Save or leave room':'Leave room'}>{canSave?<Save size={19}/>:<LogOut size={19}/>}<span>{canSave?'Save':'Leave'}</span></button>
- <button className="glass roomid" onClick={()=>show('share')} title="Room details"><Link2 size={17}/>{room.code}</button></>:
+ <button className="glass roomid" onClick={()=>show('share')} aria-label={room.code+' · Invite friends'} title="Room details"><Link2 size={17}/>{room.code}</button></>:
  <button className="glass" onClick={()=>show('help')}><BookOpen/> How to play</button>}</div>
  <div className="navgroup">
  {room&&<button className="glass" onClick={()=>show('help')} aria-label="How to play"><BookOpen/></button>}
@@ -55,7 +96,7 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
    <div>{saved.slice(1).map(row)}</div></details>}
  </div>
 }
-export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit}:{edit:(change:Partial<ProfileFields>)=>void;taken:(code:string)=>Promise<{taken:number[];playing:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
+export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit}:{edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
  const [name,setName]=useState(name0),[chosen,setChosen]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial),[warn,setWarn]=useState('')
  const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean}>()
  const used=join&&availability?.code===code?availability.ids:[]
@@ -85,11 +126,16 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    else main.style.removeProperty('--keyboard-shift')
   }
   const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update)}
+  const lifecycle=new AbortController()
+  for(const event of ['pageshow','resize','orientationchange','focus','blur'])
+   window.addEventListener(event,schedule,{signal:lifecycle.signal})
+  document.addEventListener('visibilitychange',schedule,{signal:lifecycle.signal})
   viewport.addEventListener('resize',schedule)
   viewport.addEventListener('scroll',schedule)
   main.addEventListener('focusin',schedule)
   main.addEventListener('focusout',schedule)
   return()=>{
+   lifecycle.abort()
    cancelAnimationFrame(frame)
    viewport.removeEventListener('resize',schedule)
    viewport.removeEventListener('scroll',schedule)
@@ -100,13 +146,13 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  },[])
  const lookup=useRef(taken)
  useEffect(()=>{
-  if(!join||code.length!==7)return
-  let live=true
-  lookup.current(code).then(({taken:ids,playing})=>{
-   if(!live)return
+  if(!join||!validRoomCode(code))return
+  const ctl=new AbortController()
+  lookup.current(code,ctl).then(({taken:ids,playing})=>{
+   if(ctl.signal.aborted||!Array.isArray(ids))return
    setAvailability({code,ids,playing})
-  }).catch(()=>{if(live)setAvailability(undefined)})
-  return()=>{live=false}
+  }).catch(()=>{if(!ctl.signal.aborted)setAvailability(undefined)})
+  return()=>ctl.abort()
  },[join,code])
  function cycle(by:number){
   for(let n=1;n<pups.length;n++){
@@ -118,7 +164,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   if(full||busy)return
   const nickname=limitName((nameBox.current?.value??name).trim())
   if(!nickname){setWarn('Enter a name or roll the dice.');nameBox.current?.focus();return}
-  if(join&&code.length!==7){setWarn('Enter the 7-character room code.');return}
+  if(join&&!validRoomCode(code)){setWarn('Enter the 7-character room code. Codes skip I, O, 0 and 1.');return}
   if(nickname!==name.trim())rename(nickname)
   setWarn('');send({action:join?'join':'create',name:nickname,dog,code:join?code:undefined})
  }
@@ -193,11 +239,11 @@ export function Share({r}:{r:View}){
   <button className="roomCode" onClick={()=>copy(r.code,'code')} title="Copy room code">{r.code}{copied==='code'?<Check/>:<Copy/>}</button>
   <div className="sharebtns"><button className="big mint" onClick={()=>copy(url,'link')}>{copied==='link'?<Check/>:<Link2/>}{copied==='link'?'Link copied':'Copy invite link'}</button>
   {typeof navigator!=='undefined'&&!!navigator.share&&<button className="big plain icon" aria-label="Share invite" onClick={async()=>{try{await navigator.share({title:'Exploding Puppies',text:'Join my room '+r.code,url})}catch{}}}><Share2/></button>}</div>
-  {manual&&<input readOnly className="manual" value={manual} onFocus={e=>e.target.select()}/>}
+  {manual&&<input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/>}
  </div>
 }
-function Switch({name,hint,on,disabled,click,children}:{name:string;hint:string;on:boolean;disabled:boolean;click:()=>void;children?:ReactNode}){
- return <button className="switch" role="switch" aria-label={name} aria-checked={on} onClick={click} disabled={disabled}>
+function Switch({name,hint,on,disabled,click,children,saving}:{saving:boolean;name:string;hint:string;on:boolean;disabled:boolean;click:()=>void;children?:ReactNode}){
+ return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled} onClick={disabled?undefined:click} disabled={disabled&&!saving}>
  {children}<span><strong>{name}</strong><small>{hint}</small></span><i className={on?'on':''}></i></button>
 }
 export function DeckList({r}:{r:View}){
@@ -213,6 +259,21 @@ export function DeckList({r}:{r:View}){
  <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p></details>)}</div>
  {r.packs.includes('good')&&<p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p>}
  <p className="fine">{r.phase!=='lobby'&&(r.deckVersion??9)<11?'This round keeps the deck it started with.':r.full&&n<4?'Full deck uses the five-player card pool with hazards adjusted for this table.':'Two and three players use smaller starter sets. Four players get the same card types as five, with fewer duplicates. Larger groups add copies in steps. Matching dogs come in sets of four.'}</p></>
+}
+function SetupSelect({id,value,disabled,saving,send,children}:{id:'reaction'|'first';value:number|string;disabled:boolean;saving:boolean;send:Act;children:ReactNode}){
+ const [draft,setDraft]=useState<string>()
+ async function change(next:string){
+  if(disabled)return
+  setDraft(next)
+  try{await send(id==='first'?{action:id,target:next}:{action:id,v:next})}
+  finally{setDraft(undefined)}
+ }
+ // Native disabled drops keyboard focus. Keep focus during the short save
+ // and block changes until the authoritative value arrives.
+ return <span className="setupSelect"><select id={id} value={draft??value} aria-disabled={disabled} disabled={disabled&&!saving}
+  onPointerDown={e=>{if(disabled)e.preventDefault()}}
+  onKeyDown={e=>{if(disabled&&e.key!=='Tab')e.preventDefault()}}
+  onChange={e=>void change(e.target.value)}>{children}</select></span>
 }
 export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
@@ -233,23 +294,23 @@ export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:st
    {host?<button className="big gold start" data-saving-setup={n>=2&&savingSetup?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting">Waiting for the host to start…</div>}
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
-  <div className="paper rules">
+  <div className="paper rules" aria-busy={savingSetup}>
    <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/>{size} cards</button></div>
    <div className="tag">Zombie Puppies · Base deck</div>
-   <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} disabled={locked} click={()=>send({action:'revive'})}><CardArt k="zombie"/></Switch>
+   <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} disabled={locked} saving={savingSetup} click={()=>send({action:'revive'})}><CardArt k="zombie"/></Switch>
    <div className="tag">Expansions</div>
-   {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} disabled={locked} click={()=>send({action:'pack',pack:k})}><CardArt k={k==='good'?'arm':k}/></Switch>)}
-   <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} disabled={locked} click={()=>send({action:'curse'})}><CardArt k="curse"/></Switch>
+   {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} disabled={locked} saving={savingSetup} click={()=>send({action:'pack',pack:k})}><CardArt k={k==='good'?'arm':k}/></Switch>)}
+   <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} disabled={locked} saving={savingSetup} click={()=>send({action:'curse'})}><CardArt k="curse"/></Switch>
    <details className="more"><summary>More settings</summary>
-     <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} click={()=>send({action:'meter'})} disabled={locked}/>
-     <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} click={()=>send({action:'combos'})} disabled={locked}/>
-     <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} click={()=>send({action:'quick'})} disabled={locked}/>
-     <Switch name="Untimed turns" hint="Take your time. Nope and Clairvoyance still use the response timer." on={!!r.untimed} click={()=>send({action:'untimed'})} disabled={locked}/>
-     {n<=3&&<Switch name="Full deck" hint="Use the five-player card pool at a small table." on={r.full} click={()=>send({action:'full'})} disabled={locked}/>}
+     <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} click={()=>send({action:'meter'})} disabled={locked} saving={savingSetup}/>
+     <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} click={()=>send({action:'combos'})} disabled={locked} saving={savingSetup}/>
+     <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} click={()=>send({action:'quick'})} disabled={locked} saving={savingSetup}/>
+     <Switch name="Untimed turns" hint="Take your time. Nope and Clairvoyance still use the response timer." on={!!r.untimed} click={()=>send({action:'untimed'})} disabled={locked} saving={savingSetup}/>
+     {n<=3&&<Switch name="Full deck" hint="Use the five-player card pool at a small table." on={r.full} click={()=>send({action:'full'})} disabled={locked} saving={savingSetup}/>}
      <label htmlFor="reaction">Nope response time</label>
-     <span className="setupSelect"><select id="reaction" disabled={locked} value={r.reaction} onChange={e=>send({action:'reaction',v:e.target.value})}>{[6,10,15,120].map(x=><option key={x} value={x}>{x===120?'2 minutes':x+' seconds'}</option>)}</select></span>
+     <SetupSelect id="reaction" disabled={locked} saving={savingSetup} value={r.reaction} send={send}>{[6,10,15,120].map(x=><option key={x} value={x}>{x===120?'2 minutes':x+' seconds'}</option>)}</SetupSelect>
      <label htmlFor="first">First player</label>
-     <span className="setupSelect"><select id="first" disabled={locked} value={r.first} onChange={e=>send({action:'first',target:e.target.value})}>{r.players.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></span>
+     <SetupSelect id="first" disabled={locked} saving={savingSetup} value={r.first} send={send}>{r.players.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SetupSelect>
    </details>
   </div>
  </section></div>
@@ -275,17 +336,20 @@ function CardImage({k}:{k:Key}){
  },[attempt])
  if(attempt>=2)return <PawPrint aria-hidden="true" className="cardArt artFallback"/>
  const art=futureArt['../public/cards/'+k+'.webp']
- const src=!attempt&&typeof art==='string'?art:basePath+'cards/'+k+'.webp'+(attempt?'?retry=1':'')
- return <img onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" className="cardArt" alt="" aria-hidden="true" draggable={false} width={308} height={308} src={src}/>
+ const src=basePath+'cards/'+k+'.webp'+(attempt?'?retry=1':'')
+ return <picture className="cardArt">
+  {!attempt&&typeof art==='string'&&<source type="image/webp" srcSet={art}/>}
+  <img onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} width={308} height={308} src={src}/>
+ </picture>
 }
 export function Face({k,revive,marked=false}:{k:Key;revive:boolean;marked?:boolean}){
  const {name,heading,badge}=cardPrint(k,revive)
  const hazard=k==='up'||k==='boom'||k==='devil'
  const family=k.startsWith('dog')?'matchPup':hazard?'hazard':'action'
  return <span className={'face '+family} data-card={k} role="img" aria-label={name+(marked?' · marked':'')} style={css({'--inkColor':inks[k]})}>
-  <span className={'cardName '+(heading.includes('\n')?'twoLines':'oneLine')}>{heading}</span>
-  <span className="picture"><CardArt k={k}/></span>
-  {badge&&<span className={'valueBadge '+(badge.length>2?'wordBadge':'')}>{badge}</span>}
+  <span aria-hidden="true" className={'cardName '+(heading.includes('\n')?'twoLines':'oneLine')}>{heading}</span>
+  <span className="picture"><CardArt k={k}/></span>{' '}
+  {badge&&<span aria-hidden="true" className={'valueBadge '+(badge.length>2?'wordBadge':'')}>{badge}</span>}
   {marked&&<span className="marked"><Eye aria-label="Marked"/></span>}
  </span>
 }

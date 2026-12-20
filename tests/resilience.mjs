@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
-import {diagnostics,RoomSocket} from '../app/transport.ts'
+import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {guardClicks,stopRepeat} from '../app/input.ts'
 import {preserveRoomScroll} from '../app/room-scroll.ts'
 
@@ -35,6 +35,12 @@ test('A temporary capture resize preserves room scroll and yields to a new gestu
  assert.equal(board.scrollTop,0)
  board.scrollTop=130
  board.dispatchEvent(new Event('scroll'))
+ await fire('pagehide')
+ board.scrollTop=0
+ board.clientWidth=844
+ await fire('orientationchange')
+ await fire('pageshow')
+ assert.equal(board.scrollTop,130)
  dispose()
  board.scrollTop=0
  await fire('resize')
@@ -119,10 +125,44 @@ test('HTML audio fallback uses a local WAV and quietly retries a denied play',as
  await gesture('pointerdown')
  assert.equal(plays,2)
  assert.equal(elements[0].muted,false)
+ audio.setVolume(0)
+ audio.chime([123])
+ assert.equal(plays,2)
+ audio.setVolume(.25)
  audio.chime([123])
  assert.equal(plays,3)
+ assert.equal(elements[0].volume,.25)
  unmount()
  assert.equal(elements[0].paused,true)
+})
+test('A cue during the first gesture waits for unlock and cannot cross a page hide',async()=>{
+ const gesture=env()
+ let resume,starts=0
+ window.AudioContext=class{
+  state='suspended'
+  currentTime=0
+  resume(){return new Promise(done=>{resume=()=>{this.state='running';done()}})}
+  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}}}}
+  createOscillator(){return {frequency:{},connect(){},disconnect(){},start(){starts++},stop(){}}}
+  async close(){}
+ }
+ const audio=new GameAudio(),unmount=audio.mount(true)
+ await gesture('touchend')
+ audio.chime([400])
+ assert.equal(starts,0)
+ resume();await Promise.resolve()
+ assert.equal(starts,1)
+ audio.setVolume(0)
+ audio.chime([300])
+ assert.equal(starts,1)
+ audio.exit()
+ audio.setVolume(.5)
+ await gesture('touchend')
+ audio.chime([500])
+ await gesture('pagehide')
+ resume();await Promise.resolve()
+ assert.equal(starts,1)
+ unmount()
 })
 test('Stopping a socket settles the pending read, detaches listeners and closes it exactly once',async()=>{
  globalThis.location={protocol:'https:',host:'test.local'}
@@ -143,6 +183,17 @@ test('Stopping a socket settles the pending read, detaches listeners and closes 
  assert.equal(await pending,undefined)
  assert.equal(closed,1)
  for(const k of ['onopen','onmessage','onclose','onerror'])assert.equal(ws[k],null)
+ const ctl=new AbortController()
+ const stale=channel.read('old',4500,ctl.signal)
+ const late=sockets[1].onmessage
+ ctl.abort()
+ const fresh=channel.read('new')
+ assert.equal(await stale,undefined)
+ late({data:JSON.stringify({status:200,data:{version:1}})})
+ sockets[2].onmessage({data:JSON.stringify({status:200,data:{version:2}})})
+ assert.equal((await fresh).data.version,2)
+ channel.stop()
+ assert.equal(closed,3)
 })
 test('Repeat guards stop held keys and double clicks, leaving other buttons available',()=>{
  const guard=guardClicks()
@@ -167,6 +218,22 @@ test('A diagnostic loop cannot emit more than once per category in 30 seconds',(
  assert.deepEqual(output,['transport','art','transport'])
 })
 
+test('Room reads reject malformed cards, counters, logs and placement bounds',async()=>{
+ const {createRoom,view,apply}=await import('../game/engine.ts')
+ const r=createRoom('ABCDEFG','a',{name:'Test'},123)
+ const get=()=>({...view(r,'a',123),version:1})
+ assert(validView(get()))
+ apply(r,'a',{action:'bot'},123)
+ apply(r,'a',{action:'start'},123)
+ const v=get()
+ assert(validView(v))
+ assert(validView({...view(r,null,123),version:1}))
+ for(const delta of [{pile:-1},{discard:NaN},{debt:Infinity},{botTier:4},{cues:[null]},{log:[{}]},
+  {hand:[{k:'constructor'}]},{players:[{...v.players[0],count:-2}]},
+  {prompt:{kind:'insert',title:'Place',desc:'',options:[],until:-1}}]){
+  assert.equal(validView({...v,...delta}),false)
+ }
+})
 test('Snapshot order, lease and room guards survive reconnects and bound incoming logs',async()=>{
  const {acceptSnapshot,boundedView}=await import('../app/transport.ts')
  const v={me:'a',code:'ABCDEFG',version:10,step:4,leaseEpoch:30}

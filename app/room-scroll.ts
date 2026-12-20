@@ -14,13 +14,9 @@ export function preserveRoomScroll(el:HTMLElement){
   top=Math.max(0,el.scrollTop)
  }
  function check(){
-  if(el.clientWidth!==width){
-   width=el.clientWidth
-   height=el.clientHeight
-   return release()
-  }
   // A scroll event can arrive before resize or ResizeObserver.
-  if(el.clientHeight!==height){
+  if(el.clientWidth!==width||el.clientHeight!==height){
+   width=el.clientWidth
    height=el.clientHeight
    until=performance.now()+settleMs
   }
@@ -45,12 +41,12 @@ export function preserveRoomScroll(el:HTMLElement){
  const observer=new ResizeObserver(check)
  observer.observe(el)
  el.addEventListener('scroll',check,options)
- window.addEventListener('resize',transition,options)
+ for(const event of ['resize','orientationchange','pageshow','pagehide','focus','blur']){
+  window.addEventListener(event,transition,options)
+ }
  window.visualViewport?.addEventListener('resize',transition,options)
- window.addEventListener('pageshow',transition,options)
- window.addEventListener('blur',transition,options)
  document.addEventListener('visibilitychange',transition,options)
- for(const event of ['pointerdown','touchmove','wheel','keydown']){
+ for(const event of ['pointerdown','touchstart','touchmove','wheel','keydown']){
   window.addEventListener(event,release,{...options,capture:true})
  }
  return ()=>{

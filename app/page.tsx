@@ -5,7 +5,7 @@ import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
 import {botPace,normalizeCode,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
-import {cueSound} from './effects'
+import {soundChange} from './effects'
 import {Board,Spectator,Reveals,HistoryPanel,ReactionTray,Winner,outFor,type ReceivedView} from './play'
 import {Preferences} from './preferences'
 import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
@@ -17,9 +17,14 @@ import {preserveRoomScroll} from './room-scroll'
 import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
 import {SavedRooms} from './saved-rooms'
-import {acceptSnapshot,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
+import {acceptSnapshot,validView,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
 const fastReadMs=1200
+function savedVolume(){
+ const raw=read('volume')
+ const value=raw===''?1:Number(raw)
+ return Number.isFinite(value)&&value>=0&&value<=1?value:1
+}
 // Compare bounded, same-step snapshots without transport metadata or HUD speed.
 // Layout, presence and queued actions can change even when the step hasn't.
 function boardContent(v:ReceivedView){
@@ -46,7 +51,11 @@ function Game(){
  const preferences=useRef<PreferenceStore|null>(null)
  const [audio]=useState(()=>new GameAudio())
  const [guard]=useState(guardClicks)
- function remember(o:Options){setPrefs(o);void preferences.current?.update(o)}
+ const remember=useCallback((o:Options)=>{setPrefs(o);void preferences.current?.update(o)},[])
+ const sortHand=useCallback(()=>remember({...prefs,sorted:!prefs.sorted}),[prefs,remember])
+ const [volume,setVolume]=useState(savedVolume)
+ const [speedPending,setSpeedPending]=useState(false)
+ const speedLock=useRef<symbol|null>(null)
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
  const [hudTier,setHudTier]=useState(0)
  const busy=!!pendingAction
@@ -72,7 +81,10 @@ function Game(){
   reads.current.clear()
  },[])
  const leaseKey=useCallback((code:string)=>'lease.'+playerId.current+'.'+normalizeCode(code),[])
- const lost=useCallback((v:View)=>!v.spectator&&(revoked.current||Number(read(leaseKey(v.code)))>(v.leaseEpoch??0)),[leaseKey])
+ const lost=useCallback((v:View)=>{
+  const epoch=Number(read(leaseKey(v.code)))
+  return !v.spectator&&(revoked.current||Number.isSafeInteger(epoch)&&epoch>(v.leaseEpoch??0))
+ },[leaseKey])
  const [saved,setSaved]=useState<SavedRoom[]>([]),[loadFailed,setLoadFailed]=useState(false),[refresh,setRefresh]=useState(0)
  // Authoritative state advances immediately. Only bot-only paints may wait
  // for the next frame. A response, room switch or reset supersedes that frame.
@@ -85,7 +97,7 @@ function Game(){
  },[])
  useEffect(()=>cancelPaint,[cancelPaint])
  const supersede=useCallback(()=>{
-  audio.exit();cancelPaint();stopReads();lock.current=null;setPendingAction('')
+  audio.exit();cancelPaint();stopReads();lock.current=speedLock.current=null;setSpeedPending(false);setPendingAction('')
   revoked.current=true;setMirror(true);setWaking(false);show('');socket.current?.stop()
  },[audio,cancelPaint,stopReads])
  // Polling always reads current.current. A speed acknowledgement changes only
@@ -143,17 +155,7 @@ function Game(){
    }
    const rollover=prev?.match!==v.match||prev.turn!==v.turn||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt
    if(rollover){audio.cancel();setError('')}
-   if(v.pausedAt==null&&!document.hidden){
-    const cue=prev?.match===v.match&&prev?.pausedAt==null&&prev?.phase==='play'
-       ?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq||0)).reverse().map(cueSound).find(Boolean):undefined
-    const prompt=v.prompt&&(prev?.match!==v.match||prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
-    if(v.phase==='end'&&v.phase!==prev?.phase)audio.chime(v.me===v.winner?[392,523,659,784]:[349,262,196])
-    else if(prompt?.kind==='block'||prompt?.kind==='watch')audio.effect('react')
-    else if(prompt?.kind==='danger')audio.chime([240,170,110])
-    else if(prompt||v.phase==='play'&&v.active===v.me&&(v.turn!==prev?.turn||v.phase!==prev.phase))audio.chime([523,784])
-    else if(cue)audio.chime(cue,v.botTier===3)
-    else if(v.players.length!==prev?.players.length)audio.chime([392,523])
-   }
+   soundChange(audio,prev,v)
    paint(v,fastBot&&!claim&&prev?.match===v.match&&prev.phase===v.phase&&prev.pausedAt==null&&!prev.prompt)
    if(!v.spectator&&(claim||prev?.code!==v.code||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt))rooms.current?.remember(v)
    const query='?room='+v.code+(v.spectator?'&watch=1':'')
@@ -161,10 +163,11 @@ function Game(){
  },[audio,leaseKey,lost,paint,supersede])
  const reset=useCallback(()=>{
    socket.current?.stop()
-   lock.current=null;setPendingAction('')
+   lock.current=speedLock.current=null;setSpeedPending(false);setPendingAction('')
    stopReads()
    sequence.current++
-   audio.exit()
+   audio.cancel()
+   if(current.current)audio.effect('leave')
    revoked.current=false;setMirror(false);setWaking(false);setExhausted(false)
    if(current.current)debug('phase',current.current.phase,'home')
    cancelPaint();current.current=null;setRoom(null);show('');setOffline(false);setError('')
@@ -183,7 +186,7 @@ function Game(){
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
-   const reply=polling?await channel?.read(body,pollTimeout?fastReadMs:undefined):undefined
+   const reply=polling?await channel?.read(body,pollTimeout?fastReadMs:undefined,ctl.signal):undefined
    if(polling&&(ctl.signal.aborted||channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
    const timer=setTimeout(()=>ctl.abort(),polling?pollTimeout??6500:12000)
    const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
@@ -199,7 +202,13 @@ function Game(){
     }
     if(data?.reload){socket.current?.stop();updateRequired(true)}
     if(status>=400)throw new RequestError(data?.error||'Could not connect.',status,!!data?.superseded)
-    if(data?.now!=null)data.offset=clockOffset(data.now,start,Date.now())
+    if((bound||claim||action==='spectate')&&action!=='disconnect'&&action!=='leave'&&action!=='save'){
+     const v=data as View&{same?:boolean;ignored?:boolean}
+     const expected='code' in cmd?cmd.code:undefined
+     const ack=v?.code==null&&((polling&&v?.same===true)||v?.ignored===true)
+     if(!ack&&(!validView(v)||expected&&v.code!==expected))throw Error('Invalid room response')
+    }
+    if(data?.now!=null&&Number.isSafeInteger(data.now))data.offset=clockOffset(data.now,start,Date.now())
     return data as T
    }finally{clearTimeout(timer);reads.current.delete(ctl)}
  },[lost])
@@ -211,11 +220,17 @@ function Game(){
    if(lost(current.current))supersede()
    return
   }
+  // A speed request must never swallow a time-limited response. Both
+  // requests still carry the current lease, round and action sequence.
+  const speed=c.action==='botSpeed'
+  const owner=speed?speedLock:lock
+  if(owner.current)return
   const ticket=Symbol()
-  lock.current=ticket;setPendingAction(c.action);setError('')
+  owner.current=ticket
+  if(speed)setSpeedPending(true)
+  else{setPendingAction(c.action);setError('')}
   const prev=current.current
   if(c.action==='choose'&&c.v==='pass')audio.effect('pass')
-  else if(c.action!=='arrange')audio.chime([380])
   try{
    if(!prev){
     const profile=identity.current!
@@ -228,7 +243,7 @@ function Game(){
    const numbered=prev?.leaseEpoch&&!claim&&!prev.spectator
    const data=await request({code:prev?.code,step,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,
     actionSeq:numbered?++actions.current:undefined})
-   if(lock.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
+   if(owner.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
    if(c.action==='forget'||c.action==='leave'){
     setSaved(rooms.current!.drop(c.code||prev!.code,true))
     if(prev)reset()
@@ -238,13 +253,14 @@ function Game(){
     reset()
    }else if(data.code){
     if(c.action==='join'||c.action==='create')rooms.current!.joined(data.code)
-    shownext(data,claim)
+    // A delayed speed acknowledgement is a poor clock sample.
+    shownext(speed&&prev?.step===data.step?{...data,offset:prev?.offset}:data,claim)
     if(c.action==='botSpeed'||data.botTier&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
    setOffline(false)
    return true
   }catch(e){
-   if(lock.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
+   if(owner.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
    if(!(e instanceof RequestError)||e.status>=500){
     if(prev&&!revoked.current)setOffline(true)
     else setError('Connection interrupted. Try again.')
@@ -263,7 +279,13 @@ function Game(){
     if(leaving)return true
    }
    setError(e.message)
-  }finally{if(lock.current===ticket){lock.current=null;setPendingAction('')}}
+  }finally{
+   if(owner.current===ticket){
+    owner.current=null
+    if(speed)setSpeedPending(false)
+    else setPendingAction('')
+   }
+  }
  },[blocked,disconnected,waking,lost,supersede,audio,request,step,reset,shownext])
  useLayoutEffect(()=>{
    let live=true
@@ -282,10 +304,10 @@ function Game(){
     }catch{}
    }
    const muted=read('mute')==='1'
-   const disposeAudio=audio.mount(!muted)
+   const disposeAudio=audio.mount(!muted,savedVolume())
    const visibility=()=>{
     debug('visibilitychange',document.visibilityState)
-    if(document.hidden)void session?.flush()
+    if(document.hidden){void session?.flush();void store?.flush()}
    }
    document.addEventListener('visibilitychange',visibility)
    function network(){setDisconnected(!navigator.onLine)}
@@ -330,7 +352,7 @@ function Game(){
      const channel=broadcasts.current=new BroadcastChannel('ep.lease.'+profile.playerId)
      channel.onmessage=({data})=>{
       const v=current.current
-      if(v&&!v.spectator&&data?.code===v.code&&data.epoch>(v.leaseEpoch??0))supersede()
+      if(v&&!v.spectator&&data?.code===v.code&&Number.isSafeInteger(data.epoch)&&data.epoch>(v.leaseEpoch??0))supersede()
      }
     }catch{} // Private webviews can disable both storage events and channels.
     if(!ready)showHome(session.profile)
@@ -368,6 +390,7 @@ function Game(){
     try{navigator.serviceWorker?.removeEventListener('message',updated)}catch{}
     clearTimeout(retryTimer)
     stopReads()
+    lock.current=speedLock.current=null
     document.removeEventListener('visibilitychange',visibility)
     disposeAudio()
     window.removeEventListener('online',network)
@@ -389,13 +412,18 @@ function Game(){
  useLayoutEffect(()=>{
   const main=screen.current
   if(!main||!roomCode||mirror||outdated)return
-  const scroller=main.querySelector('.hand')?main:main.querySelector<HTMLElement>('.lobbyScroll')
+  const scroller=main.querySelector('.hand')?main:main.querySelector<HTMLElement>('.lobbyScroll')??main.closest<HTMLElement>('#game')
   if(scroller)return preserveRoomScroll(scroller)
  },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated])
  useEffect(()=>{
    if(!home)return
    const cache=rooms.current!
    const changed=(e:StorageEvent)=>{
+    if(e.key==='ep.mute'){
+     const enabled=read('mute')!=='1'
+     audio.toggle(enabled);setSound(enabled)
+    }
+    if(e.key==='ep.volume'){const level=savedVolume();audio.setVolume(level);setVolume(level)}
     const store=preferences.current
     if(store&&e.key==='ep.'+store.key&&e.newValue)setPrefs(store.reload())
     const room=current.current
@@ -410,17 +438,18 @@ function Game(){
    }
    window.addEventListener('storage',changed)
    return()=>window.removeEventListener('storage',changed)
- },[home,leaseKey,lost,reset,supersede])
+ },[home,leaseKey,lost,reset,supersede,audio])
  useEffect(()=>{
    if(!home||roomCode||resume)return
    const cache=rooms.current!
-   let live=true,version=0
+   let live=true,version=0,loading:AbortController|undefined
    let timer:ReturnType<typeof setTimeout>
    const load=async()=>{
     const seq=++version
     clearTimeout(timer)
     try{
-     const v=await request<{rooms:SavedRoom[]}>({action:'saved'})
+     loading?.abort()
+     const v=await request<{rooms:SavedRoom[]}>({action:'saved'},loading=new AbortController())
      if(!live||seq!==version||current.current)return
      setSaved(cache.sync(v.rooms))
      setLoadFailed(false)
@@ -431,10 +460,10 @@ function Game(){
     }
     if(!document.hidden)timer=setTimeout(load,60000)
    }
-   const visible=()=>{if(!document.hidden)void load()}
+   const visible=()=>{if(document.hidden)clearTimeout(timer);else void load()}
    void load()
    document.addEventListener('visibilitychange',visible)
-   return()=>{live=false;clearTimeout(timer);document.removeEventListener('visibilitychange',visible)}
+   return()=>{live=false;loading?.abort();clearTimeout(timer);document.removeEventListener('visibilitychange',visible)}
  },[home,roomCode,resume,refresh,request])
  useEffect(()=>{
   if(!roomCode||mirror||outdated)return
@@ -552,18 +581,27 @@ function Game(){
  useEffect(()=>{
   if(!statsView)return
   let current=true
-  request<Stats>({action:'stats'}).then(s=>{if(current)syncStats(s)}).catch(()=>{if(current)setFail(true)})
-  return ()=>{current=false;setFail(false)}
+  const ctl=new AbortController()
+  request<Stats>({action:'stats'},ctl).then(s=>{if(current)syncStats(s)}).catch(()=>{if(current)setFail(true)})
+  return ()=>{current=false;ctl.abort();setFail(false)}
  },[statsView,r?.match,request,syncStats])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
  useEffect(()=>{if(modal==='prefs')audio.effect('prefs')},[modal,audio])
- const report=useCallback((match:string)=>request<Recent>({action:'report',match}),[request])
+ const report=useCallback((match:string,ctl:AbortController)=>request<Recent>({action:'report',match},ctl),[request])
  function backHome(){
   if(roomCode&&!revoked.current)void request({action:'disconnect',code:roomCode}).catch(()=>{})
   reset()
  }
  const close=()=>show('')
- const input={onKeyDownCapture:stopRepeat,onClickCapture:guard}
+ const input={onKeyDownCapture:stopRepeat,onChangeCapture:(e:React.FormEvent)=>{
+  if(e.target instanceof HTMLSelectElement&&!e.target.matches(':disabled,[aria-disabled="true"]'))audio.effect('toggle')
+ },onClickCapture:(e:React.MouseEvent)=>{
+  guard(e)
+  if(e.defaultPrevented)return
+  const target=(e.target as Element).closest('button,summary,input[type=checkbox]')
+  if(!target||target.matches(':disabled,[aria-disabled="true"],.sound,.lobbyPrefs,[aria-label="Match preferences"],[data-cue]'))return
+  audio.effect(target.matches('[role=switch],input')?'toggle':'tap')
+ }}
  const unavailable=busy||blocked
  const historyOpen=['history','breakdown','discard'].includes(modal)
  const historyReaction=historyOpen&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&r.prompt?.kind==='block'
@@ -578,26 +616,32 @@ function Game(){
   <button className="big plain" onClick={reset}>Back to home</button>
   {error&&<p role="alert">{error}</p>}
  </section></main>
- const soundControls={sound,toggle:()=>{audio.toggle(!sound);save('mute',sound?'1':'0');setSound(!sound)}}
+ const saveVolume=(level:number)=>{audio.setVolume(level);save('volume',String(level));setVolume(level)}
+ const audible=sound&&volume>0
+ const soundControls={sound:audible,toggle:()=>{
+  if(volume===0)saveVolume(1)
+  audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
+  if(!audible)audio.effect('toggle')
+ }}
  return <main key={r?'room':'home'} ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Recovery room={r}>
   {home&&!resume&&<Scene home={!r}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
-  {!r?home&&!resume?<Landing taken={code=>request<{taken:number[];playing:boolean}>({action:'pups',code})} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+  {!r?home&&!resume?<Landing taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} savingSetup={!blocked&&['pack','revive','curse','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} hudTier={hudTier} speedPending={pendingAction==='botSpeed'} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={()=>remember({...prefs,sorted:!prefs.sorted})}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} savingSetup={!blocked&&['pack','revive','curse','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} hudTier={hudTier} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
-   dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable&&pendingAction!=='botSpeed'}/>}>
+   dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable}/>}>
    {modal==='help'&&<Help r={r}/>}
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
    {modal==='review'&&(stats?<Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
      const data=await request<Stats>({action:'rate',match,rating})
      syncStats(data)
    }}/>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
-   {modal==='prefs'&&<Preferences initial={prefs} busy={unavailable} onSave={async o=>{
-     if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
+   {modal==='prefs'&&<Preferences initial={prefs} volume={volume} muted={!sound} busy={unavailable} onSave={async (o,level)=>{
+     if(await send({action:'preferences',prefs:o.reactions})){saveVolume(level);remember(o);close()}
    }}/>}
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}

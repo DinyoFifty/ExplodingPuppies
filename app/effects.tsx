@@ -3,6 +3,7 @@ import {useEffect,useLayoutEffect,useRef} from 'react'
 import {ChevronRight,Flame} from 'lucide-react'
 import {type Cue,type View,type Key,label} from '../game/model'
 import {Back,CardArt,Face} from './ui'
+import type {GameAudio} from './audio'
 
 const sounds:Partial<Record<Key,number[]>>={
  curse:[698,466,311,208],attack:[294,147],self:[330,392,165],personal:[220,262,330],haunt:[196,185,147],
@@ -10,7 +11,9 @@ const sounds:Partial<Record<Key,number[]>>={
  alterNow:[880,659,988],share:[587,740,880],now:[880,440,660],
  bark:[196,247,196],arm:[247,196,123],god:[784,988,1175],tower:[330,494,659],
  take:[740,494],watch:[659,880],super:[392,784],reverse:[494,392,494],heck:[294,220,330],
- potluck:[392,494,587],feed:[262,330,392],grave:[294,220,147],clone:[587,587]
+ potluck:[392,494,587],feed:[262,330,392],grave:[294,220,147],clone:[587,587],
+ favor:[494,740,587],skip:[392,659],dig:[294,392],bottom:[392,294],swap:[523,330,523],
+ garbage:[294,247,196],mark:[784,659]
 }
 export function cueSound(c:Cue){
  if(c.kind==='nope')return [196,131]
@@ -18,7 +21,36 @@ export function cueSound(c:Cue){
  if(c.kind==='out')return [220,147,98]
  if(c.kind==='revive')return [392,523,659,1047]
  if(c.kind==='shuffle')return [740,554,830]
- return c.k?sounds[c.k]:undefined
+ if(c.kind==='move')return c.from==='pile'?[330,440]:c.to==='pile'?[440,330]:[880,587,740]
+ return (c.k&&sounds[c.k])||[440,554]
+}
+
+// Use only new public events. Coalesced snapshots produce a single cue,
+// with reactions and hazards taking precedence over ordinary card sounds.
+export function soundChange(audio:GameAudio,prev:View|null,v:View){
+ if(v.pausedAt!=null||document.hidden)return
+ const continued=prev?.phase==='play'&&prev.match===v.match&&prev.pausedAt==null
+ const fresh=continued?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq??0)).reverse():undefined
+ const prompt=v.prompt&&(!continued||prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
+ const event=fresh?.find(c=>['save','out','revive','nope','shuffle'].includes(c.kind))??fresh?.[0]
+ if(v.phase==='end'&&continued){
+  const result=!v.winner||v.spectator?[392,523,392]:v.me===v.winner?[392,523,659,784]:[349,262,196]
+  audio.chime(event?.kind==='out'?[147,98,...result]:result)
+ }else if(prompt?.kind==='danger')audio.chime([240,170,110])
+ else if(prompt?.kind==='block'||prompt?.kind==='watch'){
+  if(event?.kind==='nope')audio.chime([...cueSound(event),740])
+  else audio.effect('react')
+ }else if(!event&&prompt?.kind==='peek')audio.chime(sounds.see!)
+ else if(!event&&prompt?.kind==='order')audio.chime(sounds.alter!)
+ else if(event){
+  const bot=v.players.some(p=>p.bot&&(p.id===event.from||event.from==='pile'&&p.id===event.to))
+  const mine=v.active===v.me&&v.turn!==prev?.turn
+  const notes=cueSound(event)
+  audio.chime(mine?[...notes,784]:notes,bot&&v.botTier===3&&!mine&&!prompt&&event.kind!=='out'&&event.kind!=='revive')
+ }else if(prompt||v.phase==='play'&&v.active===v.me&&(!continued||v.turn!==prev.turn))audio.chime([523,784])
+ else if(!prev||prev.players.length<v.players.length)audio.effect('join')
+ else if(prev.players.length>v.players.length||v.players.some(p=>p.away&&!prev.players.find(q=>q.id===p.id)?.away))audio.effect('leave')
+ else if(v.phase==='play'&&prev.turn!==v.turn)audio.chime([392],v.botTier===3)
 }
 
 // The animation layer never takes focus, changes layout or gates an action.
@@ -52,7 +84,7 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
    }
    if(paused||document.hidden||root.closest('[data-dragging]')||root.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
    const spot=(id:string)=>{
-     const el=root.parentElement?.querySelector<HTMLElement>('[data-spot="'+(id===r.me?'hand':id)+'"]')
+     const el=root.parentElement?.querySelector<HTMLElement>('[data-spot="'+(id===r.me?'hand':CSS.escape(id))+'"]')
      if(!el)return
      const rect=el.getBoundingClientRect()
      return [Math.max(20,Math.min(innerWidth-20,rect.left+rect.width/2)),

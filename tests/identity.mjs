@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {loadProfile,openProfile,rememberProfile,ProfileSession,save,nicknameDraft} from '../app/identity.ts'
 import {roomLink,retryDelay,clockOffset,remainingMs} from '../app/transport.ts'
 import {SavedRooms} from '../app/saved-rooms.ts'
+import {readStats} from '../app/guest-stats.ts'
 
 function browser(){
  const entries=new Map()
@@ -231,22 +232,36 @@ test('Corrupted local room entries are isolated and alternate code spellings sha
  assert(!entries.has(key))
  const row={code:'ABCDEFG',phase:'play',name:'Old',dog:2,total:4,turn:10,round:1}
  entries.set(key,JSON.stringify([row,null,{...row,code:'ABCDEFG',turn:{}},{...row,code:'  abcdefg ',deck:['secret']},
-  {...row,code:'HJKLMNP',total:{}}]))
+  {...row,code:'HJKLMNP',total:{}},{...row,code:'BCDEFGH',turn:-1},{...row,code:'CDEFGHJ',leaseEpoch:-1}]))
  const cache=new SavedRooms(profile.playerId)
  assert.deepEqual(cache.list(),[row])
  cache.drop(' abcdEFg ',true)
  assert.deepEqual(new SavedRooms(profile.playerId).sync([row]),[])
  assert.deepEqual(loadProfile().profile,profile)
 })
+test('Cached guest stats only restore totals and valid match IDs',()=>{
+ const entries=browser(),id=sample().playerId,key='ep.stats.'+id
+ const stats={games:2,wins:1,saves:1,draws:9,tricks:4,deaths:1}
+ entries.set(key,JSON.stringify({...stats,matches:['match',null,{},''],history:[{private:true}]}))
+ assert.deepEqual(readStats(id),{...stats,matches:['match']})
+ for(const patch of [{wins:3},{draws:-1},{matches:'invalid'}]){
+  entries.set(key,JSON.stringify({...stats,matches:[],...patch}))
+  assert.equal(readStats(id),null)
+ }
+})
 test('Invite links normalize casing and whitespace before lookup and never substitute a different room',()=>{
  for(const [search,hash] of [['?room=%20aBcDefg+',''],['','#abcdefg'],['','#room=%20abcdefg'],['','#/room/Abcdefg'],['?room=abcdefg','#HJKLMNP']]){
   assert.equal(roomLink(search,hash),'ABCDEFG')
  }
  assert.equal(roomLink('?room=bad',''),'')
+ assert.equal(roomLink('?room=ABCDEFG&room=BCDEFGH',''),'')
+ assert.equal(roomLink('?room=%2541BCDEFG',''),'')
  assert.equal(roomLink('','#%ZZ'),'')
 })
 test('Clock offset compensates for a fast or slow device and elapsed deadlines clamp to zero',()=>{
  const server=1_800_000_000_000
+ assert.equal(remainingMs(Infinity,0,server),0)
+ assert.equal(remainingMs(server,NaN,server),0)
  for(const skew of [3600000,-3600000,0]){
   const local=server+skew
   const offset=clockOffset(server,local-75,local+75)

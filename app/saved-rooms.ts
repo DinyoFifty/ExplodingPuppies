@@ -10,8 +10,8 @@ function clean(rows:SavedRoom[]){
   if(!validRoomCode(code)||!validAvatar(row.dog)||!['lobby','play','end'].includes(row.phase)||row.invite)continue
   const {phase,name,dog,total,turn,round,pausedAt,leaseEpoch,sleeping}=row
   if(typeof name!=='string'||!Number.isInteger(total)||total<1||total>capacity()||
-    !Number.isSafeInteger(turn)||!Number.isSafeInteger(round)||
-    [pausedAt,leaseEpoch].some(n=>n!=null&&!Number.isSafeInteger(n))||
+    !Number.isSafeInteger(turn)||turn<0||!Number.isSafeInteger(round)||round<0||
+    [pausedAt,leaseEpoch].some(n=>n!=null&&(!Number.isSafeInteger(n)||n<0))||
     (sleeping!=null&&typeof sleeping!=='boolean'))continue
   result.set(code,{code,phase,name,dog,total,turn,round,
    ...pausedAt!=null&&{pausedAt},...leaseEpoch!=null&&{leaseEpoch},...sleeping!=null&&{sleeping}})

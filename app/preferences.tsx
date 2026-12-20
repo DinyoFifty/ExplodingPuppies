@@ -6,8 +6,9 @@ import type {Options} from '../game/preferences'
 import {CardArt} from './ui'
 
 const name=(k:ReactionType)=>k==='two'?'Two of a Kind':k==='three'?'Three of a Kind':k==='nope'?'Counter a Nope':label(k,true)
-export function Preferences({initial,busy,onSave}:{initial:Options;busy:boolean;onSave:(p:Options)=>void}){
+export function Preferences({initial,busy,onSave,volume=1,muted=false}:{initial:Options;busy:boolean;volume?:number;muted?:boolean;onSave:(p:Options,volume:number)=>void}){
  const [draft,setDraft]=useState(initial)
+ const [level,setLevel]=useState(volume)
  const {rules,delay}=draft.reactions
  function change(keys:readonly ReactionType[],mode:string){
   const next={...rules}
@@ -41,10 +42,13 @@ export function Preferences({initial,busy,onSave}:{initial:Options;busy:boolean;
     <small>Always ask lets you pause even without a Nope. The room timer still applies.</small>
   </>}
   <div className="tag">My table</div>
+  <label htmlFor="volume">Sound volume · {Math.round(level*100)}%{muted?' (muted)':''}</label>
+  <input id="volume" type="range" min="0" max="100" step="5" value={Math.round(level*100)}
+   aria-valuetext={Math.round(level*100)+' percent'} disabled={busy} onChange={e=>setLevel(Number(e.target.value)/100)}/>
   {(['sorted','tips','motion'] as const).map(k=><label className="checkline" key={k}>
    <input type="checkbox" checked={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.checked})}/>
    {{sorted:'Sort my hand automatically',tips:'Show card tips on tap/hover',motion:'Animate card movements'}[k]}
   </label>)}
-  <div className="prefsave"><button className="big gold" disabled={busy} onClick={()=>onSave(draft)}><Check/>Save preferences</button></div>
+  <div className="prefsave"><button className="big gold" disabled={busy} onClick={()=>onSave(draft,level)}><Check/>Save preferences</button></div>
  </div>
 }

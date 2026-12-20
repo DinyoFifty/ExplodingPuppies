@@ -56,7 +56,10 @@ section.lobby .remove:hover{color:var(--ink)}
 .pickTitle:before,.pickTitle:after{content:'';background:var(--ink);display:inline-block;width:14px;height:4px;vertical-align:middle;box-shadow:0 -9px 0 -1px currentColor,0 9px 0 -1px currentColor;border-radius:50%;transform:rotate(9deg);margin:0 12px 4px 0}
 .pickTitle:after{margin:0 0 4px 12px;transform:rotate(-9deg)}.goBack{position:absolute;top:22px;left:18px}.goBack+.pickTitle:after,.goBack+.pickTitle:before{display:none}
 .picker{margin:21px auto 20px;width:90%}
-.pup{display:inline-block;flex:none;aspect-ratio:1;width:46px;background-image:url(/dogs.webp?v=2);background-size:400% 300%;background-repeat:no-repeat}
+.pup{display:inline-block;flex:none;aspect-ratio:1;width:46px;background-size:400% 300%;background-repeat:no-repeat}
+.pup>svg{display:block;width:75%;height:75%;margin:12.5%;color:#80a99c}
+.portrait .pup>svg{color:var(--ink)}
+.logoFallback{display:grid;place-items:center;aspect-ratio:1;font:clamp(1.5rem,6vw,3.6rem)/.98 var(--display);text-align:center;color:var(--gold);text-shadow:0 3px var(--ink);overflow-wrap:anywhere}
 .portrait{width:clamp(124px,17vh,158px);aspect-ratio:1;background:repeating-conic-gradient(#fff3 0 10deg,transparent 10deg 20deg),var(--tone);border:var(--stroke);border-radius:50%;display:grid;place-items:center;animation:pop .26s}
 .breedName{text-align:center;font:1.15rem/1.1 var(--display);color:var(--teal)}
 .portrait .pup{width:105%;filter:drop-shadow(0 4px 0 #00101e66);transform:rotate(-5deg)}
@@ -64,10 +67,15 @@ section.lobby .remove:hover{color:var(--ink)}
 label,.tag{display:block}.tag,label{color:#36505a;font:950 .85rem/1.2 Nunito,sans-serif;text-transform:uppercase;letter-spacing:.09em;margin:18px 0 8px}
 .entry label{margin:15px 0 7px 2px}
 .inbox,select,.manual{width:100%;border:var(--stroke);border-radius:14px;background:#fffdf5;box-shadow:inset 0 3px 0 #e7dec6;min-height:54px;overflow:hidden}
-.inbox:focus-within{outline:3px solid #13a4ac61;outline-offset:1px}
+.inbox:focus-within,.setupSelect select:focus-visible,.rules .switch:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.rules .switch{transition:none;transform:none;-webkit-text-fill-color:currentColor}
+.rules .switch[aria-disabled=true],.setupSelect select[aria-disabled=true]{cursor:default}
+.rules .switch:not(:disabled):active{transform:none}
+.setupSelect select{text-overflow:ellipsis}
+.prefs #volume{width:100%;margin:0;min-height:36px;accent-color:var(--teal)}
 .inbox input,.manual,select{flex:auto;min-width:0;width:100px;font-size:1.06rem;font-weight:850;padding:12px 14px}
 .inbox input{border:none;background:none;outline:none}
-input::placeholder{color:#728087;font-weight:750}select,.manual{width:100%}
+input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:100%}
 .roll{height:45px;width:48px;color:#24606b}.roll:hover{transform:rotate(15deg);color:var(--ink)}
 .codeInput{letter-spacing:.14em;text-transform:uppercase}
 .big{width:100%;font-size:1.42rem;min-height:56px;border:var(--stroke);border-radius:15px;box-shadow:inset 0 3px 0 #ffffff75,inset 0 -4px 0 #00000018,0 4px 0 var(--ink);padding:10px 16px;margin-top:15px;gap:10px}
@@ -112,10 +120,10 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .decklist details,.events>div{border-top:1px solid #80694442}
 .decklist summary{list-style:none;display:flex;align-items:center;gap:8px;padding:9px 0}
 .decklist summary b{margin-left:auto}
-.statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.statgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .statgrid>div{padding:16px 2px;background:#ffe4a4;border-radius:12px;flex-direction:column;justify-content:center;text-align:center}.statgrid>div b{font:2.2rem var(--display)}
 .modal .events>div{display:flex;gap:12px;align-items:center;padding:9px 0}
-.finish{margin:auto;width:min(100%,530px);text-align:center}
+.finish{margin:auto;width:min(100%,530px);text-align:center;overflow-wrap:anywhere}
 .winavatar{width:120px;margin:21px auto 12px;position:relative}.winavatar .pup{width:100%}.winavatar svg{position:absolute;width:58px;height:58px;right:-9px;top:-32px;transform:rotate(24deg);z-index:1;stroke-width:2px}
 .finish p{margin:10px 0 20px}.results>div{display:grid;grid-template-columns:minmax(0,1fr) 19% 17% 16%;align-items:center;border-bottom:1px solid #76562c40;padding:8px 0;font-weight:900}
 .results strong{display:flex;gap:6px;align-items:center;overflow-wrap:anywhere;min-width:0}.results>div b{font-size:.87rem}
@@ -126,7 +134,9 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .back>div{position:relative;width:100%;border:2px solid #ffcf5b;border-radius:10%;display:grid;place-items:center;background:repeating-conic-gradient(#1ea89955 0 10deg,transparent 10deg 20deg)}
 .back svg{width:62%;height:auto;transform:rotate(-17deg);filter:drop-shadow(2px 3px 0 #071d30);stroke-width:1.5}.back b{position:absolute;left:7%;top:2%;font-size:21cqw}.back b+b{top:auto;left:auto;bottom:2%;right:7%}
 /* White card stock, a short title, then one picture unique to the action. */
-.cardArt{width:39px;height:auto;aspect-ratio:1;object-fit:contain;flex:none;pointer-events:none}
+.cardArt{display:block;width:39px;height:auto;aspect-ratio:1;flex:none;pointer-events:none}
+.logoArt{display:block;width:100%;aspect-ratio:1}
+.logoArt img,.cardArt img{width:100%;height:100%;object-fit:contain}
 .switch .cardArt{width:46px}
 .decklist .cardArt{width:43px}
 .decklist summary{gap:12px;padding:6px 0}
@@ -180,7 +190,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .turnline.my{background:#feeabd;color:var(--ink);border:var(--stroke);box-shadow:0 4px var(--ink)}
 .turnline h2{font-size:1.75rem}.turnline p{font-size:1rem;margin-top:3px}
 .chips{gap:6px}.chips>span,.clock{gap:5px;background:#0926372a;border-radius:9px;padding:7px 10px;white-space:nowrap;font-size:.96rem;line-height:1.2}
-.clock{letter-spacing:.035em}.clock.urgent{background:#eb5943;color:white}
+.clock{letter-spacing:.035em}.clock.urgent{background:#b63027;color:white}
 .felt{display:flex;justify-content:center;align-items:center;gap:clamp(40px,6vw,100px);padding:clamp(23px,4vh,45px) 5px}
 .piles{display:flex;gap:clamp(20px,3.2vw,44px)}
 .stack{width:clamp(110px,15.8vh,160px);text-align:center}.pile{width:100%;display:block;position:relative}
@@ -523,8 +533,15 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 
 /* Keep the table scrolling behind one full-width HUD. */
 .play{min-height:100dvh}
-main:is(.play,.lobby){--safe-top:env(safe-area-inset-top,0px)}
-main:is(.play,.lobby) .dots{mask-image:none}
+:root{
+ --safe-top:env(safe-area-inset-top,0px);--safe-left:env(safe-area-inset-left,0px);
+ --safe-right:env(safe-area-inset-right,0px);--safe-bottom:env(safe-area-inset-bottom,0px)
+}
+main{--gutter:clamp(15px,3vw,48px);padding-inline:max(var(--gutter),var(--safe-left)) max(var(--gutter),var(--safe-right))}
+main:not(.lobby,:has(.board))>.nav{margin-top:var(--safe-top)}
+main:not(:has(.nav)){padding-top:var(--safe-top)}
+main.end{padding-bottom:calc(32px + var(--safe-bottom))}
+main:is(.end,.home,.play,.lobby) .dots{mask-image:none}
 main:is(.play:has(.board),.lobby){
  --hud-height:calc(66px + var(--safe-top));--hud-inset:clamp(15px,3vw,48px);
  padding-top:var(--hud-height)
@@ -552,19 +569,17 @@ main:is(.play:has(.board),.lobby) .nav::before{
 .play .reactionBar{scroll-margin-top:calc(76px + var(--safe-top))}
 .play .shade{padding-top:74px}
 .play .modal{max-height:calc(100dvh - 94px)}
-.reveals{position:fixed;top:5px;left:12px;right:12px;z-index:17;display:grid;justify-items:center;gap:4px;pointer-events:none}
+.reveals{position:fixed;top:calc(var(--hud-height,var(--safe-top)) + 6px);left:max(12px,var(--safe-left));right:max(12px,var(--safe-right));z-index:9;display:grid;justify-items:center;gap:4px;pointer-events:none}
 .reveals>.revealNotice:nth-child(n+3){display:none}
-.play:has(.botSpeed) .reveals{right:176px}
-.revealNotice{display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 14px;background:var(--cream);color:var(--ink);border:var(--stroke);border-radius:14px;box-shadow:0 3px var(--ink);line-height:1.15}
+.revealNotice{max-width:100%;overflow-wrap:anywhere;display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 14px;background:var(--cream);color:var(--ink);border:var(--stroke);border-radius:14px;box-shadow:0 3px var(--ink);line-height:1.15}
 .revealNotice .cardArt{width:38px;flex:none}
 .revealNotice small{color:var(--teal);display:flex;align-items:center;gap:4px}
 .revealNotice strong{font-size:1.12rem}
-@media(max-width:735px),(max-width:860px) and (orientation:landscape){
+@media(max-width:735px),(max-width:960px) and (orientation:landscape){
  .play:has(.botSpeed) .nav{gap:4px}
  .botSpeed{padding:0 6px;border-radius:12px}
  .botSpeed svg{width:52px}
  .botSpeed span,.play .nav:has(.botSpeed) .hideSm{display:none}
- .play:has(.botSpeed) .reveals{right:86px}
 }
 @media(max-width:735px){
  main:is(.play:has(.board),.lobby){--hud-inset:14px}
@@ -572,7 +587,7 @@ main:is(.play:has(.board),.lobby) .nav::before{
  .revealNotice small{font-size:.8rem}
  .revealNotice strong{font-size:1rem}
 }
-@media(max-width:510px),(max-width:640px) and (orientation:landscape){
+@media(max-width:510px),(max-width:735px) and (orientation:landscape){
  :is(.play:has(.board),main.lobby) .nav .exitButton span,:is(.play:has(.board),main.lobby) .nav .roomid svg{display:none}
  :is(.play:has(.board),main.lobby) .nav .glass{padding:0;width:44px}
  :is(.play:has(.board),main.lobby) .nav .roomid{padding:0 5px;width:auto;letter-spacing:.03em}
@@ -584,11 +599,14 @@ main:is(.play:has(.board),.lobby) .nav::before{
 /* The first visible room frame uses the palette from the saved table. */
 :is(main[data-palette="indigo"],html:has(main:is(.play,.lobby)[data-palette="indigo"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#3f5485,#243865 55%,#142238 100%)}
 :is(main[data-palette="forest"],html:has(main:is(.play,.lobby)[data-palette="forest"])){--table-gradient:radial-gradient(ellipse at 50% 48%,#266b56,#144643 55%,#092b36 100%)}
-.spectating{width:min(100%,540px);display:grid;gap:14px}
+.spectating{width:min(100%,540px);display:grid;grid-template-columns:minmax(0,1fr);gap:14px;overflow-wrap:anywhere}
+.spectating .playerline strong,.playerline>div,.statgrid>div{min-width:0}
+.spectating .playerline small{margin-left:auto;flex:none}
+.spectating .row{flex-wrap:wrap}
+.statgrid>div{overflow-wrap:anywhere}
 
 /* Keep the board geometry independent of the current actor and log text. */
 html{scrollbar-gutter:stable}
-:root{--safe-bottom:env(safe-area-inset-bottom,0px)}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
  /* The title never scrolls. Keep the artwork outside the form's bounds
@@ -605,8 +623,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.home :is(.nav,.landing){translate:var(--keyboard-shift,none)}
  main.home .inbox{scroll-margin-block:12px 72px}
  /* Paint through the mobile viewport, including the area beyond the hand. */
- html:has(main.play,main.lobby){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
- body:has(main.play,main.lobby){background:transparent}
+ html:has(main.play,main.lobby,main.end){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
+ body:has(main.play,main.lobby,main.end){background:transparent}
  main.play .scene{position:absolute;min-height:0}
  /* Reserve toolbar space on mobile browsers without the extended table below. */
  :root{--toolbar:96px;--hand-clearance:calc(var(--toolbar) + max(var(--safe-bottom),env(safe-area-max-inset-bottom,0px)))}
@@ -648,7 +666,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main.lobby:has(.lobbyScroll){padding:0}
   main.lobby .lobbyScroll{
    display:flex;flex-direction:column;flex:none;width:100%;height:calc(100dvh + var(--toolbar));
-   padding:var(--hud-height) var(--hud-inset) calc(32px + var(--safe-bottom) + var(--toolbar));
+   padding:var(--hud-height) max(var(--hud-inset),var(--safe-right)) calc(32px + var(--safe-bottom) + var(--toolbar)) max(var(--hud-inset),var(--safe-left));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
    scroll-padding-block:calc(var(--hud-height) + 12px) var(--toolbar)
   }
@@ -676,16 +694,22 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  }
  main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
 }
-@media(min-width:736px) and (any-pointer:coarse){
- main.home .landing{min-height:0;overflow-y:auto}
+@media(min-width:736px){
+ main.home:has(.landing){height:100dvh;min-height:0}
+ main.home .nav{flex:none}
+ main.home .landing{min-height:0;flex:1;grid-template-rows:minmax(0,1fr);padding-block:8px 16px}
+ main.home .landing .entry{max-height:100%;overflow-y:auto;overscroll-behavior:contain}
+ main.home .hero{max-width:min(100%,calc(100dvh - 170px - var(--safe-top) - var(--safe-bottom)))}
+ main.home .playerRange{margin-top:10px}
 }
 @media(max-width:735px){
+ main{--gutter:14px}
  /* The logo takes the remaining space after the saved room and controls.
     Only the form can scroll on very short screens or with enlarged text. */
  .landing{flex:1 1 0;min-height:0;justify-content:center;padding-bottom:0;container-type:size}
  .landing .hero{display:flex;flex-direction:column;min-height:0}
  .landing h1{min-height:0;width:100%;aspect-ratio:1}
- .landing .hero img{height:100%!important;object-fit:contain}
+ .landing .logoArt,.landing .logoFallback{height:100%}
  .landing .playerRange{flex:none;white-space:nowrap}
  .landing .entry{
   flex:none;margin-bottom:14px;max-height:calc(100% - 24px);
@@ -705,6 +729,39 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   .landing .hero{display:none}
   .landing .entry{max-height:calc(100% - 14px)}
  }
+}
+/* Phone landscape keeps the hero outside the scrollable form. */
+@media(orientation:landscape) and (max-height:500px) and (min-width:560px){
+ main.home:has(.landing){height:100dvh;min-height:0;padding-bottom:var(--safe-bottom)}
+ main.home .nav{flex:none;padding-block:6px}
+ main.home .landing{
+  flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(336px,1.9fr);
+  grid-template-rows:minmax(0,1fr);gap:12px;padding:6px 0 14px;container-type:normal
+ }
+ main.home .landing .hero{display:block;width:min(100%,62dvh);max-width:min(100%,calc(100dvh - 100px - var(--safe-bottom)))}
+ main.home .playerRange{display:none}
+ main.home .landing .entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:12px;
+  width:100%;max-width:540px;max-height:100%;margin:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 12px 20px;align-items:center}
+ .entry :is(.pickTitle,.picker,.breedName){grid-column:1}
+ .entry .pickTitle{grid-row:1;font-size:1.4rem}
+ .entry .pickTitle::before,.entry .pickTitle::after{display:none}
+ .entry .picker{grid-row:2/4;width:100%;gap:2px;margin:5px 0}
+ .entry .picker .circle{width:38px;height:40px}
+ .entry .portrait{width:clamp(56px,10vw,87px)}
+ .entry .breedName{grid-row:4;font-size:1rem}
+ .entry :is(.inbox,label,.big,.warning,.fine){grid-column:2}
+ .entry .inbox input{padding:7px;font-size:1rem}
+ .entry .inbox{min-height:44px}
+ .entry .big{font-size:1.08rem;min-height:44px;padding:6px;gap:5px;margin-top:8px}
+ .entry label{margin:4px 0}
+ .entry .goBack{position:static;grid-column:1;grid-row:6;margin:auto}
+ .entry:has(.goBack) .fine{grid-column:1;grid-row:5;text-align:center}
+ main.home .landing .entry:has(.goBack){padding-block:9px 14px}
+ .entry :is(.savedGames,.savedRetry){grid-column:1/-1;grid-row:1;margin-bottom:8px}
+ .entry:has(.savedGames,.savedRetry) .pickTitle{grid-row:2}
+ .entry:has(.savedGames,.savedRetry) .picker{grid-row:3/5}
+ .entry:has(.savedGames,.savedRetry) .breedName{grid-row:5}
+ .entry:has(.savedGames) .savedRetry{grid-row:auto}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}
@@ -732,10 +789,15 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 }
 .reactionTray{
  position:fixed;z-index:12;inset-inline:0;margin-inline:auto;bottom:calc(10px + var(--safe-bottom));
- width:min(580px,100% - 24px);border-radius:16px;padding:12px 14px 14px;
+ width:min(580px,100% - 24px - var(--safe-left) - var(--safe-right));border-radius:16px;padding:12px 14px 14px;
  max-height:50dvh;overflow:auto;overscroll-behavior:contain;text-align:center;background-color:#09253ae0
 }
-dialog.shade[data-table-sheet] .modal:has(.decision,.reactChoices){background-color:#09253ae0}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
+ dialog.shade{background:#03131f8f;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+ .reactionTray,dialog.shade[data-table-sheet] .modal{
+  background:var(--table-dots) #09253acc;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)
+ }
+}
 dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff3d6f0}
 .reactionTray .turnStrip{margin-bottom:6px;line-height:1.15;padding:7px}
 .reactionText{display:flex;align-items:center;gap:8px;text-align:left;line-height:1.25}
@@ -743,7 +805,9 @@ dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff
 .reactionTray .reactChoices{margin-top:6px}
 .reactionTray .pill{max-width:100%;white-space:normal}
 .reactionTray .reactChoices small,dialog.shade[data-table-sheet] :is(.pauseDecision,.readingCard>small){color:var(--aqua)}
-.reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle,.pill){color:var(--ink)}
+.reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle,.pill,.chooseTarget){color:var(--ink)}
+dialog.shade[data-table-sheet] .modal :focus-visible{outline-color:var(--gold)}
+dialog.shade[data-table-sheet] .clock:not(.urgent){background:#061b2d;color:var(--paper)}
 .board:has(.reactionTray),.board[data-history-reaction]{
  --tray-space:max(0px,calc(var(--tray-height,min(270px,50dvh)) + 20px + var(--safe-bottom) - var(--hand-clearance,0px)));
  padding-bottom:var(--tray-space)
@@ -772,8 +836,8 @@ dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff
 .rack[data-arranging] .inhand[data-gap]>*{opacity:0}
 .handFloat{transition:opacity .1s}
 .actionDock{padding-bottom:calc(12px + var(--safe-bottom));max-height:calc(100dvh - 90px - var(--safe-top,0px));overflow-y:auto}
-.toast{bottom:auto;top:calc(6px + env(safe-area-inset-top,0px));pointer-events:none;width:max-content;max-width:calc(100% - 24px);overflow-wrap:anywhere}
-main:has(.toast) .reveals{top:calc(68px + env(safe-area-inset-top,0px))}
+.toast{bottom:auto;top:calc(6px + var(--hud-height,var(--safe-top)));pointer-events:none;width:max-content;max-width:calc(100% - 24px - var(--safe-left) - var(--safe-right));overflow-wrap:anywhere}
+main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 
 
 /* Player choices use the same name and status layout in every prompt. */
@@ -940,7 +1004,7 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 .modal :is(.playerLabel strong,.playerLabel small,.playerline strong,.turnStrip strong,.orderline strong,.option>span,.modalHead h2){
  white-space:normal;overflow:visible;overflow-wrap:anywhere;unicode-bidi:isolate
 }
-.returnDecision{position:fixed;bottom:calc(12px + var(--safe-bottom));left:5%;width:90%;z-index:22}
+.returnDecision{position:fixed;bottom:calc(12px + var(--safe-bottom));inset-inline:0;margin-inline:auto;width:min(90%,100% - var(--safe-left) - var(--safe-right) - 24px);z-index:22}
 [data-resume]:empty{display:none}
 [data-resume]:not(:empty){position:sticky;top:0;z-index:5;margin-bottom:8px;flex:none}
 [data-resume] .returnDecision{position:static;width:100%;height:auto;min-height:44px}
@@ -1012,6 +1076,8 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 }
 @media(max-height:460px){
  .modal .decisionFooter,.modal .prefsave,.modal .findCard{position:static}
+ .reactionTray{max-height:calc(100dvh - var(--safe-top) - var(--safe-bottom) - 90px)}
+ .play:has(.hand) .reactionTray .reactChoices{position:static}
 }
 
 .buildStamp{margin:8px 0 0;text-align:center;font:700 12px/1.3 Nunito,system-ui,sans-serif;color:var(--teal);font-variant-numeric:tabular-nums}

@@ -11,7 +11,11 @@ function valid(s:Stats){
 export function readStats(id:string):Snapshot|null{
  try{
   const s=decodeLocal(read(key(id)))
-  if(valid(s)&&Array.isArray(s.matches)&&s.matches.every((m:unknown)=>typeof m==='string'))return s
+  if(!valid(s)||!Array.isArray(s.matches))return null
+  const {games,wins,saves,draws,tricks,deaths}=s
+  // Only restore totals and deduplication IDs, never unvalidated reports.
+  const matches=s.matches.filter((m:unknown)=>typeof m==='string'&&m.length>0&&m.length<=100).slice(0,64)
+  return {games,wins,saves,draws,tricks,deaths,matches}
  }catch{}
  return null
 }

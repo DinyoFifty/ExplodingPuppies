@@ -1,11 +1,16 @@
 import {socketUrl,debug} from '../game/build.ts'
-import {normalizeCode,validRoomCode,type View} from '../game/model.ts'
+import {cards,capacity,normalizeCode,validRoomCode,type View} from '../game/model.ts'
+import {validAvatar} from '../game/profile.ts'
 
 export function roomLink(search:string,hash:string){
  const raw=hash.replace(/^#\??/,'')
- const value=new URLSearchParams(search).get('room')||new URLSearchParams(raw).get('room')||raw.replace(/^\/?room\//i,'')
- let code=''
- try{code=normalizeCode(decodeURIComponent(value))}catch{}
+ const query=new URLSearchParams(search),fragment=new URLSearchParams(raw)
+ const params=query.has('room')?query:fragment
+ if(params.getAll('room').length>1)return ''
+ // URLSearchParams already percent-decodes query and key/value fragments.
+ let value=params.get('room')
+ if(value===null)try{value=decodeURIComponent(raw.replace(/^\/?room\//i,''))}catch{return ''}
+ const code=normalizeCode(value)
  return validRoomCode(code)?code:''
 }
 
@@ -14,7 +19,10 @@ export function retryDelay(attempt:number,random=Math.random()){
  return Math.min(15000,500*2**Math.min(attempt,5))*(.75+.25*random)
 }
 export const clockOffset=(server:number,start:number,end:number)=>server-(start+end)/2
-export const remainingMs=(until:number,offset:number,now=Date.now())=>Math.max(0,until-now-offset)
+export function remainingMs(until:number,offset:number,now=Date.now()){
+ const left=until-now-offset
+ return Number.isFinite(left)?Math.max(0,left):0
+}
 
 // One diagnostic per category per 30 s. No payloads, identifiers or
 // extra requests during an outage. Limit the categories to a fixed set.
@@ -67,26 +75,36 @@ export class RoomSocket{
   }catch{this.stop(true)}
  }
  // HTTP polling remains available while the socket opens or backs off.
- async read(body:string,timeout=4500):Promise<Reply|undefined>{
+ async read(body:string,timeout=4500,signal?:AbortSignal):Promise<Reply|undefined>{
+  if(signal?.aborted)return
   this.connect()
   const ws=this.socket
   if(ws?.readyState!==1||this.pending)return
-  const timer=setTimeout(()=>this.stop(true),timeout)
+  // A cancelled read has no request ID on the wire. Close its socket so a
+  // delayed response cannot be consumed by the next poll.
+  const abort=()=>{if(this.socket===ws)this.stop()}
+  signal?.addEventListener('abort',abort,{once:true})
+  const timer=setTimeout(()=>{if(this.socket===ws)this.stop(true)},timeout)
   try{
    const result=await new Promise<Reply>((resolve,reject)=>{
     this.pending={resolve,reject}
     ws.send(body)
    })
-   if(result.status===200)this.full=false
+   if(this.socket===ws&&result.status===200)this.full=false
    return result
   }catch{if(this.socket===ws)this.stop(true);return}
-  finally{clearTimeout(timer);this.pending=undefined}
+  finally{
+   clearTimeout(timer)
+   signal?.removeEventListener('abort',abort)
+   if(this.socket===ws)this.pending=undefined
+  }
  }
  stop(failed=false){
   const ws=this.socket
   this.socket=undefined
   clearInterval(this.heartbeat)
   this.pending?.reject()
+  this.pending=undefined
   if(failed)this.next=Date.now()+retryDelay(this.failed++)
   if(ws){
    ws.onmessage=ws.onopen=ws.onclose=ws.onerror=null
@@ -94,6 +112,37 @@ export class RoomSocket{
   }
   this.full=true
  }
+}
+
+const count=(n:number)=>Number.isSafeInteger(n)&&n>=0
+const card=(k:unknown)=>typeof k==='string'&&Object.hasOwn(cards,k)
+// Reject incomplete snapshots as a failed read. Never invent a hand, a
+// deadline or a placement bound to make a damaged response render.
+export function validView(v:View){
+ if(!v||typeof v.code!=='string'||!validRoomCode(v.code)||!['play','lobby','end'].includes(v.phase)||
+    ![v.version,v.step,v.round,v.turn,v.debt,v.pile,v.discard,v.time,v.now].every(n=>n!=null&&count(n))||
+    !v.version||v.botTier!=null&&(!count(v.botTier)||v.botTier>3)||
+    v.leaseEpoch!=null&&!count(v.leaseEpoch)||v.pausedAt!=null&&!count(v.pausedAt))return false
+ const rows=v.players
+ if(!Array.isArray(rows)||!rows.length||rows.length>capacity()||
+    !rows.every(p=>p&&typeof p.id==='string'&&typeof p.name==='string'&&validAvatar(p.dog)&&
+     [p.count,p.draws,p.wins,p.saves,p.played].every(count)&&Array.isArray(p.marks)&&p.marks.every(card))||
+    !v.spectator&&!rows.some(p=>p.id===v.me)||
+    v.phase==='play'&&!rows.some(p=>p.id===v.active))return false
+ if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
+    !v.hand.every(c=>c&&card(c.k))||!v.history.every(card)||!v.choices.every(card)||
+    v.top!=null&&!card(v.top)||v.reactionUntil!=null&&!count(v.reactionUntil)||
+    !v.log.every(e=>e&&typeof e.text==='string'&&count(e.seq)&&(e.key==null||card(e.key)))||
+    !v.steals.every(s=>s&&count(s.seq)&&count(s.turn)&&card(s.card))||
+    v.chain!=null&&(!Array.isArray(v.chain)||!v.chain.every(l=>l&&count(l.added)&&count(l.remaining)))||
+    v.cues!=null&&(!Array.isArray(v.cues)||!v.cues.every(c=>c&&count(c.seq)&&
+     typeof c.from==='string'&&typeof c.to==='string'&&(c.k==null||card(c.k)))))return false
+ const m=v.prompt
+ if(m&&(typeof m.kind!=='string'||typeof m.title!=='string'||typeof m.desc!=='string'||
+    !count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
+    !m.options.every(o=>o&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card)))||
+    m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))))return false
+ return !v.pending||count(v.pending.until)&&count(v.pending.n)&&Array.isArray(v.pending.cards)&&v.pending.cards.every(card)
 }
 
 // Versions are durable per room, independent of decision steps, turns and
