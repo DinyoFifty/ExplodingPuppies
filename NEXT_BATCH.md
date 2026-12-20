@@ -5,7 +5,7 @@ Do not start Batch 1 without its own prompt.
 
 - Baseline `d51a287d5099f4a9e5ce5583d704aceb73fac874`
 - Pre-bootstrap target `247a27877b2a499f7bfa341f05e37410f5778952`
-- Bootstrap commit recorded by the follow-up handoff commit.
+- Batch 0 bootstrap `2fb703db99847b7fb822d21a19547d962b7dd267`
 
 ## Before editing or testing
 
