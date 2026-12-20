@@ -6,9 +6,10 @@ import type {Options} from '../game/preferences'
 import {CardArt} from './ui'
 
 const name=(k:ReactionType)=>k==='two'?'Two of a Kind':k==='three'?'Three of a Kind':k==='nope'?'Counter a Nope':label(k,true)
-export function Preferences({initial,busy,onSave,volume=1,muted=false}:{initial:Options;busy:boolean;volume?:number;muted?:boolean;onSave:(p:Options,volume:number)=>void}){
+export function Preferences({initial,busy,onSave,volume=1,muted=false,previewVolume}:{initial:Options;busy:boolean;volume?:number;muted?:boolean;previewVolume:(level:number)=>void;onSave:(p:Options,volume:number)=>void}){
  const [draft,setDraft]=useState(initial)
- const [level,setLevel]=useState(volume)
+ const [draftLevel,setLevel]=useState<number>()
+ const level=draftLevel??volume
  const {rules,delay}=draft.reactions
  function change(keys:readonly ReactionType[],mode:string){
   const next={...rules}
@@ -44,7 +45,10 @@ export function Preferences({initial,busy,onSave,volume=1,muted=false}:{initial:
   <div className="tag">My table</div>
   <label htmlFor="volume">Sound volume · {Math.round(level*100)}%{muted?' (muted)':''}</label>
   <input id="volume" type="range" min="0" max="100" step="5" value={Math.round(level*100)}
-   aria-valuetext={Math.round(level*100)+' percent'} disabled={busy} onChange={e=>setLevel(Number(e.target.value)/100)}/>
+   aria-valuetext={Math.round(level*100)+' percent'} disabled={busy} onChange={e=>{
+    const next=e.target.valueAsNumber/100
+    setLevel(next);previewVolume(next)
+   }}/>
   {(['sorted','tips','motion'] as const).map(k=><label className="checkline" key={k}>
    <input type="checkbox" checked={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.checked})}/>
    {{sorted:'Sort my hand automatically',tips:'Show card tips on tap/hover',motion:'Animate card movements'}[k]}

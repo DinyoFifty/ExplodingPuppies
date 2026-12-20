@@ -1,5 +1,5 @@
 import {basePath} from '../game/build.ts'
-import {decodeLocal,encodeLocal} from './storage.ts'
+import {decodeLocal,encodeLocal,supportedSchema} from './storage.ts'
 import {decodeOptions} from '../game/preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type PlayerProfile,type ProfileCommand,type ProfileFields} from '../game/profile.ts'
 
@@ -25,6 +25,7 @@ export function nicknameDraft(nickname:string,hash:string){
 function parse(value:string,allowIdOnly=false):PlayerProfile|undefined{
  try{
   const data=decodeLocal(value)
+  if(!supportedSchema(data))return
   // Migrate the original cookie without ever copying extra fields back.
   const playerId=data.playerId??data.token
   const nickname=data.nickname??data.name
@@ -38,8 +39,9 @@ function backup(){
  try{
   const value=document.cookie.split(/;\s*/).find(c=>c.startsWith('ep.profile='))?.slice(11)
   if(value){
-   const raw=decodeURIComponent(value),profile=parse(raw,true)
-   if(profile)return {...profile,unsaved:JSON.parse(raw).unsaved===true}
+   const raw=decodeURIComponent(value),complete=parse(raw)
+   const profile=complete??parse(raw,true)
+   if(profile)return {...profile,complete:!!complete,unsaved:!!complete&&JSON.parse(raw).unsaved===true}
   }
  }catch{}
 }
@@ -56,8 +58,15 @@ export function loadProfile(){
  const local=read('guest'),cookie=backup()
  const known=validPlayerId(local)?local:cookie?.playerId
  const playerId=known||crypto.randomUUID()
- const stored=parse(read(profileKey(playerId)))
+ const raw=read(profileKey(playerId))
+ const stored=parse(raw)
  const fallback=cookie?.playerId===playerId?cookie:undefined
+ if(stored?.playerId!==playerId){
+  if(raw)remove(profileKey(playerId))
+  // A flag alone cannot reconstruct a pending edit. Fetch the server copy
+  // before a blank recovery profile can overwrite an existing nickname.
+  if(!fallback?.complete)remove(pendingKey(playerId))
+ }
  // Only migrate unscoped keys when the original guest key is still present.
  const oldName=local===playerId?limitName(cleanName(read('name'))):''
  const oldDog=local===playerId?read('dog'):''
@@ -99,7 +108,10 @@ export class ProfileSession{
  constructor(profile:PlayerProfile,request:Transport){
   this.profile=profile
   this.request=request
-  this.pending=!!read(pendingKey(profile.playerId))
+  const pending=read(pendingKey(profile.playerId))
+  const stored=pending==='1'?parse(read(profileKey(profile.playerId))):undefined
+  this.pending=stored?.playerId===profile.playerId&&stored.nickname===profile.nickname&&stored.avatarId===profile.avatarId
+  if(pending&&!this.pending)remove(pendingKey(profile.playerId))
  }
  // A different tab may have edited the profile during a fetch or a match.
  latest(){
@@ -109,21 +121,36 @@ export class ProfileSession{
   if(stored?.playerId===this.profile.playerId&&!this.pending)this.profile=stored
   return this.profile
  }
+ restoreLocal(){
+  const {playerId}=this.profile
+  const guest=read('guest')
+  if(guest!==playerId){
+   if(validPlayerId(guest)||backup()?.playerId!==playerId)return
+   save('guest',playerId)
+  }
+  const stored=parse(read(profileKey(playerId)))
+  if(stored?.playerId===playerId)return
+  const cookie=backup()
+  if(!this.pending&&cookie?.complete&&cookie.playerId===playerId){
+   this.profile={playerId,nickname:cookie.nickname,avatarId:cookie.avatarId}
+  }
+  if(this.pending||this.profile.nickname||this.profile.avatarId)rememberProfile(this.profile)
+ }
  async sync(recovered=false){
   const local=this.profile
   if(this.pending)return this.flush()
   const remote=await this.request({action:'profile'})
   const latest=this.latest()
   if(latest.nickname!==local.nickname||latest.avatarId!==local.avatarId)return
-  if(remote){
-   if(remote.playerId!==local.playerId||!validAvatar(remote.avatarId)||typeof remote.nickname!=='string')throw Error('Invalid profile')
+  if(remote!==null){
+   if(!supportedSchema(remote)||remote.playerId!==local.playerId||!validAvatar(remote.avatarId)||typeof remote.nickname!=='string')throw Error('Invalid profile')
    if(remote.nickname===local.nickname&&remote.avatarId===local.avatarId)return
    // A tab can close between the cookie write and the network save. Losing
    // localStorage also loses the pending flag. Preserve that complete backup.
    const keepLocal=!!(local.nickname||local.avatarId)&&(recovered||!!read(profileKey(local.playerId)))
    if(!keepLocal){
-    this.profile=remote
-    rememberProfile(remote)
+    this.profile={playerId:local.playerId,nickname:limitName(cleanName(remote.nickname)),avatarId:remote.avatarId}
+    rememberProfile(this.profile)
     return
    }
   }

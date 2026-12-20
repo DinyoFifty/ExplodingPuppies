@@ -1,4 +1,4 @@
-import {decodeLocal,encodeLocal} from './storage.ts'
+import {decodeLocal,encodeLocal,supportedSchema} from './storage.ts'
 import {capacity,normalizeCode,validRoomCode,type SavedRoom,type View} from '../game/model.ts'
 import {validAvatar} from '../game/profile.ts'
 import {read,remove,save} from './identity.ts'
@@ -7,7 +7,7 @@ function clean(rows:SavedRoom[]){
  const result=new Map<string,SavedRoom>()
  for(const row of rows){
   const code=normalizeCode(row?.code)
-  if(!validRoomCode(code)||!validAvatar(row.dog)||!['lobby','play','end'].includes(row.phase)||row.invite)continue
+  if(!validRoomCode(code)||!supportedSchema(row)||!validAvatar(row.dog)||!['lobby','play','end'].includes(row.phase)||row.invite)continue
   const {phase,name,dog,total,turn,round,pausedAt,leaseEpoch,sleeping}=row
   if(typeof name!=='string'||!Number.isInteger(total)||total<1||total>capacity()||
     !Number.isSafeInteger(turn)||turn<0||!Number.isSafeInteger(round)||round<0||
@@ -29,14 +29,19 @@ export class SavedRooms{
   this.key='rooms.'+playerId
   this.leftKey='left.'+playerId+'.'
   try{
-   const rows=decodeLocal(read(this.key))
+   const raw=read(this.key)
+   const rows=decodeLocal(raw)
    if(Array.isArray(rows))this.rows=clean(rows)
+   else if(raw)remove(this.key)
   }catch{remove(this.key)}
  }
- dismissed(code:string){code=normalizeCode(code);return this.left.has(code)||!!read(this.leftKey+code)}
+ dismissed(code:string){code=normalizeCode(code);return this.left.has(code)||read(this.leftKey+code)==='1'}
  list(){return this.rows.filter(s=>!this.dismissed(s.code))}
  sync(rows:SavedRoom[]){
-  this.rows=clean(rows).filter(s=>!this.dismissed(s.code))
+  if(!Array.isArray(rows))throw Error('Invalid saved rooms')
+  const valid=clean(rows)
+  if(rows.length&&!valid.length)throw Error('Invalid saved rooms')
+  this.rows=valid.filter(s=>!this.dismissed(s.code))
   save(this.key,encodeLocal(this.rows))
   return this.rows
  }
@@ -66,7 +71,7 @@ export class SavedRooms{
   if(!key?.startsWith(prefix))return
   const code=key.slice(prefix.length)
   if(!validRoomCode(code))return
-  if(!read(this.leftKey+code))this.left.delete(code)
+  if(read(this.leftKey+code)!=='1')this.left.delete(code)
   return code
  }
 }

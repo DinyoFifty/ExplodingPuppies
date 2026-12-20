@@ -58,10 +58,11 @@ test('Gesture recovery retries blocked audio, recovers on visibility, and drops 
    this.state='running'
   }
   createGain(){
+   nodes++
    return {connect(){},disconnect(){nodes--},gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}}}
   }
   createOscillator(){
-   nodes+=2
+   nodes++
    return {frequency:{},connect(){},disconnect(){nodes--},start(){playing++},stop(at){if(!at)playing--}}
   }
   async close(){closed++}
@@ -81,11 +82,11 @@ test('Gesture recovery retries blocked audio, recovers on visibility, and drops 
  assert.equal(playing,2)
  audio.cancel()
  assert.equal(playing,0)
- assert.equal(nodes,0)
+ assert.equal(nodes,1) // Only the shared volume gain remains.
  audio.chime([200,300,400])
  document.hidden=true
  document.dispatchEvent(new Event('visibilitychange'))
- assert.equal(nodes,0)
+ assert.equal(nodes,1)
  document.hidden=false
  document.dispatchEvent(new Event('visibilitychange'))
  await gesture('pointerdown')
@@ -107,8 +108,102 @@ test('Gesture recovery retries blocked audio, recovers on visibility, and drops 
  await gesture('pointerdown')
  assert.equal(calls,5)
 })
-test('HTML audio fallback uses a local WAV and quietly retries a denied play',async()=>{
+test('Live and scheduled notes share one volume control and include fading tails in the voice limit',async()=>{
+ const gesture=env(),gains=[],voices=new Set(),levels=[]
+ const destination={}
+ let now=1,peak=0
+ window.AudioContext=class{
+  get currentTime(){return now}
+  state='running'
+  destination=destination
+  async resume(){}
+  createGain(){
+   const node={connect(dest){this.dest=dest},disconnect(){this.dest=null},gain:{
+    setValueAtTime(v){if(node===gains[0])levels.push(v)},
+    setTargetAtTime(v){levels.push(v)},cancelScheduledValues(){},cancelAndHoldAtTime(){},
+    exponentialRampToValueAtTime(v){peak=Math.max(peak,v)},linearRampToValueAtTime(){}
+   }}
+   gains.push(node)
+   return node
+  }
+  createOscillator(){
+   return {frequency:{},connect(){},disconnect(){voices.delete(this)},start(){voices.add(this)},stop(){}}
+  }
+  async close(){}
+ }
+ const audio=new GameAudio(),unmount=audio.mount(true,.4)
+ await gesture('touchend')
+ audio.chime([196,131,740])
+ assert.equal(voices.size,3)
+ audio.setVolume(.2)
+ assert.deepEqual(levels,[.4,.2])
+ assert.equal(gains[0].dest,destination)
+ assert(gains.slice(1).every(g=>g.dest===gains[0]))
+ for(let i=0;i<100;i++){
+  now+=.002
+  audio.chime([196,131,740],i%3===0)
+  audio.effect('react')
+  assert(voices.size<=12&&voices.size*peak<1)
+ }
+ assert.equal(voices.size,12)
+ audio.setVolume(0)
+ assert.equal(levels.at(-1),0)
+ assert.equal(voices.size,0)
+ audio.setVolume(.8)
+ await gesture('pagehide')
+ audio.chime([500])
+ assert.equal(voices.size,0)
+ await gesture('pageshow')
+ audio.chime([500])
+ assert.equal(voices.size,1)
+ audio.toggle(false)
+ assert.equal(voices.size,0)
+ assert(gains.every(g=>!g.dest))
+ unmount()
+})
+test('Read-only media volume scales the WAV and mute stops the fallback',async t=>{
  const gesture=env()
+ const elements=[]
+ let plays=0
+ globalThis.Audio=class{
+  constructor(src){elements.push(this);this.src=src}
+  get volume(){return 1}
+  async play(){plays++;this.paused=false}
+  pause(){this.paused=true}
+ }
+ t.after(()=>{delete globalThis.Audio})
+ const audio=new GameAudio(),unmount=audio.mount(true,.25)
+ await gesture('touchend')
+ const [media]=elements
+ const peak=()=>{
+  const data=new DataView(Uint8Array.from(atob(media.src.split(',')[1]),c=>c.charCodeAt(0)).buffer)
+  assert.equal(data.getUint16(34,true),16)
+  return Math.max(...Array.from({length:800},(_,i)=>Math.abs(data.getInt16(44+2*i,true))))
+ }
+ const quiet=peak()
+ audio.setVolume(1)
+ const full=peak()
+ assert(full>0&&Math.abs(quiet/full-.25)<.001)
+ audio.setVolume(.05)
+ assert(Math.abs(peak()/full-.05)<.001)
+ audio.chime([500])
+ assert.equal(plays,2)
+ audio.setVolume(0)
+ assert(media.muted&&media.paused)
+ assert.equal(peak(),0)
+ audio.setVolume(.5)
+ audio.chime([500])
+ assert.equal(plays,3)
+ audio.toggle(false)
+ assert(media.muted&&media.paused)
+ await gesture('click')
+ audio.chime([500])
+ assert.equal(plays,3)
+ unmount()
+})
+test('HTML audio fallback uses a local WAV and quietly retries a denied play',async t=>{
+ const gesture=env()
+ t.after(()=>{delete globalThis.Audio})
  let plays=0
  const elements=[]
  globalThis.Audio=class{
@@ -142,7 +237,7 @@ test('A cue during the first gesture waits for unlock and cannot cross a page hi
   state='suspended'
   currentTime=0
   resume(){return new Promise(done=>{resume=()=>{this.state='running';done()}})}
-  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},exponentialRampToValueAtTime(){}}}}
+  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},cancelScheduledValues(){},exponentialRampToValueAtTime(){}}}}
   createOscillator(){return {frequency:{},connect(){},disconnect(){},start(){starts++},stop(){}}}
   async close(){}
  }
@@ -227,9 +322,13 @@ test('Room reads reject malformed cards, counters, logs and placement bounds',as
  apply(r,'a',{action:'start'},123)
  const v=get()
  assert(validView(v))
+ assert(validView({...v,schemaVersion:1}))
  assert(validView({...view(r,null,123),version:1}))
  for(const delta of [{pile:-1},{discard:NaN},{debt:Infinity},{botTier:4},{cues:[null]},{log:[{}]},
-  {hand:[{k:'constructor'}]},{players:[{...v.players[0],count:-2}]},
+  {schemaVersion:99},{layout:{}},{legal:[]},{legal:v.hand.map(()=>1)},{players:[v.players[0],v.players[0]]},
+  {packs:['unknown']},{direction:0},{pending:{n:1,cards:[],until:123}},
+  {log:[{seq:1,text:'test',key:'nope',placement:{slot:3,total:2}}]},
+  {hand:v.hand.map(c=>({...c,id:'duplicate'}))},{hand:[{k:'constructor'}]},{players:[{...v.players[0],count:-2}]},
   {prompt:{kind:'insert',title:'Place',desc:'',options:[],until:-1}}]){
   assert.equal(validView({...v,...delta}),false)
  }

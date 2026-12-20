@@ -89,6 +89,41 @@ test('Matching nicknames, mismatched cookies and corrupt data never combine iden
  entries.set('ep.profile.'+b.profile.playerId,'{')
  assert.deepEqual(loadProfile().profile,{playerId:b.profile.playerId,nickname:'',avatarId:0})
 })
+test('A damaged profile with a leftover write flag recovers without uploading blank fields',async()=>{
+ const profile=sample(),id=profile.playerId
+ for(const raw of ['{"schemaVersion":1,',JSON.stringify({schemaVersion:42,data:profile}),JSON.stringify(sample()),'null']){
+  const entries=browser(),commands=[]
+  entries.set('ep.guest',id)
+  entries.set('ep.profile.'+id,raw)
+  entries.set('ep.pendingProfile.'+id,'1')
+  document.cookie='ep.profile='+encodeURIComponent(JSON.stringify({playerId:id,unsaved:true}))
+  const session=new ProfileSession(loadProfile().profile,async cmd=>{commands.push(cmd);return profile})
+  await session.sync()
+  assert.deepEqual(commands,[{action:'profile'}])
+  assert.deepEqual(loadProfile().profile,profile)
+  assert(!entries.has('ep.pendingProfile.'+id))
+ }
+})
+test('Foreground recovery repairs a damaged profile only for the current guest',async()=>{
+ const entries=browser(),profile=sample(),key='ep.profile.'+profile.playerId
+ rememberProfile(profile)
+ const session=new ProfileSession(profile,async()=>({...profile,schemaVersion:87,nickname:'wrong'}))
+ await assert.rejects(session.sync(),/Invalid profile/)
+ entries.set('ep.guest','invalid')
+ for(const raw of ['{',JSON.stringify({schemaVersion:12,data:sample()}),'null']){
+  entries.set(key,raw)
+  session.restoreLocal()
+  assert.equal(entries.get('ep.guest'),profile.playerId)
+  assert.deepEqual(JSON.parse(entries.get(key)).data,profile)
+  document.cookie=''
+ }
+ entries.delete(key)
+ const other=sample()
+ rememberProfile(other)
+ session.restoreLocal()
+ assert(!entries.has(key))
+ assert.deepEqual(loadProfile().profile,other)
+})
 test('Profile sync recovers a server-only profile and seeds a migrated profile without room data',async()=>{
  const entries=browser(),profile=sample()
  entries.set('ep.guest',profile.playerId)
@@ -238,6 +273,22 @@ test('Corrupted local room entries are isolated and alternate code spellings sha
  cache.drop(' abcdEFg ',true)
  assert.deepEqual(new SavedRooms(profile.playerId).sync([row]),[])
  assert.deepEqual(loadProfile().profile,profile)
+})
+test('An unreadable room list preserves the last good cache and accepts a later refresh',()=>{
+ const entries=browser(),id=sample().playerId,key='ep.rooms.'+id
+ const row={code:'ABCDEFG',phase:'play',name:'Pup',dog:2,total:4,turn:10,round:1}
+ entries.set(key,JSON.stringify({schemaVersion:14,data:[row]}))
+ entries.set('ep.left.'+id+'.ABCDEFG','{')
+ const cache=new SavedRooms(id)
+ assert(!entries.has(key))
+ assert.deepEqual(cache.sync([row]),[row])
+ for(const broken of [null,{},[null],[{...row,schemaVersion:10}],[{...row,total:-1}]]){
+  assert.throws(()=>cache.sync(broken),/Invalid saved rooms/)
+  assert.deepEqual(cache.list(),[row])
+  assert.deepEqual(new SavedRooms(id).list(),[row])
+ }
+ assert.deepEqual(cache.sync([]),[])
+ assert.deepEqual(new SavedRooms(id).list(),[])
 })
 test('Cached guest stats only restore totals and valid match IDs',()=>{
  const entries=browser(),id=sample().playerId,key='ep.stats.'+id

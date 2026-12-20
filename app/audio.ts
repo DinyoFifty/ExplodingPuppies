@@ -16,13 +16,16 @@ const effects={
 // media playback, which can override the phone's silent-mode policy.
 export class GameAudio{
  private ctx?:AudioContext
- private voices=new Map<OscillatorNode,()=>void>()
+ private master?:GainNode
+ private voices=new Map<OscillatorNode,{release:()=>void;gain:AudioParam;start:number;ending:boolean}>()
  private nextBotCue=0
  private cooldown=new Map<keyof typeof effects,number>()
  private hooks?:AbortController
  private active=false
  private enabled=true
  private media?:HTMLAudioElement
+ private scaledClip=false
+ private hidden=false
  private generation=0
  private unlocking=false
  private volume=1
@@ -34,17 +37,19 @@ export class GameAudio{
   this.setVolume(volume)
   document.addEventListener('visibilitychange',this.visibility)
   window.addEventListener('pagehide',this.suspend)
-  window.addEventListener('pageshow',this.arm)
+  window.addEventListener('pageshow',this.visibility)
+  this.hidden=document.hidden
   this.arm()
   return ()=>{
    this.active=false
    document.removeEventListener('visibilitychange',this.visibility)
    window.removeEventListener('pagehide',this.suspend)
-   window.removeEventListener('pageshow',this.arm)
+   window.removeEventListener('pageshow',this.visibility)
    this.dispose()
   }
  }
  private suspend=()=>{
+  this.hidden=true
   this.generation++
   this.unlocking=false
   this.cancel()
@@ -52,10 +57,10 @@ export class GameAudio{
  }
  private visibility=()=>{
   if(document.hidden)this.suspend()
-  else this.arm()
+  else{this.hidden=false;this.arm()}
  }
  private arm=()=>{
-  if(!this.active||!this.enabled||document.hidden)return
+  if(!this.active||!this.enabled||this.hidden||document.hidden)return
   if(this.hooks&&!this.hooks.signal.aborted)return
   this.hooks=new AbortController()
   const opts={capture:true,passive:true,signal:this.hooks.signal}
@@ -74,7 +79,7 @@ export class GameAudio{
   if(cue&&performance.now()-cue.at<250)cue.play()
  }
  private async resume(){
-  if(!this.active||!this.enabled||document.hidden)return
+  if(!this.active||!this.enabled||this.hidden||document.hidden)return
   if(this.unlocking&&this.media)return
   this.unlocking=true
   const generation=this.generation
@@ -86,16 +91,22 @@ export class GameAudio{
     // No asset request or looping silent track.
     this.media??=new Audio(softTone())
     this.media.muted=true
+    this.mediaLevel()
     await this.media.play()
     if(generation!==this.generation)return
     this.media.pause()
     this.media.currentTime=0
-    this.media.muted=false
+    this.media.muted=this.volume===0
     this.unlocked()
     return
    }
    if(!this.ctx||this.ctx.state==='closed'){
+    this.stopVoices()
+    this.master?.disconnect()
     const ctx=this.ctx=new Context()
+    const master=this.master=ctx.createGain()
+    master.gain.setValueAtTime(this.volume,ctx.currentTime)
+    master.connect(ctx.destination)
     debug('AudioContext',ctx.state)
     ctx.onstatechange=()=>{
      debug('AudioContext',ctx.state)
@@ -112,9 +123,36 @@ export class GameAudio{
   }catch{if(generation===this.generation){this.pending=undefined;this.hooks?.abort();this.arm()}}
   finally{if(generation===this.generation)this.unlocking=false}
  }
+ private mediaLevel(){
+  const el=this.media
+  if(!el)return
+  if(!this.scaledClip){
+   try{
+    el.volume=this.volume
+    if(Math.abs(el.volume-this.volume)<.0001)return
+   }catch{}
+   // Some mobile players expose a read-only volume. Scale the local
+   // sample itself so a quiet cue can never play at the original level.
+   this.scaledClip=true
+   try{el.volume=1}catch{}
+  }
+  el.pause()
+  el.src=softTone(this.volume)
+ }
  setVolume(value:number){
-  this.volume=Number.isFinite(value)?Math.max(0,Math.min(1,value)):1
-  if(this.media)this.media.volume=this.volume
+  const level=Number.isFinite(value)?Math.max(0,Math.min(1,value)):1
+  if(level===this.volume)return
+  this.volume=level
+  if(this.master&&this.ctx){
+   const gain=this.master.gain,now=this.ctx.currentTime
+   gain.cancelScheduledValues(now)
+   if(this.volume&&this.voices.size)gain.setTargetAtTime(this.volume,now,.004)
+   else gain.setValueAtTime(this.volume,now)
+  }
+  if(this.media){
+   this.mediaLevel()
+   this.media.muted=this.unlocking||this.volume===0
+  }
   if(!this.volume)this.cancel()
  }
  toggle(enabled:boolean){
@@ -128,10 +166,20 @@ export class GameAudio{
   this.stopVoices()
   try{this.media?.pause()}catch{}
  }
- private stopVoices(){
-  for(const [osc,release] of this.voices){
+ private stopVoices(fade=false){
+  const now=this.ctx?.currentTime??0
+  for(const [osc,voice] of this.voices){
+   if(fade&&voice.ending)continue
+   if(fade&&voice.start<now&&typeof voice.gain.cancelAndHoldAtTime==='function'){
+    // Fade the live note over one short tail. Drop unstarted notes now.
+    voice.gain.cancelAndHoldAtTime(now)
+    voice.gain.linearRampToValueAtTime(0,now+.006)
+    osc.stop(now+.006)
+    voice.ending=true
+    continue
+   }
    try{osc.stop()}catch{}
-   release()
+   voice.release()
   }
  }
  private dispose(){
@@ -140,7 +188,11 @@ export class GameAudio{
   this.unlocking=false
   this.hooks?.abort()
   this.cancel()
+  if(this.media)this.media.muted=true
   this.media=undefined
+  this.scaledClip=false
+  this.master?.disconnect()
+  this.master=undefined
   const ctx=this.ctx
   this.ctx=undefined
   if(ctx){
@@ -150,7 +202,7 @@ export class GameAudio{
  }
  exit(){this.dispose();this.arm()}
  effect=(name:keyof typeof effects)=>{
-  if(!this.active||!this.enabled||document.hidden)return
+  if(!this.active||!this.enabled||this.hidden||document.hidden||!this.volume)return
   const now=performance.now()/1000
   if(now<(this.cooldown.get(name)??0))return
   const cue=effects[name]
@@ -159,18 +211,17 @@ export class GameAudio{
   this.chime(cue.notes,false,cue)
  }
  chime(notes:number[],fastBot=false,short?:{length:number;gap:number}){
-  if(!this.active||!this.enabled||!this.volume||document.hidden||!notes.length)return
+  if(!this.active||!this.enabled||!this.volume||this.hidden||document.hidden||!notes.length)return
   try{
    const ctx=this.ctx
    if(this.media&&!this.media.muted){
     if(!this.media.paused)return
-    this.media.volume=this.volume
     this.media.currentTime=0
     const media=this.media
     void media.play().catch(()=>{if(this.media===media)this.arm()})
     return
    }
-   if(!ctx||ctx.state!=='running'){
+   if(!ctx||!this.master||ctx.state!=='running'){
     // A click can arrive while Safari is still resuming the first gesture.
     if(this.unlocking)this.pending={at:performance.now(),play:()=>this.chime(notes,fastBot,short)}
     this.arm()
@@ -182,8 +233,9 @@ export class GameAudio{
     notes=notes.slice(0,2)
    }
    // Replace the previous event's remaining notes when a new one arrives.
-   if(!short)this.stopVoices()
+   if(!short)this.stopVoices(true)
    for(const [i,hz] of notes.entries()){
+    // Include fading tails in the limit. Peak sum <= 12 × .055 = .66.
     if(this.voices.size>=12)break
     const t=ctx.currentTime+i*(short?.gap??.08),osc=ctx.createOscillator(),gain=ctx.createGain()
     const end=t+(short?.length??.18)
@@ -193,31 +245,34 @@ export class GameAudio{
      try{osc.disconnect();gain.disconnect()}catch{}
     }
     osc.onended=release
-    this.voices.set(osc,release)
-    osc.type=short?'triangle':'sine';osc.frequency.value=hz;osc.connect(gain);gain.connect(ctx.destination)
+    this.voices.set(osc,{release,gain:gain.gain,start:t,ending:false})
+    osc.type=short?'triangle':'sine';osc.frequency.value=hz;osc.connect(gain);gain.connect(this.master)
     if(short&&short.length<.07){
      osc.frequency.setValueAtTime(hz,t)
      osc.frequency.exponentialRampToValueAtTime(hz*.55,end)
     }
-    gain.gain.setValueAtTime(.001*this.volume,t)
-    gain.gain.exponentialRampToValueAtTime((short ? .036 : .055)*this.volume,t+(short ? .003 : .009))
-    gain.gain.exponentialRampToValueAtTime(.0001*this.volume,end-(short ? .002 : .01))
+    gain.gain.setValueAtTime(.001,t)
+    gain.gain.exponentialRampToValueAtTime(short ? .036 : .055,t+(short ? .003 : .009))
+    gain.gain.exponentialRampToValueAtTime(.0001,end-(short ? .002 : .01))
     osc.start(t);osc.stop(end)
    }
   }catch{this.cancel();this.arm()}
  }
 }
 
-// A quiet 100 ms mono PCM note for engines without an AudioContext.
-function softTone(){
- const size=800,bytes=new Uint8Array(44+size),view=new DataView(bytes.buffer)
+// 16-bit PCM keeps the lowest 5% setting audible even with read-only volume.
+function softTone(level=1){
+ const samples=800,size=samples*2,bytes=new Uint8Array(44+size),view=new DataView(bytes.buffer)
  const put=(at:number,n:number)=>view.setUint32(at,n,true)
  const encoder=new TextEncoder()
  bytes.set(encoder.encode('RIFF'),0)
  bytes.set(encoder.encode('WAVEfmt '),8)
  bytes.set(encoder.encode('data'),36)
  put(4,size+36);put(16,16);view.setUint16(20,1,true);view.setUint16(22,1,true)
- put(24,8000);put(28,8000);view.setUint16(32,1,true);view.setUint16(34,8,true);put(40,size)
- for(let i=0;i<size;i++)bytes[i+44]=Math.round(128+7*(1-i/size)*Math.sin(i*Math.PI*2*523/8000))
+ put(24,8000);put(28,16000);view.setUint16(32,2,true);view.setUint16(34,16,true);put(40,size)
+ for(let i=0;i<samples;i++){
+  const sample=1792*level*(1-i/samples)*Math.sin(i*Math.PI*2*523/8000)
+  view.setInt16(44+2*i,Math.round(sample),true)
+ }
  return 'data:audio/wav;base64,'+btoa(String.fromCharCode(...bytes))
 }

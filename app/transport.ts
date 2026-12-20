@@ -1,6 +1,7 @@
 import {socketUrl,debug} from '../game/build.ts'
-import {cards,capacity,normalizeCode,validRoomCode,type View} from '../game/model.ts'
+import {cards,capacity,normalizeCode,packList,validRoomCode,type View} from '../game/model.ts'
 import {validAvatar} from '../game/profile.ts'
+import {supportedSchema} from './storage.ts'
 
 export function roomLink(search:string,hash:string){
  const raw=hash.replace(/^#\??/,'')
@@ -116,33 +117,54 @@ export class RoomSocket{
 
 const count=(n:number)=>Number.isSafeInteger(n)&&n>=0
 const card=(k:unknown)=>typeof k==='string'&&Object.hasOwn(cards,k)
+function validHand(hand:View['hand']){
+ const ids=new Set<string>()
+ for(const item of hand){
+  if(!item||!card(item.k))return false
+  if(item.id==null)continue
+  if(typeof item.id!=='string'||!item.id||ids.has(item.id))return false
+  ids.add(item.id)
+ }
+ return true
+}
 // Reject incomplete snapshots as a failed read. Never invent a hand, a
 // deadline or a placement bound to make a damaged response render.
 export function validView(v:View){
- if(!v||typeof v.code!=='string'||!validRoomCode(v.code)||!['play','lobby','end'].includes(v.phase)||
+ if(!supportedSchema(v)||typeof v.code!=='string'||!validRoomCode(v.code)||!['play','lobby','end'].includes(v.phase)||
+    ![v.match,v.me,v.host,v.first,v.active,v.focus,v.winner,v.waiting,v.risk].every(s=>typeof s==='string')||
+    v.spectator!=null&&typeof v.spectator!=='boolean'||
+    ![1,-1].includes(v.direction)||!count(v.reaction)||
     ![v.version,v.step,v.round,v.turn,v.debt,v.pile,v.discard,v.time,v.now].every(n=>n!=null&&count(n))||
     !v.version||v.botTier!=null&&(!count(v.botTier)||v.botTier>3)||
     v.leaseEpoch!=null&&!count(v.leaseEpoch)||v.pausedAt!=null&&!count(v.pausedAt))return false
  const rows=v.players
  if(!Array.isArray(rows)||!rows.length||rows.length>capacity()||
-    !rows.every(p=>p&&typeof p.id==='string'&&typeof p.name==='string'&&validAvatar(p.dog)&&
+    !rows.every(p=>p&&typeof p.id==='string'&&p.id&&typeof p.name==='string'&&validAvatar(p.dog)&&
+     (p.tower==null||count(p.tower))&&(p.outTurn==null||count(p.outTurn))&&
      [p.count,p.draws,p.wins,p.saves,p.played].every(count)&&Array.isArray(p.marks)&&p.marks.every(card))||
+    new Set(rows.map(p=>p.id)).size!==rows.length||
     !v.spectator&&!rows.some(p=>p.id===v.me)||
     v.phase==='play'&&!rows.some(p=>p.id===v.active))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
-    !v.hand.every(c=>c&&card(c.k))||!v.history.every(card)||!v.choices.every(card)||
+    !v.packs.every(k=>packList.includes(k))||
+    !validHand(v.hand)||
+    v.legal.length!==v.hand.length||!v.legal.every(flag=>typeof flag==='boolean')||
+    v.layout!=null&&(!Array.isArray(v.layout)||!v.layout.every(id=>typeof id==='string'))||
+    !v.history.every(card)||!v.choices.every(card)||
     v.top!=null&&!card(v.top)||v.reactionUntil!=null&&!count(v.reactionUntil)||
-    !v.log.every(e=>e&&typeof e.text==='string'&&count(e.seq)&&(e.key==null||card(e.key)))||
+    !v.log.every(e=>e&&typeof e.text==='string'&&count(e.seq)&&(e.key==null||card(e.key))&&
+     (e.revealUntil==null||count(e.revealUntil))&&(!e.placement||card(e.key)&&count(e.placement.slot)&&
+      count(e.placement.total)&&e.placement.slot>0&&e.placement.slot<=e.placement.total))||
     !v.steals.every(s=>s&&count(s.seq)&&count(s.turn)&&card(s.card))||
-    v.chain!=null&&(!Array.isArray(v.chain)||!v.chain.every(l=>l&&count(l.added)&&count(l.remaining)))||
+    v.chain!=null&&(!Array.isArray(v.chain)||!v.chain.every(l=>l&&count(l.added)&&count(l.remaining)&&(l.k==null||card(l.k))))||
     v.cues!=null&&(!Array.isArray(v.cues)||!v.cues.every(c=>c&&count(c.seq)&&
      typeof c.from==='string'&&typeof c.to==='string'&&(c.k==null||card(c.k)))))return false
  const m=v.prompt
  if(m&&(typeof m.kind!=='string'||typeof m.title!=='string'||typeof m.desc!=='string'||
     !count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
-    !m.options.every(o=>o&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card)))||
+    !m.options.every(o=>o&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
     m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))))return false
- return !v.pending||count(v.pending.until)&&count(v.pending.n)&&Array.isArray(v.pending.cards)&&v.pending.cards.every(card)
+ return !v.pending||typeof v.pending.name==='string'&&count(v.pending.until)&&count(v.pending.n)&&Array.isArray(v.pending.cards)&&v.pending.cards.every(card)
 }
 
 // Versions are durable per room, independent of decision steps, turns and
