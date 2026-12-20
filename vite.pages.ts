@@ -8,7 +8,8 @@ export default defineConfig(({mode})=>{
  const base='/ExplodingPuppies/'
  const build=releaseId('pages')
  const local=preview&&process.env.EP_LOCAL_PREVIEW==='1'
- const server=serverOrigin((process.env.VITE_BACKEND_URL??process.env.GAME_ORIGIN)?.trim(),preview)
+ // Only the explicit local preview below may use the page's own origin.
+ const server=serverOrigin(process.env.VITE_BACKEND_URL?.trim(),preview)
  if(process.env.CI&&!server)throw Error('Configure VITE_BACKEND_URL before publishing Pages.')
  return {
   // Load one content-hashed stylesheet in the head before React mounts.

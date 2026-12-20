@@ -2,7 +2,16 @@
 @font-face{font-family:Nunito;src:url(/fonts/nunito.woff2);font-weight:200 1000;font-display:swap}
 :root{color-scheme:only light;--ink:#071d30;--cream:#fff1cd;--paper:#fff3d6;--aqua:#61e0cf;--gold:#ffca36;--stroke:3px solid var(--ink);--display:Lilita,'Arial Rounded MT Bold',sans-serif;--teal:#155e65;color:var(--ink);font:750 16px/1.32 Nunito,system-ui,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-:root{--table-edge:#09253a;--table-dots:radial-gradient(circle,#04192a5c 1.25px,transparent 1.5px) center / 6px 6px}
+:root{
+ --surface-rgb:9 37 58;--shade-rgb:3 19 31;
+ --hud-fallback:rgb(var(--surface-rgb) / .79);--hud-glass:rgb(var(--surface-rgb) / .6);
+ --hud-control:#0b3045;--hud-control-border:#74a5ad;--hud-control-stroke:#9fbec8;
+ --sheet-fallback:rgb(var(--surface-rgb) / .95);--tray-fallback:rgb(var(--surface-rgb) / .88);
+ --panel-glass:rgb(var(--surface-rgb) / .8);--tray-actions:rgb(var(--surface-rgb) / .4);
+ --reaction-bar:#102c40;--panel-border:#45727b;--panel-shadow:#041b3445;
+ --shade-fallback:rgb(var(--shade-rgb) / .85);--shade-glass:rgb(var(--shade-rgb) / .56);
+ --hud-blur:blur(12px);--panel-blur:blur(16px);--shade-blur:blur(4px);--decision-surface:#fff3d6f0;
+ --table-edge:rgb(var(--surface-rgb));--table-dots:radial-gradient(circle,#04192a5c 1.25px,transparent 1.5px) center / 6px 6px}
 html,body{min-height:100%;margin:0;background:var(--table-edge) var(--table-dots)}
 button,input,select{font:inherit;color:inherit;outline-offset:4px}
 button{background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;font-weight:900;transition:transform .14s var(--motion-ease);user-select:none}
@@ -109,7 +118,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .setupSelect{display:block;position:relative}
 .setupSelect select{display:block;-webkit-appearance:none;appearance:none;padding-right:36px;opacity:1;-webkit-text-fill-color:currentColor}
 .setupSelect::after{content:"";position:absolute;pointer-events:none;right:16px;top:50%;width:8px;height:8px;border:solid var(--ink);border-width:0 2px 2px 0;transform:translate3d(0,-70%,0) rotate(45deg)}
-.shade{position:fixed;inset:0;background:#03131fd9;z-index:15;display:grid;place-items:center;padding:15px;overscroll-behavior:contain;animation:fade .18s var(--motion-ease)}
+.shade{position:fixed;inset:0;background:var(--shade-fallback);z-index:15;display:grid;place-items:center;padding:15px;overscroll-behavior:contain;animation:fade .18s var(--motion-ease)}
 .modal{width:min(465px,100%);max-height:91vh;max-height:91dvh;overflow:auto;padding:24px 26px 30px;border-radius:24px;outline:none;scrollbar-width:thin;animation:enterModal .18s var(--motion-ease)}
 .modal.wide{width:min(590px,100%)}
 .modal h2{font-size:clamp(1.65rem,3.2vw,2.15rem)}
@@ -388,7 +397,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .picking .inhand:not(.chosen,.comboOnly){filter:saturate(.65) brightness(.78)}
 .rack.picking{padding-top:18px}
 .draw:disabled{opacity:.72}
-.reactionBar{background:#102c40;color:var(--paper);border-color:#45727b;scroll-margin-top:8px}
+.reactionBar{background:var(--reaction-bar);color:var(--paper);border-color:var(--panel-border);scroll-margin-top:8px}
 .reactionBar:not(.respond) small{color:#a9eddd}
 .reactionBar.respond{background:var(--paper);color:var(--ink);border-color:var(--ink)}
 .playedCards{gap:3px}.playedCards .cardArt{width:44px}
@@ -552,15 +561,15 @@ main:is(.play:has(.board),.lobby) .nav{
  padding:calc(12px + var(--safe-top)) env(safe-area-inset-right,0px) 10px env(safe-area-inset-left,0px)
 }
 main:is(.play:has(.board),.lobby) .nav::before{
- content:"";position:absolute;inset:0 calc(50% - 50vw);z-index:-1;pointer-events:none;background:#09253ac9
+ content:"";position:absolute;inset:0 calc(50% - 50vw);z-index:-1;pointer-events:none;background:var(--hud-fallback)
 }
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
  /* Keep the dots sharp over the glass, including behind the safe area. */
- main:is(.play:has(.board),.lobby) .nav::before{background:var(--table-dots) #09253a99;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+ main:is(.play:has(.board),.lobby) .nav::before{background:var(--table-dots) var(--hud-glass);-webkit-backdrop-filter:var(--hud-blur);backdrop-filter:var(--hud-blur)}
 }
-.botSpeed{height:44px;gap:8px;padding:0 10px;border:2px solid #74a5ad;border-radius:14px;background:#0b3045;color:var(--paper);box-shadow:0 3px var(--ink)}
+.botSpeed{height:44px;gap:8px;padding:0 10px;border:2px solid var(--hud-control-border);border-radius:14px;background:var(--hud-control);color:var(--paper);box-shadow:0 3px var(--ink)}
 .botSpeed:not(:disabled):hover{background:#12465a}
-.botSpeed svg{width:61px;fill:#0b3045;stroke:#9fbec8;stroke-width:3.5;stroke-linejoin:round}
+.botSpeed svg{width:61px;fill:var(--hud-control);stroke:var(--hud-control-stroke);stroke-width:3.5;stroke-linejoin:round}
 .botSpeed path{transition:none}
 .botSpeed .lit{fill:var(--gold);stroke:#fff1ad}
 .botSpeed span{font:1.1rem/1 var(--display);min-width:60px;text-align:left}
@@ -784,21 +793,21 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 .reactionBar .declared :is(p,small){margin:0}
 .reactionBar .row{display:flex;min-width:0}
 .reactionTray,dialog.shade[data-table-sheet] .modal{
- background:#09253af2;color:var(--paper);border:2px solid #45727b;box-shadow:0 4px 14px #041b3445;
+ background:var(--sheet-fallback);color:var(--paper);border:2px solid var(--panel-border);box-shadow:0 4px 14px var(--panel-shadow);
  padding-bottom:14px
 }
 .reactionTray{
  position:fixed;z-index:12;inset-inline:0;margin-inline:auto;bottom:calc(10px + var(--safe-bottom));
  width:min(580px,100% - 24px - var(--safe-left) - var(--safe-right));border-radius:16px;padding:12px 14px 14px;
- max-height:50dvh;overflow:auto;overscroll-behavior:contain;text-align:center;background-color:#09253ae0
+ max-height:50dvh;overflow:auto;overscroll-behavior:contain;text-align:center;background-color:var(--tray-fallback)
 }
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
- dialog.shade{background:#03131f8f;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+ dialog.shade{background:var(--shade-glass);-webkit-backdrop-filter:var(--shade-blur);backdrop-filter:var(--shade-blur)}
  .reactionTray,dialog.shade[data-table-sheet] .modal{
-  background:var(--table-dots) #09253acc;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)
+  background:var(--table-dots) var(--panel-glass);-webkit-backdrop-filter:var(--panel-blur);backdrop-filter:var(--panel-blur)
  }
 }
-dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:#fff3d6f0}
+dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:var(--decision-surface)}
 .reactionTray .turnStrip{margin-bottom:6px;line-height:1.15;padding:7px}
 .reactionText{display:flex;align-items:center;gap:8px;text-align:left;line-height:1.25}
 .reactionText strong{flex:1;overflow-wrap:anywhere}
@@ -1065,7 +1074,7 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
  .tableactions{min-width:0}
  .tableactions .god{white-space:normal;line-height:1.2}
  .reactionTray{max-height:min(75dvh,24rem);scroll-padding-bottom:5rem}
- .reactionTray .reactChoices{position:sticky;bottom:0;background:#09253a66;padding-block:4px}
+ .reactionTray .reactChoices{position:sticky;bottom:0;background:var(--tray-actions);padding-block:4px}
  .reactionTray .turnStrip{display:none}
 }
 @media(max-width:370px){

@@ -22,33 +22,34 @@ export function nicknameDraft(nickname:string,hash:string){
  return limitName(cleanName(new URLSearchParams(hash.slice(1)).get('nickname')))
 }
 
-function parse(value:string,allowIdOnly=false):PlayerProfile|undefined{
- try{
-  const data=decodeLocal(value)
-  if(!supportedSchema(data))return
-  // Migrate the original cookie without ever copying extra fields back.
-  const playerId=data.playerId??data.token
-  const nickname=data.nickname??data.name
-  const avatarId=data.avatarId??data.dog
-  if(!validPlayerId(playerId))return
-  if(typeof nickname==='string'&&validAvatar(avatarId))return {playerId,nickname:limitName(cleanName(nickname)),avatarId}
-  if(allowIdOnly)return {playerId,nickname:'',avatarId:0}
- }catch{}
+function fields(data:Record<string,unknown>):PlayerProfile|undefined{
+ if(!supportedSchema(data))return
+ const playerId=data.playerId??data.token
+ const nickname=data.nickname??data.name
+ const avatarId=data.avatarId??data.dog
+ if(validPlayerId(playerId)&&typeof nickname==='string'&&validAvatar(avatarId))
+  return {playerId,nickname:limitName(cleanName(nickname)),avatarId}
+}
+function parse(value:string){
+ try{return fields(decodeLocal(value))}catch{return}
 }
 function backup(){
  try{
   const value=document.cookie.split(/;\s*/).find(c=>c.startsWith('ep.profile='))?.slice(11)
-  if(value){
-   const raw=decodeURIComponent(value),complete=parse(raw)
-   const profile=complete??parse(raw,true)
-   if(profile)return {...profile,complete:!!complete,unsaved:!!complete&&JSON.parse(raw).unsaved===true}
-  }
+  if(!value)return
+  const data=decodeLocal(decodeURIComponent(value))
+  if(!supportedSchema(data))return
+  const profile=fields(data)
+  if(profile)return {...profile,complete:true,unsaved:data.unsaved===true}
+  // A legacy ID-only cookie can request the server copy, never write one.
+  const playerId=data.playerId??data.token
+  if(validPlayerId(playerId))return {playerId,nickname:'',avatarId:0,complete:false,unsaved:false}
  }catch{}
 }
 export function rememberProfile({playerId,nickname,avatarId}:PlayerProfile){
  save('guest',playerId)
  const saved=save(profileKey(playerId),encodeLocal({playerId,nickname,avatarId}))
- const value=JSON.stringify({playerId,nickname,avatarId,unsaved:saved?undefined:true})
+ const value=encodeLocal({playerId,nickname,avatarId,unsaved:saved?undefined:true})
  try{
   document.cookie='ep.profile='+encodeURIComponent(value)+'; Path='+basePath+'; SameSite=Lax; Max-Age=31536000'+(location.protocol==='https:'?'; Secure':'')
  }catch{}

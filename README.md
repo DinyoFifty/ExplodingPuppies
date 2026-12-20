@@ -10,11 +10,13 @@ GitHub Pages serves the client under `/ExplodingPuppies/`. Invitations use `/Exp
 
 Cloudflare runs `worker/cloudflare.ts`. Each room code selects a SQLite GameRoom Durable Object. The PlayerDirectory object stores profiles, preferences, saved-room summaries and round reports. Wrangler creates both namespaces from the v1 migration. No separate database setup is required. The client uses HTTPS for actions and WSS for snapshots. Only the game server can read the room’s private data.
 
-Build both parts with `npm run build`. The Worker build uses Wrangler’s dry run. Deploy with `npx wrangler deploy --config wrangler.toml` after local verification. Use the HTTPS origin from the deployment output as the Actions repository variable `VITE_BACKEND_URL`. Each push to main builds Pages and checks the Worker’s health, CORS and build tag before publishing. A manual run is also available. Without the variable a local Pages build shows an offline message and CI refuses to publish.
+GitHub Pages and Cloudflare Workers publish independently from `main`. The Pages workflow builds the static client for frontend changes, checks its HTML, CSS and service worker, then publishes it. Set the Actions variable `VITE_BACKEND_URL` to the HTTPS Worker origin. A missing origin stops a CI build. A local static build without an origin shows an offline message. Use `npm run dev` for a local client and Worker.
 
-The client shows the first eight characters of the build below the nickname form and in Match preferences. The full tag appears in the game-build meta tag, service worker, /health response and X-Game-Build header. Build both parts from the same checkout. A mismatch blocks game requests.
+Cloudflare’s Git integration deploys backend changes. The Worker workflow checks the deployed Worker’s health, CORS and release tag. Shared files can trigger both workflows. The Pages client uses API protocol 1. Its `game-build` meta tag and service worker identify the frontend release. The Worker reports its own release through `/health` and `X-Game-Build`. The two IDs can differ. Running `npm run build` locally builds Pages and performs a Wrangler dry run without publishing either target.
 
 For local diagnostics, set `EP_DEBUG=1` when starting development or building a local Pages preview with `--mode development`. Phase, turn, visibility and audio transitions appear in the debug console. Release builds disable these logs.
+
+[Deferred dependency advisories](DEFERRED_ADVISORIES.md) lists affected packages, runtime exposure and upgrade checks.
 
 ## Version 11
 

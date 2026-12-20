@@ -259,6 +259,48 @@ test('A cue during the first gesture waits for unlock and cannot cross a page hi
  assert.equal(starts,1)
  unmount()
 })
+test('Repeated mounts, gestures and foreground notifications share one audio unlock',async()=>{
+ const gesture=env()
+ let opens=0,attempts=0,closes=0,finish
+ window.AudioContext=class{
+  currentTime=0
+  state='suspended'
+  constructor(){opens++}
+  resume(){
+   attempts++
+   return new Promise(resolve=>{finish=()=>{this.state='running';resolve()}})
+  }
+  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){}}}}
+  async close(){closes++}
+ }
+ const audio=new GameAudio(),dispose=audio.mount(true)
+ assert.equal(audio.mount(true),dispose)
+ window.navigator={userActivation:{isActive:false}}
+ await gesture('touchstart')
+ assert.equal(attempts,0)
+ await gesture('touchend')
+ await gesture('click')
+ await gesture('keydown')
+ assert.equal(attempts,1)
+ finish();await Promise.resolve()
+ await gesture('pagehide');await gesture('pagehide')
+ await gesture('pageshow');await gesture('pageshow')
+ await gesture('pointerdown');await gesture('click')
+ assert.equal(attempts,2)
+ assert.equal(opens,1)
+ finish();await Promise.resolve()
+ await gesture('pageshow');await gesture('keydown')
+ assert.equal(attempts,2)
+ dispose();dispose()
+ const again=audio.mount(false)
+ dispose()
+ audio.toggle(true,false)
+ assert.equal(opens,1)
+ await gesture('click')
+ assert.equal(opens,2)
+ again()
+ assert.equal(closes,2)
+})
 test('Stopping a socket settles the pending read, detaches listeners and closes it exactly once',async()=>{
  globalThis.location={protocol:'https:',host:'test.local'}
  let closed=0

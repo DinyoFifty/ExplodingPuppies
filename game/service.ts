@@ -5,24 +5,64 @@ import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
 import {createRoom,roomCode,uniquePups,apply,tick,id,Invalid,check,shiftClocks} from './engine.ts'
 import {report} from './rounds.ts'
-import {tags,idleCapMs,validRoomCode,type Review,type Recent,type SavedRoom} from './model.ts'
+import {capacity,cards,tags,idleCapMs,validRoomCode,type Key,type Rating,type Review,type Recent,type SavedRoom} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
 import {connected,expiresAt,ownsLease,playerView,presence,quarantine,sleeping,snapshot,sweep,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
 type Entry={match:string;review:string;finished:number;feedback:string|null;votes:string}
+function stored(raw:string){
+ try{return JSON.parse(raw)}catch{return}
+}
+const count=(n:number)=>Number.isSafeInteger(n)&&n>=0
+const card=(k:unknown):k is Key=>typeof k==='string'&&Object.hasOwn(cards,k)
+function readReview(raw:string):Review|undefined{
+ const data=stored(raw)
+ if(!data||typeof data!=='object'||data.summaryOnly||
+   'schemaVersion' in data&&data.schemaVersion!==0&&data.schemaVersion!==1)return
+ const {size,people,revive,quick,curse,ms,turns,peak,waits,held,played,pool}=data
+ if(![size,people,ms,turns,peak].every(count)||size<2||size>capacity()||people<1||people>size||
+    typeof revive!=='boolean'||typeof quick!=='boolean'||curse!=null&&typeof curse!=='boolean'||
+    ![held,played,pool].every(items=>Array.isArray(items)&&items.every(card))||!waits)return
+ const {count:n,revived,ms:waitMs,longest,turns:waitTurns,active,plays}=waits
+ if(![n,revived,waitMs,longest,waitTurns,active,plays].every(count)||revived>n||active>n)return
+ return {size,people,revive,quick,curse,ms,turns,peak,held,played,pool,
+  waits:{count:n,revived,ms:waitMs,longest,turns:waitTurns,active,plays}}
+}
+function readRating(raw:string|null,pool:Key[]):Rating|undefined{
+ const value=raw&&stored(raw)
+ if(value&&card(value.card)&&pool.includes(value.card)&&typeof value.tag==='string'&&Object.hasOwn(tags,value.tag))
+  return {card:value.card,tag:value.tag}
+}
+// SQLite can reorder WHERE clauses. Keep every JSON filter inside CASE so a
+// truncated row never reaches json_extract, even when it sorts before good rows.
+const validSummary=`
+ (json_type(review,'$.schemaVersion') IS NULL OR json_extract(review,'$.schemaVersion') IN (0,1))
+ AND json_type(review,'$.size')='integer' AND json_extract(review,'$.size') BETWEEN 2 AND ${capacity()}
+ AND json_type(review,'$.people')='integer' AND json_extract(review,'$.people') BETWEEN 1 AND json_extract(review,'$.size')
+ AND json_type(review,'$.revive') IN ('true','false')`
 async function recent(db:GameDatabase,guest:string,solo:boolean,match?:string){
  // Never return anyone else's hand usage, guest ID or individual results.
  // A solo practice streak shouldn't displace the last 30 games with friends.
  const rows=await db.prepare(`SELECT r.match,r.finished,r.review,r.feedback,
    (SELECT json_group_array(v.feedback) FROM results v WHERE v.match=r.match AND v.feedback IS NOT NULL) AS votes
    FROM results r WHERE r.guest=? AND r.finished IS NOT NULL
-   AND r.review IS NOT NULL AND NOT coalesce(json_extract(r.review,'$.summaryOnly'),0) AND ${match?'r.match=?':"(json_extract(r.review,'$.people')=1)=?"}
+   AND CASE WHEN json_valid(review) THEN ${validSummary}
+    AND NOT coalesce(json_extract(review,'$.summaryOnly'),0)
+    AND ${match?'r.match=?':"(json_extract(review,'$.people')=1)=?"} END
    ORDER BY r.finished DESC,r.match DESC LIMIT 30`)
    .bind(guest,match||Number(solo)).all<Entry>()
- return rows.results.map(({match,review,finished,feedback,votes}):Recent=>({
-   ...JSON.parse(review),match,finished,mine:feedback?JSON.parse(feedback):undefined,
-   ratings:JSON.parse(votes).map((s:string)=>JSON.parse(s))
- }))
+ const result:Recent[]=[]
+ for(const {match,review,finished,feedback,votes} of rows.results){
+  const details=readReview(review)
+  if(!details||!count(finished))continue
+  const all=stored(votes),ratings:Rating[]=[]
+  if(Array.isArray(all))for(const raw of all){
+   const rating=typeof raw==='string'&&readRating(raw,details.pool)
+   if(rating)ratings.push(rating)
+  }
+  result.push({...details,match,finished,mine:readRating(feedback,details.pool),ratings})
+ }
+ return result
 }
 export type Input=Awaited<ReturnType<typeof readCommand>>
 export async function handle(request:Request,db:GameDatabase){
@@ -48,6 +88,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
   if(!assignedCode&&(c.action==='getPreferences'||(!c.prefs&&['create','join','rejoin'].includes(c.action)))){
    const row=await db.prepare('SELECT settings FROM player_preferences WHERE guest=?').bind(guest).first<{settings:string}>()
    const settings=row&&decodeOptions(row.settings)
+   if(c.action==='getPreferences'&&row&&!settings)return send({error:'Unsupported saved preferences.'},422)
    if(c.action==='getPreferences')return send(settings?{playerId,settings}:null)
    if(settings)c.prefs=settings.reactions
   }
@@ -55,7 +96,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    check(c.settings,'Missing preferences.')
    const settings=options(c.settings)
    await db.prepare(`INSERT INTO player_preferences(guest,settings) VALUES(?,?)
-    ON CONFLICT(guest) DO UPDATE SET settings=excluded.settings`).bind(guest,JSON.stringify(settings)).run()
+    ON CONFLICT(guest) DO UPDATE SET settings=excluded.settings`).bind(guest,JSON.stringify({...settings,schemaVersion:1})).run()
    return send({playerId,settings})
   }
   if(c.action==='profile'){
@@ -103,8 +144,8 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    check(typeof c.match==='string'&&c.match.length===36,'Choose a completed game.')
    const row=await db.prepare('SELECT review FROM results WHERE guest=? AND match=?').bind(guest,c.match).first<{review:string|null}>()
    check(row?.review,'Choose a game you played.')
-   const summary:Review=JSON.parse(row.review),vote=c.rating
-   check(summary.pool&&(vote===null||vote&&typeof vote.tag==='string'&&Object.hasOwn(tags,vote.tag)&&summary.pool.includes(vote.card)),'Choose a card and a reason from this game.')
+   const summary=readReview(row.review),vote=c.rating
+   check(summary&&(vote===null||vote&&typeof vote.tag==='string'&&Object.hasOwn(tags,vote.tag)&&summary.pool.includes(vote.card)),'Choose a card and a reason from this game.')
    const raw=vote?JSON.stringify({card:vote.card,tag:vote.tag}):null
    await db.prepare('UPDATE results SET feedback=? WHERE guest=? AND match=?').bind(raw,guest,c.match).run()
   }
@@ -115,7 +156,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const [friends,solo,history]=await Promise.all([recent(db,guest,false),recent(db,guest,true),
     db.prepare(`SELECT match,finished,json_extract(review,'$.people') AS people,
      json_extract(review,'$.size') AS size,json_extract(review,'$.summaryOnly') AS summaryOnly,json_extract(review,'$.revive') AS revive
-     FROM results WHERE guest=? AND finished IS NOT NULL AND review IS NOT NULL
+     FROM results WHERE guest=? AND finished>=0 AND CASE WHEN json_valid(review) THEN ${validSummary} END
      ORDER BY finished DESC,match DESC`).bind(guest).all<{revive:number}>()])
    return send({...lifetimeStats,history:history.results.map(g=>({...g,revive:!!g.revive})),
      recent:[...friends,...solo].sort((a,b)=>b.finished-a.finished)})
@@ -258,7 +299,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
      const review=report(r,p)??{summaryOnly:true,size:r.players.length,
       people:r.players.filter(q=>!q.bot).length,revive:r.revive}
      writes.push(db.prepare('INSERT OR IGNORE INTO results(guest,match,win,score,draws,blasts,tricks,review,finished) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM rooms WHERE code=? AND stamp=?)')
-      .bind(p.guest,r.match,Number(r.winner===p.id),p.saves,p.draws,p.deaths,p.played,JSON.stringify(review),now,r.code,stamp))
+      .bind(p.guest,r.match,Number(r.winner===p.id),p.saves,p.draws,p.deaths,p.played,JSON.stringify({...review,schemaVersion:1}),now,r.code,stamp))
     }
    }
    const [out]=await db.batch(writes)

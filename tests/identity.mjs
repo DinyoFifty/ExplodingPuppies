@@ -20,7 +20,11 @@ function browser(){
  return entries
 }
 const sample=()=>({playerId:crypto.randomUUID(),nickname:'Pup 🐾 + ß',avatarId:9})
-const cookie=()=>JSON.parse(decodeURIComponent(document.raw.split(';')[0].slice(11)))
+const cookie=()=>{
+ const value=JSON.parse(decodeURIComponent(document.raw.split(';')[0].slice(11)))
+ assert.equal(value.schemaVersion,1)
+ return value.data
+}
 
 test('A nickname bookmark prefills a new tab without adopting a seat or overwriting a saved name',()=>{
  browser()
@@ -72,6 +76,32 @@ test('Cookie-only profiles persist, and unavailable storage is reported',()=>{
  assert.equal(loadProfile().profile.playerId,a.profile.playerId)
  delete globalThis.document
  assert(!loadProfile().persistent)
+})
+test('Legacy and stale backup cookies migrate without claiming another guest or discarding unsaved edits',()=>{
+ const profile=sample(),other=sample()
+ for(const value of [profile,{schemaVersion:0,data:profile},{schemaVersion:0,token:profile.playerId,name:profile.nickname,dog:profile.avatarId}]){
+  browser()
+  document.cookie='ep.profile='+encodeURIComponent(JSON.stringify(value))
+  assert.deepEqual(loadProfile().profile,profile)
+  assert.deepEqual(cookie(),profile)
+ }
+ const entries=browser()
+ rememberProfile(profile)
+ for(const value of ['%ZZ','{',JSON.stringify({schemaVersion:55,data:{...other,unsaved:true}}),
+  JSON.stringify({schemaVersion:1,data:{...other,unsaved:true}}),JSON.stringify({...profile,nickname:'Old'})]){
+  document.cookie='ep.profile='+encodeURIComponent(value)
+  assert.deepEqual(loadProfile().profile,profile)
+  assert.deepEqual(cookie(),profile)
+ }
+ const write=localStorage.setItem
+ localStorage.setItem=()=>{throw Error('quota')}
+ const edit={...profile,nickname:'Latest'}
+ rememberProfile(edit)
+ assert.deepEqual(cookie(),{...edit,unsaved:true})
+ localStorage.setItem=write
+ assert.deepEqual(loadProfile().profile,edit)
+ assert.deepEqual(JSON.parse(entries.get('ep.profile.'+profile.playerId)).data,edit)
+ assert.deepEqual(cookie(),edit)
 })
 test('Matching nicknames, mismatched cookies and corrupt data never combine identities',()=>{
  browser()
@@ -330,8 +360,78 @@ test('Reconnect jitter has a lower bound and exponential retries reach a finite 
 })
 
 import {PreferenceStore} from '../app/preference-store.ts'
-import {options} from '../game/preferences.ts'
+import {decodeOptions,options} from '../game/preferences.ts'
 const settings={sorted:true,tips:false,motion:false,reactions:{rules:{nope:'never',attack:'always'},delay:10}}
+test('Preference decoding accepts legacy and current schemas and rejects damaged fields',()=>{
+ for(const v of [settings,{schemaVersion:0,...settings},{schemaVersion:0,data:settings},{schemaVersion:1,data:settings}]){
+  assert.deepEqual(decodeOptions(JSON.stringify(v)),settings)
+ }
+ assert.deepEqual(decodeOptions('{"motion":false}'),options({motion:false}))
+ for(const v of [null,[],{}, {schemaVersion:2,...settings},{schemaVersion:1,data:null},{tips:'no'},
+  {reactions:null},{reactions:{rules:{nope:'sometimes'}}},{reactions:{rules:{},delay:-20}}]){
+  assert.equal(decodeOptions(JSON.stringify(v)),undefined)
+ }
+ assert.equal(decodeOptions('{"sorted":'),undefined)
+})
+test('Corrupt pending markers and broken snapshots cannot turn a read into a write',async()=>{
+ for(const marker of ['0','true','-1','{}',' 1','{','1']){
+  const entries=browser(),{playerId}=sample(),calls=[]
+  const pending='ep.pendingPreferences.'+playerId
+  entries.set(pending,marker)
+  entries.set('ep.preferences.'+playerId,marker==='1'?'{"schemaVersion":1,"data":{"motion":false}}':JSON.stringify(settings))
+  const store=new PreferenceStore(playerId,async cmd=>{calls.push(cmd.action);return {playerId,settings:options()}})
+  assert.equal(store.reactions,undefined)
+  await store.flush()
+  await store.sync()
+  assert.deepEqual(calls,['getPreferences'])
+  assert(!entries.has(pending))
+  assert.deepEqual(store.value,options())
+ }
+})
+test('A damaged marker cannot seed an empty server or change the current seat',async()=>{
+ const entries=browser(),{playerId}=sample(),calls=[]
+ entries.set('ep.pendingPreferences.'+playerId,'0')
+ entries.set('ep.preferences.'+playerId,JSON.stringify(settings))
+ const store=new PreferenceStore(playerId,async cmd=>{calls.push(cmd.action);return null})
+ await store.sync()
+ await store.flush()
+ assert.deepEqual(calls,['getPreferences'])
+ assert.equal(store.reactions,undefined)
+ assert.deepEqual(store.value,settings)
+})
+test('A failed local write cannot mark a stale preference snapshot pending',async()=>{
+ const entries=browser(),{playerId}=sample()
+ const key='ep.preferences.'+playerId
+ entries.set(key,JSON.stringify(settings))
+ const set=localStorage.setItem
+ localStorage.setItem=(k,v)=>{if(k===key)throw Error('quota');set(k,v)}
+ const store=new PreferenceStore(playerId,async()=>{throw Error('offline')})
+ await store.update(options())
+ assert(!entries.has('ep.pendingPreferences.'+playerId))
+ assert.deepEqual(JSON.parse(entries.get(key)),settings)
+})
+test('A stale offline retry never uploads another tab’s settings or consumes its pending edit',async()=>{
+ const entries=browser(),{playerId}=sample(),calls=[]
+ const stale=new PreferenceStore(playerId,async cmd=>{calls.push(cmd);throw Error('offline')})
+ await stale.update(settings)
+ const other=new PreferenceStore(playerId,async()=>{throw Error('offline')})
+ await other.update(options())
+ stale.reload()
+ await stale.flush()
+ assert.equal(calls.length,1)
+ assert(entries.has('ep.pendingPreferences.'+playerId))
+})
+test('Unsupported remote preferences never replace a valid local snapshot',async()=>{
+ const entries=browser(),{playerId}=sample(),key='ep.preferences.'+playerId
+ const raw=JSON.stringify({schemaVersion:1,data:settings})
+ entries.set(key,raw)
+ for(const reply of [{playerId,settings:{schemaVersion:2,data:{}}},{playerId,settings:null},{playerId,settings:{motion:true}},{playerId,settings:{motion:4}},{playerId,settings:options(),schemaVersion:9}]){
+  const store=new PreferenceStore(playerId,async cmd=>{assert.equal(cmd.action,'getPreferences');return reply})
+  await assert.rejects(store.sync(),/Invalid preferences/)
+  assert.deepEqual(store.value,settings)
+  assert.equal(entries.get(key),raw)
+ }
+})
 test('Preferences migrate once to the original guest, independently of cookies, rooms and a second guest',async()=>{
  const entries=browser(),profile=sample()
  rememberProfile(profile)

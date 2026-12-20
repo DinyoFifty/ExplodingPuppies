@@ -426,12 +426,42 @@ test('A saved round dealt before reporting still resumes and scores without inve
  assert.equal(stats.games,1);assert.deepEqual(stats.recent,[])
  assert.equal(stats.history[0].finished,Date.now());assert(stats.history[0].summaryOnly)
 })
+const reviewFor=people=>({people,size:3,revive:true,quick:false,ms:123,turns:4,peak:2,
+ waits:{count:0,revived:0,ms:0,longest:0,turns:0,active:0,plays:0},held:['attack'],played:[],pool:['attack','skip']})
+test('Malformed reports and individual votes do not hide valid stats, expose saved fields or change totals',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Tester'})).code
+ const guest=state().players[0].guest,match=crypto.randomUUID()
+ const add=sqlite.prepare('INSERT INTO results (guest,match,win,score,draws,blasts,tricks,review,feedback,finished) VALUES(?,?,0,1,2,0,0,?,?,?)')
+ const valid=reviewFor(2),vote={card:'attack',tag:'strong'}
+ add.run(guest,match,JSON.stringify({...valid,privateField:'hidden'}),'{',10)
+ add.run('friend',match,JSON.stringify(valid),JSON.stringify({...vote,guest:'hidden'}),11)
+ add.run('broken',match,JSON.stringify(valid),'null',12)
+ add.run('bad-tag',match,JSON.stringify(valid),JSON.stringify({card:'attack',tag:'constructor'}),13)
+ const broken=['{','null','[]',JSON.stringify({...valid,schemaVersion:9}),JSON.stringify({...valid,people:-2}),
+  JSON.stringify({...valid,waits:null}),JSON.stringify({...valid,held:['constructor']})]
+ const badMatch=crypto.randomUUID()
+ broken.forEach((raw,i)=>add.run(guest,i?crypto.randomUUID():badMatch,raw,null,20+i))
+ const stats=await api(0,'stats')
+ assert.equal(stats.games,broken.length+1)
+ assert.equal(stats.draws,stats.games*2)
+ assert.deepEqual(stats.recent.map(r=>r.match),[match])
+ assert.deepEqual(stats.recent[0].ratings,[vote])
+ assert.equal(stats.recent[0].mine,undefined)
+ assert(!JSON.stringify(stats).includes('hidden'))
+ assert(stats.history.some(row=>row.match===match))
+ assert(!stats.history.some(row=>row.match===badMatch))
+ assert.deepEqual(await api(0,'report',{match}),stats.recent[0])
+ await api(0,'report',{match:badMatch},400)
+ await api(0,'rate',{match:badMatch,rating:vote},400)
+ assert.deepEqual((await api(0,'rate',{match,rating:vote})).recent[0].mine,vote)
+})
 test('Thirty solo games never displace friends from the multiplayer playtest sample',async t=>{
  freshClock(t)
  code=(await api(0,'create',{name:'Tester'})).code
  const guest=state().players[0].guest
  const add=sqlite.prepare('INSERT INTO results (guest,match,win,score,draws,blasts,tricks,review,finished) VALUES(?,?,0,0,0,0,0,?,?)')
- for(let i=0;i<65;i++)add.run(guest,crypto.randomUUID(),JSON.stringify({people:i<32?2:1}),i)
+ for(let i=0;i<65;i++)add.run(guest,crypto.randomUUID(),JSON.stringify(reviewFor(i<32?2:1)),i)
  const {recent:games,history}=await api(0,'stats')
  assert.equal(history.length,65)
  assert.equal(history.filter(g=>g.people>1).length,32)
@@ -1029,6 +1059,28 @@ test('A well-formed JSON save with a damaged decision falls back before renderin
  await api(0,'draw',{...keys,step:back.step},409)
 })
 
+test('Stored preferences migrate on read and an unsupported row cannot replace existing seat rules',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Tester'})).code
+ const settings={reactions:{rules:{two:'never'},delay:10},tips:false,motion:true,sorted:true}
+ await api(0,'savePreferences',{settings})
+ const guest=state().players[0].guest
+ const put=sqlite.prepare('UPDATE player_preferences SET settings=? WHERE guest=?')
+ assert.equal(JSON.parse(sqlite.prepare('SELECT settings FROM player_preferences WHERE guest=?').get(guest).settings).schemaVersion,1)
+ for(const value of [settings,{schemaVersion:0,data:settings},{schemaVersion:1,data:settings}]){
+  put.run(JSON.stringify(value),guest)
+  assert.deepEqual((await api(0,'getPreferences')).settings,settings)
+ }
+ await api(0,'rejoin')
+ for(const raw of ['{',JSON.stringify({schemaVersion:8,data:settings})]){
+  put.run(raw,guest)
+  await api(0,'getPreferences',{},422)
+  await api(0,'rejoin')
+  assert.deepEqual(state().players[0].prefs,settings.reactions)
+  assert.equal(sqlite.prepare('SELECT settings FROM player_preferences WHERE guest=?').get(guest).settings,raw)
+ }
+ sqlite.prepare('DELETE FROM player_preferences WHERE guest=?').run(guest)
+})
 test('Dedicated preference writes leave profile, room, checkpoint and other guests untouched',async t=>{
  freshClock(t)
  const settings={reactions:{rules:{two:'never',nope:'always',attack:'never'},delay:15},sorted:true,motion:false,tips:false}

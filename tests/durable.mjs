@@ -9,12 +9,27 @@ import {tmpdir} from 'node:os'
 import {releaseId} from '../scripts/release.mjs'
 const origin='https://dinyofifty.github.io'
 const build=releaseId(),base='https://worker.test/api/game'
-const url=base+'?build='+build
+const url=base+'?protocol=1'
 const dir=mkdtempSync(join(tmpdir(),'ep-rooms-'))
 const bundle=readFileSync('work/worker-bundle/cloudflare.js','utf8')
 const harness=`
 import handler,{GameRoom,PlayerDirectory} from './cloudflare.js'
-export {PlayerDirectory}
+export class TestDirectory extends PlayerDirectory{
+ async insertSamples(code){
+  const sql=this.ctx.storage.sql
+  const {guest,summary,touched,expires}=sql.exec('SELECT * FROM seats WHERE code=?',code).one()
+  const seat=JSON.parse(summary)
+  const insert=(id,raw)=>sql.exec('INSERT INTO seats VALUES (?,?,?,?,?)',id,guest,raw,touched,expires)
+  insert('AAAAAAA','{')
+  insert('BBBBBBB','null')
+  insert('CCCCCCC',JSON.stringify({...seat,code:'CCCCCCC',total:-1}))
+  insert('DDDDDDD',JSON.stringify({...seat,code:'DDDDDDD',schemaVersion:9}))
+  insert('EEEEEEE',JSON.stringify({...seat,code:'FFFFFFF'}))
+  const legacy={...seat,code:'GGGGGGG',extra:'private'}
+  delete legacy.schemaVersion
+  insert('GGGGGGG',JSON.stringify(legacy))
+ }
+}
 export class TestRoom extends GameRoom{
  async inspect(expire){
   if(expire)this.ctx.storage.sql.exec('UPDATE rooms SET expires_at=1')
@@ -27,6 +42,10 @@ export class TestRoom extends GameRoom{
 export default {
  async fetch(req,env,ctx){
   const u=new URL(req.url)
+  if(u.pathname==='/samples'){
+   await env.DIRECTORY.getByName('players-v1').insertSamples(u.searchParams.get('code'))
+   return new Response('ok')
+  }
   if(u.pathname==='/inspect')return Response.json(await env.ROOMS.getByName(u.searchParams.get('code')).inspect(u.searchParams.has('expire')))
   return handler.fetch(req,env,ctx)
  }
@@ -35,7 +54,7 @@ const start=()=>new Miniflare({modules:[
  {type:'ESModule',path:resolve('work/worker-bundle/harness.js'),contents:harness},
  {type:'ESModule',path:resolve('work/worker-bundle/cloudflare.js'),contents:bundle}
 ],cf:false,compatibilityDate:'2026-05-15',durableObjects:{
- ROOMS:{className:'TestRoom',useSQLite:true},DIRECTORY:{className:'PlayerDirectory',useSQLite:true}
+ ROOMS:{className:'TestRoom',useSQLite:true},DIRECTORY:{className:'TestDirectory',useSQLite:true}
 },durableObjectsPersist:dir})
 let mf
 const alice={playerId:crypto.randomUUID(),tabId:crypto.randomUUID()}
@@ -50,7 +69,7 @@ const call=async(actor,action,fields={},expected=200)=>{
 }
 const inspect=async(code,expire=false)=>(await mf.dispatchFetch('https://worker.test/inspect?code='+code+(expire?'&expire':''))).json()
 const socket=async(code,site=origin,status=101)=>{
- const res=await mf.dispatchFetch(base+'/socket?room='+code+'&build='+build,{headers:{Upgrade:'websocket',Origin:site}})
+ const res=await mf.dispatchFetch(base+'/socket?room='+code+'&protocol=1',{headers:{Upgrade:'websocket',Origin:site}})
  assert.equal(res.status,status)
  res.webSocket?.accept()
  return res.webSocket
@@ -70,6 +89,10 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   }
   assert.equal((await mf.dispatchFetch(url,{headers:{origin:origin+'.example.org'}})).status,403)
   assert.equal((await mf.dispatchFetch(base+'?build=old',{method:'POST'})).status,409)
+  // A previous Pages release can reconnect while the Worker publishes.
+  const previous=await mf.dispatchFetch(base+'?build='+crypto.randomUUID(),{
+   method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({...alice,action:'saved'})})
+  assert.equal(previous.status,200)
   assert.deepEqual(await (await mf.dispatchFetch('https://worker.test/health')).json(),{ready:true,build})
   await call(alice,'saveProfile',{nickname:'Luna',avatarId:0})
   await call(alice,'savePreferences',{settings:{reactions:{rules:{},delay:5},tips:false,sorted:false,motion:true}})
@@ -121,7 +144,12 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   await call(fresh,'rejoin',{code},404)
   assert.deepEqual((await call(fresh,'saved')).rooms,[])
   assert.equal((await call(bob,'view',{code:other.code,leaseEpoch:other.leaseEpoch})).phase,'lobby')
+  assert.equal((await mf.dispatchFetch('https://worker.test/samples?code='+other.code)).status,200)
+  const summaries=(await call(bob,'saved')).rooms
+  assert.deepEqual(summaries.map(s=>s.code).sort(),[other.code,'GGGGGGG'].sort())
+  assert(!JSON.stringify(summaries).includes('private'))
+  assert.deepEqual((await call(alice,'saved')).rooms,[])
   await call(bob,'leave',{code:other.code,leaseEpoch:other.leaseEpoch})
-  assert.deepEqual((await call(bob,'saved')).rooms,[])
+  assert.deepEqual((await call(bob,'saved')).rooms.map(s=>s.code),['GGGGGGG'])
  }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
 })

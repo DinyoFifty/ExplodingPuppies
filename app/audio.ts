@@ -22,6 +22,7 @@ export class GameAudio{
  private cooldown=new Map<keyof typeof effects,number>()
  private hooks?:AbortController
  private active=false
+ private unmount?:()=>void
  private enabled=true
  private media?:HTMLAudioElement
  private scaledClip=false
@@ -32,6 +33,7 @@ export class GameAudio{
  private pending?:{at:number;play:()=>void}
 
  mount(enabled:boolean,volume=1){
+  if(this.unmount)return this.unmount
   this.active=true
   this.enabled=enabled
   this.setVolume(volume)
@@ -40,15 +42,20 @@ export class GameAudio{
   window.addEventListener('pageshow',this.visibility)
   this.hidden=document.hidden
   this.arm()
-  return ()=>{
+  const cleanup=()=>{
+   if(this.unmount!==cleanup)return
+   this.unmount=undefined
    this.active=false
    document.removeEventListener('visibilitychange',this.visibility)
    window.removeEventListener('pagehide',this.suspend)
    window.removeEventListener('pageshow',this.visibility)
    this.dispose()
   }
+  this.unmount=cleanup
+  return cleanup
  }
  private suspend=()=>{
+  if(this.hidden)return
   this.hidden=true
   this.generation++
   this.unlocking=false
@@ -57,7 +64,7 @@ export class GameAudio{
  }
  private visibility=()=>{
   if(document.hidden)this.suspend()
-  else{this.hidden=false;this.arm()}
+  else if(this.hidden){this.hidden=false;this.arm()}
  }
  private arm=()=>{
   if(!this.active||!this.enabled||this.hidden||document.hidden)return
@@ -68,8 +75,10 @@ export class GameAudio{
    window.addEventListener(event,this.unlock,opts)
  }
  private unlock=(e:Event)=>{
-  // Let the touch gesture unlock iOS audio before the long-press timer runs.
+  // Some touch browsers grant activation only at touchend. An earlier
+  // suspended resume must not block the first permitted gesture.
   if(e.type==='pointerdown'&&(e as PointerEvent).pointerType==='touch')return
+  if(e.type==='touchstart'&&window.navigator?.userActivation?.isActive===false)return
   void this.resume()
  }
  private unlocked(){
@@ -80,7 +89,7 @@ export class GameAudio{
  }
  private async resume(){
   if(!this.active||!this.enabled||this.hidden||document.hidden)return
-  if(this.unlocking&&this.media)return
+  if(this.unlocking)return
   this.unlocking=true
   const generation=this.generation
   try{
@@ -155,10 +164,11 @@ export class GameAudio{
   }
   if(!this.volume)this.cancel()
  }
- toggle(enabled:boolean){
+ toggle(enabled:boolean,gesture=true){
   this.enabled=enabled
-  if(enabled)void this.resume()
-  else this.dispose()
+  if(!enabled){this.dispose();return}
+  this.arm()
+  if(gesture)void this.resume()
  }
  cancel(){
   this.pending=undefined

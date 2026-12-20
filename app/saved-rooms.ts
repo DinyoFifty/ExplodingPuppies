@@ -1,20 +1,13 @@
-import {decodeLocal,encodeLocal,supportedSchema} from './storage.ts'
-import {capacity,normalizeCode,validRoomCode,type SavedRoom,type View} from '../game/model.ts'
-import {validAvatar} from '../game/profile.ts'
+import {decodeLocal,encodeLocal} from './storage.ts'
+import {normalizeCode,validRoomCode,type SavedRoom,type View} from '../game/model.ts'
+import {savedRoom} from '../game/profile.ts'
 import {read,remove,save} from './identity.ts'
 
 function clean(rows:SavedRoom[]){
  const result=new Map<string,SavedRoom>()
  for(const row of rows){
-  const code=normalizeCode(row?.code)
-  if(!validRoomCode(code)||!supportedSchema(row)||!validAvatar(row.dog)||!['lobby','play','end'].includes(row.phase)||row.invite)continue
-  const {phase,name,dog,total,turn,round,pausedAt,leaseEpoch,sleeping}=row
-  if(typeof name!=='string'||!Number.isInteger(total)||total<1||total>capacity()||
-    !Number.isSafeInteger(turn)||turn<0||!Number.isSafeInteger(round)||round<0||
-    [pausedAt,leaseEpoch].some(n=>n!=null&&(!Number.isSafeInteger(n)||n<0))||
-    (sleeping!=null&&typeof sleeping!=='boolean'))continue
-  result.set(code,{code,phase,name,dog,total,turn,round,
-   ...pausedAt!=null&&{pausedAt},...leaseEpoch!=null&&{leaseEpoch},...sleeping!=null&&{sleeping}})
+  const summary=savedRoom(row)
+  if(summary)result.set(summary.code,summary)
  }
  return [...result.values()]
 }

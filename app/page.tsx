@@ -440,7 +440,7 @@ function Game(){
    const changed=(e:StorageEvent)=>{
     if(e.key==='ep.mute'){
      const enabled=read('mute')!=='1'
-     audio.toggle(enabled);setSound(enabled)
+     audio.toggle(enabled,false);setSound(enabled)
     }
     if(e.key==='ep.volume'){const level=savedVolume();audio.setVolume(level);setVolume(level)}
     const store=preferences.current
@@ -461,7 +461,7 @@ function Game(){
  useEffect(()=>{
    if(!home||roomCode||resume)return
    const cache=rooms.current!
-   let live=true,version=0,loading:AbortController|undefined
+   let live=true,hidden=document.hidden,version=0,loading:AbortController|undefined
    let timer:ReturnType<typeof setTimeout>
    const load=async()=>{
     const seq=++version
@@ -479,10 +479,13 @@ function Game(){
     }
     if(!document.hidden)timer=setTimeout(load,60000)
    }
-   const hide=()=>{clearTimeout(timer);version++;loading?.abort()}
-   const visible=()=>{if(document.hidden)hide();else void load()}
-   const restored=(event:PageTransitionEvent)=>{if(event.persisted&&!document.hidden)void load()}
-   void load()
+   const hide=()=>{hidden=true;clearTimeout(timer);version++;loading?.abort()}
+   const visible=()=>{
+    if(document.hidden){if(!hidden)hide();return}
+    if(hidden){hidden=false;void load()}
+   }
+   const restored=(event:PageTransitionEvent)=>{if(event.persisted)visible()}
+   if(!hidden)void load()
    document.addEventListener('visibilitychange',visible)
    window.addEventListener('pagehide',hide)
    window.addEventListener('pageshow',restored)
@@ -573,13 +576,15 @@ function Game(){
    timer=setTimeout(poll,0)
   }
   function drop(){
+   if(stop||hidden)return
    sequence.current++;cancelPoll();channel.stop();stopReads();cancelPaint();audio.cancel()
    hidden=true;full=true;setOffline(true)
   }
   function wake(event?:Event){
    if(document.hidden||stop||revoked.current||!navigator.onLine)return
+   // A single return can emit resume, pageshow, online and visibilitychange.
+   if(!hidden&&event?.type!=='ep-retry')return
    if(hidden)sequence.current++
-   else if(event?.type==='resume'){sequence.current++;cancelPoll();channel.stop();cancelPaint()}
    hidden=false;full=true;failures=0;channel.retry();setExhausted(false);setWaking(true);void poll()
   }
   const visible=()=>document.hidden?hide():wake()

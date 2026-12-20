@@ -2,7 +2,7 @@ import {DurableObject} from 'cloudflare:workers'
 import {tag} from '../scripts/worker-tag.js'
 import {check,roomCode} from '../game/engine.ts'
 import {normalizeCode,validRoomCode,presenceGraceMs,type SavedRoom} from '../game/model.ts'
-import {validPlayerId} from '../game/profile.ts'
+import {savedRoom,validPlayerId} from '../game/profile.ts'
 import {decodeOptions} from '../game/preferences.ts'
 import {readCommand} from '../game/protocol.ts'
 import {digest,permitted,slowDown} from '../game/limits.ts'
@@ -46,12 +46,18 @@ export class PlayerDirectory extends DurableObject<Env>{
  async account(c:Input,guest:string):Promise<Response>{
   const now=Date.now()
   if(c.action!=='saved')return dispatch(this.db,c,guest,now)
-  const rows=this.db.sql.exec<{summary:string;touched:number}>(
-   'SELECT summary,touched FROM seats WHERE guest=? AND expires>? ORDER BY touched DESC',guest,now)
-  const rooms=rows.toArray().map(row=>{
-   const seat=JSON.parse(row.summary) as SavedRoom
-   return {...seat,sleeping:seat.sleeping||now-row.touched>=presenceGraceMs}
-  })
+  const rows=this.db.sql.exec<{code:string;summary:string;touched:number}>(
+   'SELECT code,summary,touched FROM seats WHERE guest=? AND expires>? ORDER BY touched DESC',guest,now)
+  const rooms:SavedRoom[]=[]
+  for(const row of rows){
+   // A damaged index entry can be republished by its room. Do not delete
+   // the seat, wake the room or fail the other rooms in this account.
+   let parsed:unknown
+   try{parsed=JSON.parse(row.summary)}catch{continue}
+   const seat=savedRoom(parsed)
+   if(!seat||seat.code!==row.code||!Number.isSafeInteger(row.touched)||row.touched<0)continue
+   rooms.push({...seat,sleeping:seat.sleeping||now-row.touched>=presenceGraceMs})
+  }
   return json({rooms,invites:[]})
  }
  async publish(change:Change){
@@ -59,7 +65,7 @@ export class PlayerDirectory extends DurableObject<Env>{
   const sql=this.db.sql
   this.ctx.storage.transactionSync(()=>{
    sql.exec('DELETE FROM seats WHERE code=?',code)
-   for(const {guest,summary} of seats)sql.exec('INSERT INTO seats VALUES(?,?,?,?,?)',code,guest,JSON.stringify(summary),touched,expires)
+   for(const {guest,summary} of seats)sql.exec('INSERT INTO seats VALUES(?,?,?,?,?)',code,guest,JSON.stringify({...summary,schemaVersion:1}),touched,expires)
    // Replay after a crash is idempotent and preserves player feedback.
    for(const s of scores)sql.exec(`INSERT OR IGNORE INTO results
     (guest,match,win,score,draws,blasts,tricks,review,finished) VALUES(?,?,?,?,?,?,?,?,?)`,
