@@ -1928,8 +1928,10 @@ test('The host can change bot speed throughout play and keep it across revival',
  assert.equal(s(0).botTier,0)
 })
 
-test('Solo spectators get four distinct bot delays and no early moves',()=>{
- assert.deepEqual(botPaces.map(p=>p.move),[2100,1750,1000,100])
+test('Three speeds protect move and response delays, including both old middle values',()=>{
+ assert.deepEqual(botPaces.map(p=>[p.move,p.response,p.poll]),[
+  [2100,950,680],[1400,640,470],[1400,640,470],[100,80,120]
+ ])
  for(const [tier,pace] of botPaces.entries()){
   const {r,p,act}=table()
   p[0].dead=true
@@ -2136,5 +2138,25 @@ test('Special combos gates action sets and Clone in either order without spendin
   r.combos=true
   attempt()
   assert.equal(s(0).prompt.kind,set.length===2?'steal':'request')
+ }
+})
+
+test('Stepper respects the current round, owner, displayed level and both stops',()=>{
+ const {r,act,reject}=table()
+ const {step,time,match}=r
+ const change=(botTier,v,who=0)=>act(who,'botSpeed',{v,botTier,match})
+ reject(()=>change(0,'+',1))
+ reject(()=>act(0,'botSpeed',{match:'old',v:'+',botTier:0}))
+ for(const [from,v,to] of [[0,'-',0],[0,'+',1],[1,'+',3],[3,'+',3],[3,'-',1],[1,'-',0]]){
+  change(from,v)
+  assert.equal(r.botTier,to)
+  if(from!==to)reject(()=>change(from,v))
+  assert.equal(r.step,step)
+  assert.equal(r.time,time)
+ }
+ for(const [v,expected] of [['+',3],['-',0]]){
+  r.botTier=2
+  change(2,v)
+  assert.equal(r.botTier,expected)
  }
 })

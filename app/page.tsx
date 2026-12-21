@@ -11,7 +11,7 @@ import {Preferences} from './preferences'
 import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
 import {PreferenceStore} from './preference-store'
 import {GameAudio} from './audio'
-import {guardClicks,stopRepeat} from './input'
+import {guardClicks,showPress,stopRepeat} from './input'
 import {preserveRoomScroll} from './room-scroll'
 
 import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
@@ -26,10 +26,10 @@ function savedVolume(){
  const value=raw.trim()===''?1:Number(raw)
  return Number.isFinite(value)&&value>=0&&value<=1?value:1
 }
-// Compare bounded, same-step snapshots without transport metadata or HUD speed.
+// Compare bounded, same-step snapshots without transport metadata.
 // Layout, presence and queued actions can change even when the step hasn't.
 function boardContent(v:ReceivedView){
- return JSON.stringify({...v,botTier:undefined,version:undefined,now:undefined,receivedAt:undefined,offset:undefined})
+ return JSON.stringify({...v,version:undefined,now:undefined,receivedAt:undefined,offset:undefined})
 }
 function replaceUrl(url:string){
  try{history.replaceState(null,'',url)}catch{} // Some embedded frames deny history access.
@@ -64,10 +64,10 @@ function Game(){
  const remember=useCallback((o:Options)=>{setPrefs(o);void preferences.current?.update(o)},[])
  const sortHand=useCallback(()=>remember({...prefs,sorted:!prefs.sorted}),[prefs,remember])
  const [volume,setVolume]=useState(savedVolume)
+ const [audioReady,setAudioReady]=useState(false)
  const [speedPending,setSpeedPending]=useState(false)
  const speedLock=useRef<symbol|null>(null)
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
- const [hudTier,setHudTier]=useState(0)
  const busy=!!pendingAction
  const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(()=>read('mute')!=='1'),[offline,setOffline]=useState(false)
  const [disconnected,setDisconnected]=useState(()=>typeof window!=='undefined'&&!navigator.onLine)
@@ -110,16 +110,14 @@ function Game(){
   audio.exit();cancelPaint();stopReads();lock.current=speedLock.current=null;setSpeedPending(false);setPendingAction('')
   revoked.current=true;setMirror(true);setWaking(false);show('');socket.current?.stop()
  },[audio,cancelPaint,stopReads])
- // Polling always reads current.current. A speed acknowledgement changes only
- // the HUD. Effects sample the new pace when the next game step arrives.
+ // Speed and board share a snapshot so stepping down drops Ultra sampling immediately.
  const present=useCallback((v:ReceivedView)=>{
-  setHudTier(v.botTier??0)
   setRoom(previous=>{
    if(!previous||v.phase!=='play'||previous.phase!==v.phase||previous.code!==v.code||
       previous.match!==v.match||previous.step!==v.step||previous.leaseEpoch!==v.leaseEpoch||
       previous.me!==v.me)return v
    if(Math.abs((previous.offset??0)-(v.offset??0))<=150&&boardContent(previous)===boardContent(v))return previous
-   return previous.botTier===v.botTier?v:{...v,botTier:previous.botTier}
+   return v
   })
  },[])
  const paint=useCallback((v:ReceivedView,coalesce=false)=>{
@@ -140,7 +138,7 @@ function Game(){
  const shownext=useCallback((next:View&{offset?:number},claim=false,priorLease?:string)=>{
    if(!next.spectator&&rooms.current?.dismissed(next.code))return
    const prev=current.current
-   if(!acceptSnapshot(prev,next,claim))return
+   if(!acceptSnapshot(prev,next,claim))return false
    if(prev?.phase!==next.phase)debug('phase',prev?.phase??'home',next.phase)
    if(prev?.active!==next.active||prev?.turn!==next.turn)debug('turn',next.turn,'active',next.active)
    const v={...boundedView(next),receivedAt:Date.now()}
@@ -149,6 +147,13 @@ function Game(){
    // A successful claim supersedes a stale local marker, never a newer
    // claim from another tab that arrived while this request was pending.
    if(lost(v)&&(!claim||priorLease!==read(leaseKey(v.code)))){paint(v);supersede();return}
+   if(claim&&prev){
+    // The server has fenced the old visibility sequence. An abandoned
+    // request must neither hold the controls nor unlock a later action.
+    lock.current=speedLock.current=null
+    setPendingAction('');setSpeedPending(false)
+    audio.restore()
+   }
    if(!v.spectator&&(claim||next.resumeToken||prev?.phase!==v.phase||prev?.pausedAt!==v.pausedAt))
     rooms.current?.bind(next)
    if(v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match){
@@ -169,7 +174,7 @@ function Game(){
     show(key=>v.phase==='end'&&prev?.match===v.match&&['history','breakdown','discard'].includes(key)?key:'')
    }
    const rollover=prev?.match!==v.match||prev.turn!==v.turn||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt
-   if(rollover){audio.cancel();setError('')}
+   if(rollover){audio.cancel(true);setError('')}
    soundChange(audio,prev,v)
    paint(v,fastBot&&!claim&&prev?.match===v.match&&prev.phase===v.phase&&prev.pausedAt==null&&!prev.prompt)
    if(!v.spectator&&(claim||prev?.code!==v.code||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt))rooms.current?.remember(v)
@@ -270,11 +275,13 @@ function Game(){
   const speed=c.action==='botSpeed'
   const owner=speed?speedLock:lock
   if(owner.current)return
-  const ticket=Symbol()
+  const ticket=Symbol(),sentAt=sequence.current
   owner.current=ticket
   if(speed)setSpeedPending(true)
   else{setPendingAction(c.action);setError('')}
   const prev=current.current
+  const expired=()=>owner.current!==ticket||prev&&(sentAt!==sequence.current||
+   current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch)
   if(c.action==='choose'&&c.v==='pass')audio.effect('pass')
   try{
    if(!prev){
@@ -289,7 +296,7 @@ function Game(){
    const priorLease=claim&&c.code?read(leaseKey(c.code)):undefined
    const data=await request({code:prev?.code,step,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,
     actionSeq:numbered?++actions.current:undefined})
-   if(owner.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
+   if(expired())return
    if(c.action==='forget'||c.action==='leave'){
     setSaved(rooms.current!.drop(c.code||prev!.code,true))
     if(prev)reset()
@@ -300,13 +307,18 @@ function Game(){
    }else if(data.code){
     if(c.action==='join'||c.action==='create')rooms.current!.joined(data.code)
     // A delayed speed acknowledgement is a poor clock sample.
-    shownext(speed&&prev?.step===data.step?{...data,offset:prev?.offset}:data,claim,priorLease)
-    if(c.action==='botSpeed'||data.botTier&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
+    if(shownext(speed&&prev?.step===data.step?{...data,offset:prev?.offset}:data,claim,priorLease)===false){
+     // A newer concurrent speed/action reply may already have won.
+     if((current.current?.version??0)>(data.version??0))return
+     throw new InvalidSnapshot()
+    }
+    if(speed&&(data.botTier??0)===c.botTier)setError('Bot speed didn’t change. Try again.')
+    if(speed||data.botTier&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
    setOffline(false)
    return true
   }catch(e){
-   if(owner.current!==ticket||prev&&(current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch))return
+   if(expired())return
    if(!(e instanceof RequestError)||e.status>=500){
     if(prev&&!revoked.current)setOffline(true)
     else setError('Connection interrupted. Try again.')
@@ -351,7 +363,7 @@ function Game(){
     }catch{}
    }
    const muted=read('mute')==='1'
-   const disposeAudio=audio.mount(!muted,savedVolume())
+   const disposeAudio=audio.mount(!muted,savedVolume(),setAudioReady)
    const visibility=()=>{
     debug('visibilitychange',document.visibilityState)
     if(document.hidden){void session?.flush();void store?.flush()}
@@ -558,7 +570,7 @@ function Game(){
    const started=performance.now()
    const read=inFlight=new AbortController()
    try{
-    if(!lock.current&&!document.hidden){
+    if((recover||!lock.current)&&!document.hidden){
      // All fast-forward tiers use the same recovery budget for a stalled read.
      const fastPoll=!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier
      const pollTimeout=fastPoll?(failures?4500:fastReadMs):undefined
@@ -566,10 +578,10 @@ function Game(){
      const data=await request(rejoin?{action:'rejoin',code:old.code,leaseEpoch:old.leaseEpoch,prefs:preferences.current?.reactions}:
       {code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
        action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,pollTimeout)
-     if(inFlight===read&&!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
+     if(inFlight===read&&!stop&&(rejoin||!lock.current)&&seq===sequence.current&&current.current===old&&!revoked.current){
       if(data.code){
        if(rejoin&&data.me!==old.me)throw new InvalidSnapshot()
-       shownext(data,rejoin)
+       if(shownext(data,rejoin)===false)throw new InvalidSnapshot()
        full=false;recover=false
       }else if(data.same&&data.version===old.version&&data.leaseEpoch===old.leaseEpoch&&data.offset!=null){
        const previous=old
@@ -583,7 +595,7 @@ function Game(){
      }
     }
    }catch(e){
-    if(inFlight!==read||stop||seq!==sequence.current||current.current!==old||lock.current||revoked.current)return
+    if(inFlight!==read||stop||seq!==sequence.current||current.current!==old||(!recover&&lock.current)||revoked.current)return
     if(e instanceof RequestError&&e.superseded){supersede();return}
     if(e instanceof RequestError&&([403,404,410,422].includes(e.status)||old.spectator&&e.status===400)){
      if(!old.spectator)rooms.current!.drop(roomCode,e.status===410)
@@ -678,7 +690,7 @@ function Game(){
   reset()
  }
  const close=()=>show('')
- const input={onKeyDownCapture:stopRepeat,onChangeCapture:(e:React.FormEvent)=>{
+ const input={onPointerDownCapture:showPress,onKeyDownCapture:stopRepeat,onChangeCapture:(e:React.FormEvent)=>{
   if(e.target instanceof HTMLSelectElement&&!e.target.matches(':disabled,[aria-disabled="true"]'))audio.effect('toggle')
  },onClickCapture:(e:React.MouseEvent)=>{
   guard(e)
@@ -703,8 +715,8 @@ function Game(){
   {error&&<p role="alert">{error}</p>}
  </section></main>
  const saveVolume=(level:number)=>{audio.setVolume(level);save('volume',String(level));setVolume(level)}
- const audible=sound&&volume>0
- const soundControls={sound:audible,toggle:()=>{
+ const soundControls={sound:sound&&volume>0&&audioReady,toggle:()=>{
+  const audible=sound&&volume>0&&audio.ready
   if(volume===0)saveVolume(1)
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
@@ -716,7 +728,7 @@ function Game(){
   {!r?home&&!resume?<Landing taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} savingSetup={!blocked&&['pack','revive','curse','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} hudTier={hudTier} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} savingSetup={!blocked&&['pack','revive','curse','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable}/>}>

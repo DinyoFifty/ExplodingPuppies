@@ -14,6 +14,7 @@
  --table-edge:rgb(var(--surface-rgb));--table-dots:radial-gradient(circle,#04192a5c 1.25px,transparent 1.5px) center / 6px 6px}
 html,body{min-height:100%;margin:0;background:var(--table-edge) var(--table-dots)}
 button,input,select{font:inherit;color:inherit;outline-offset:4px}
+input,summary,select,[role=button]{touch-action:manipulation}
 button{background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;font-weight:900;transition:transform .14s var(--motion-ease);user-select:none}
 button:disabled{cursor:default}
 button:focus-visible,summary:focus-visible{outline:3px solid #ff7744;outline-offset:3px}
@@ -92,7 +93,7 @@ input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:
 .start:disabled[data-saving-setup]{opacity:1}
 .gold{background:#ffca35!important;color:var(--ink)}.mint{background:#56dcc9!important;color:var(--ink)}.plain{background:#fffaf0;color:var(--ink)}
 .big:not(:disabled):hover,.circle:hover,.pill:not(:disabled):hover,.option:not(:disabled):hover{transform:translateY(-2px);filter:brightness(1.04)}
-.big:active:not(:disabled),.circle:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px var(--ink)}
+.big:active:not(:disabled),.circle:active:not(:disabled){transform:translateY(2px)}
 .warning{color:#a32822;margin-top:8px}.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:var(--cream);box-shadow:0 4px 0 var(--ink);border:var(--stroke);padding:12px 22px;border-radius:14px;z-index:30;min-width:260px;text-align:center}
 .connecting{margin:auto;width:min(78vw,350px);color:var(--cream);text-align:center}.connecting p{margin:28px auto}
 @keyframes pop{0%{opacity:.22;transform:translateY(4px) scale(.955)}72%{transform:scale(1.015)}100%{transform:none}}
@@ -327,7 +328,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  main{padding:0 14px 22px}.nav{padding:14px 0 7px}.glass{font-size:.91rem;height:39px;padding:0 12px;border-radius:12px;gap:6px}
  .glass svg{width:18px;height:18px}.navgroup{gap:6px}.glass.sound,.glass[aria-label="How to play"]{width:39px}
  .landing{display:flex;flex-direction:column;gap:10px;padding:4px 0 14px}
- .hero{width:min(60vw,29vh,254px);width:min(60vw,29svh,254px);z-index:2}.hero img{transform:rotate(-2deg);filter:drop-shadow(0 4px 0 #061c3080)}
+ .hero{z-index:2}.hero img{transform:rotate(-2deg);filter:drop-shadow(0 4px 0 #061c3080)}
  .playerRange{font-size:.98rem;margin-top:12px;gap:7px}.playerRange svg{width:17px;height:17px}
  .entry{width:min(100%,385px);padding:19px 21px 24px}
  .paper{border-radius:23px;border-width:3px;box-shadow:inset 0 2px 0 #fff9,inset 0 -5px 0 #e9c691,0 6px 0 var(--ink),0 20px 32px #02142335}
@@ -355,7 +356,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  .focuscard{grid-template-columns:min(30vw,112px) 1fr;gap:13px}.focuscard p{font-size:.96rem}.option{padding:8px 7px}.many .option{font-size:.9rem;gap:5px}.results .pup{width:25px}.finish{padding:18px 14px 23px}
 }
 @media(max-width:370px){.navgroup{gap:4px}.glass{font-size:.82rem;padding:0 8px}.picker{margin:6px auto}.entry{padding:15px 16px 21px}.rack{gap:12px 8px}.inhand{width:calc((100% - 18px)/3)}.topdeck .back{padding:7%}.tableactions{width:102px}.playerRange{display:none}}
-@media(max-height:750px) and (max-width:735px){.hero{width:min(47vw,23svh)}.playerRange{display:none}.entry{padding-top:15px}.picker{margin:5px auto}.nav{padding-top:9px}.portrait{width:82px}}
+@media(max-height:750px) and (max-width:735px){.playerRange{display:none}.entry{padding-top:15px}.picker{margin:5px auto}.nav{padding-top:9px}.portrait{width:82px}}
 @media(min-width:736px) and (max-height:770px){.nav{padding-top:14px}.turnline{padding:10px 14px}.hero{max-width:60vh}.entry{padding:22px 28px 28px}.picker{margin:11px auto}.tableplayers{padding-top:0}.felt{padding:20px 0}.landing{padding-bottom:16px}section.lobby{padding:8px 0}.switch{padding:9px 0}.stack{width:102px}.inhand{max-width:112px}.handtitle{margin-top:10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 
@@ -567,14 +568,27 @@ main:is(.play:has(.board),.lobby) .nav::before{
  /* Keep the dots sharp over the glass, including behind the safe area. */
  main:is(.play:has(.board),.lobby) .nav::before{background:var(--table-dots) var(--hud-glass);-webkit-backdrop-filter:var(--hud-blur);backdrop-filter:var(--hud-blur)}
 }
-.botSpeed{height:44px;gap:8px;padding:0 10px;border:2px solid var(--hud-control-border);border-radius:14px;background:var(--hud-control);color:var(--paper);box-shadow:0 3px var(--ink)}
-.botSpeed:not(:disabled):hover{background:#12465a}
-.botSpeed svg{width:61px;fill:var(--hud-control);stroke:var(--hud-control-stroke);stroke-width:3.5;stroke-linejoin:round}
-.botSpeed path{transition:none}
-.botSpeed .lit{fill:var(--gold);stroke:#fff1ad}
-.botSpeed span{font:1.1rem/1 var(--display);min-width:60px;text-align:left}
-.botSpeed small{font:900 .7rem/1.25 Nunito,sans-serif;color:var(--aqua);text-transform:uppercase;letter-spacing:.04em}
-.play .actionDock,.play .stealNotice{top:calc(70px + var(--safe-top))}
+/* Keep the five room actions together. Only speed gets the remaining space. */
+.nav:has(.roomid){justify-content:flex-start;gap:6px}
+.nav:has(.roomid) .navgroup{display:contents}
+.botSpeed{
+ margin-left:auto;flex:none;width:156px;display:grid;align-items:center;
+ grid-template-columns:44px minmax(0,1fr) 44px;grid-template-rows:44px 6px;
+ gap:1px 0;padding-bottom:4px;border:2px solid var(--hud-control-border);border-radius:14px;
+ background:var(--hud-control);color:var(--gold);box-shadow:0 2px var(--ink)
+}
+.botSpeed button{width:44px;height:44px;color:var(--ink)}
+.botSpeed button span{
+ width:31px;height:31px;display:grid;place-items:center;background:var(--cream);
+ border-radius:9px;box-shadow:0 2px #9f662f;font:900 22px/1 Nunito,sans-serif
+}
+.botSpeed button[aria-disabled=true] span{opacity:.4;box-shadow:none}
+.botSpeed strong{justify-self:center;pointer-events:none;text-transform:uppercase;font:1rem/1 var(--display)}
+.speedCount{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.speedBar{grid-column:1/-1;display:flex;gap:6px;margin-inline:6px}
+.speedBar i{flex:1;background:#73361f;border-radius:4px;overflow:hidden}
+.speedBar b{display:block;height:6px;background:#ffaf78;transform-origin:left;transition:transform 140ms ease-out}
+.play .actionDock,.play .stealNotice{top:calc(4px + var(--hud-height))}
 .play .reactionBar{scroll-margin-top:calc(76px + var(--safe-top))}
 .play .shade{padding-top:74px}
 .play .modal{max-height:calc(100dvh - 94px)}
@@ -585,10 +599,7 @@ main:is(.play:has(.board),.lobby) .nav::before{
 .revealNotice small{color:var(--teal);display:flex;align-items:center;gap:4px}
 .revealNotice strong{font-size:1.12rem}
 @media(max-width:735px),(max-width:960px) and (orientation:landscape){
- .play:has(.botSpeed) .nav{gap:4px}
- .botSpeed{padding:0 6px;border-radius:12px}
- .botSpeed svg{width:52px}
- .botSpeed span,.play .nav:has(.botSpeed) .hideSm{display:none}
+ .play .nav:has(.botSpeed) .hideSm{display:none}
 }
 @media(max-width:735px){
  main:is(.play:has(.board),.lobby){--hud-inset:14px}
@@ -629,8 +640,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   height:100dvh;min-height:0;overflow:visible;padding-bottom:var(--safe-bottom)
  }
  main.home .nav{flex:none}
- main.home :is(.nav,.landing){translate:var(--keyboard-shift,none)}
- main.home .inbox{scroll-margin-block:12px 72px}
+ main.home .entry{overflow-anchor:none;scroll-padding-block:12px 16px}
+ main.home .inbox input{font-size:max(16px,1.06rem)}
  /* Paint through the mobile viewport, including the area beyond the hand. */
  html:has(main.play,main.lobby,main.end){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
  body:has(main.play,main.lobby,main.end){background:transparent}
@@ -657,13 +668,11 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main.home .dots{mask-image:none}
   /* Continue the dotted glass above the fixed controls under Safari's status bar. */
   main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
-  /* Use a distinct alignment point when switching from the room HUD to
-     the full-bleed title. Let Safari pan to an input without snapping back. */
-  html:has(main.home .landing){--menu-top:96px}
-  html:has(main.home .entry input:focus){scroll-snap-type:none}
-  body:has(main.home .scene){
-   padding-block:var(--menu-top) var(--toolbar)
-  }
+  /* Keep the background under Safari chrome without a scroll-snap target
+     on the entry screen. The visual viewport contains the interactive area. */
+  html:has(main.home .landing){scroll-snap-type:none}
+  html:has(main.home .landing)::before{content:none}
+  main.home:has(.landing) .scene{inset:-100px 0 calc(-1 * var(--toolbar));min-height:100lvh}
   :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
    height:calc(100dvh + var(--menu-top) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
@@ -701,7 +710,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    height:calc(100dvh + var(--toolbar));padding-bottom:calc(var(--sheet-bottom) + var(--toolbar))
   }
  }
- main.play .inhand{scroll-margin-block:calc(70px + var(--safe-top)) var(--tray-space,0px)}
+ main.play .inhand{scroll-margin-block:calc(4px + var(--hud-height)) var(--tray-space,0px)}
 }
 @media(min-width:736px){
  main.home:has(.landing){height:100dvh;min-height:0}
@@ -713,31 +722,66 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 }
 @media(max-width:735px){
  main{--gutter:14px}
- /* The logo takes the remaining space after the saved room and controls.
-    Only the form can scroll on very short screens or with enlarged text. */
+ /* Both forms reserve the same emblem. Only the entry card scrolls. */
  .landing{flex:1 1 0;min-height:0;justify-content:center;padding-bottom:0;container-type:size}
- .landing .hero{display:flex;flex-direction:column;min-height:0}
- .landing h1{min-height:0;width:100%;aspect-ratio:1}
- .landing .logoArt,.landing .logoFallback{height:100%}
- .landing .playerRange{flex:none;white-space:nowrap}
- .landing .entry{
-  flex:none;margin-bottom:14px;max-height:calc(100% - 24px);
-  overflow-y:auto;overscroll-behavior-y:contain
+ main.home{--emblem:min(54vw,26svh,242px)}
+ main.home .connecting .logoArt{width:var(--emblem);max-width:100%;margin:auto}
+ .landing .hero{
+  display:block;flex:none;flex-shrink:0;width:var(--emblem);max-width:100%;
+  height:auto;animation:none
  }
+ .landing h1,.landing .logoArt,.landing .logoFallback,.landing .logoArt img{
+  width:100%;max-width:100%;height:auto;aspect-ratio:1;object-fit:contain
+ }
+ .landing .playerRange{white-space:nowrap}
+ .landing .entry{
+  flex:0 1 auto;min-height:0;margin-bottom:14px;max-height:100%;
+  overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom
+ }
+ .entry:has(.goBack){padding-block:12px 18px}
+ .entry:has(.goBack) .picker{margin-block:4px}
+ .entry:has(.goBack) label{margin-block:7px 3px}
+ .entry:has(.goBack) .fine{margin-block:2px}
+ .entry:has(.goBack) .big{margin-top:10px}
  @container (height < 600px){
   .savedGames{margin-bottom:8px;padding-bottom:8px}
   .savedRow{padding-block:4px}
   .savedRow .pup{width:36px}
   .savedGames summary{padding-top:8px}
  }
+ @container (height < 555px){
+  .landing .entry{padding-block:8px 13px;margin-bottom:8px}
+  .entry .portrait{width:64px}
+  .landing .entry .picker{margin-block:2px}
+  .landing .entry label{margin-block:4px 2px}
+  .entry .inbox{min-height:44px}
+  .entry .big{min-height:44px;padding-block:7px}
+ }
  @container (height < 535px){
   .entry:has(.savedGames){padding-block:12px 18px}
   .entry:has(.savedGames) .portrait{width:68px}
  }
  @container (height < 480px){
-  .landing .hero{display:none}
-  .landing .entry{max-height:calc(100% - 14px)}
+  .landing .playerRange{display:none}
+  .landing .entry{margin-bottom:8px}
  }
+}
+@media(max-width:735px) and (max-height:750px){
+ main.home{--emblem:min(47vw,23svh)}
+}
+@media(max-width:735px) and (max-height:620px){
+ .landing{gap:5px}
+ main.home{--emblem:min(42vw,20svh)}
+ .entry .portrait{width:68px}
+ .entry .picker{margin-block:4px}
+ .entry .big{margin-top:9px}
+}
+/* Keep the input and its focus ring in the form even with the accessory
+   bar open. The full-size emblem can extend behind the fixed navigation. */
+@media(max-width:735px) and (orientation:portrait){
+ main.home[data-keyboard]:has(.landing){padding-bottom:8px}
+ main.home[data-keyboard] .landing{justify-content:flex-end;overflow:clip}
+ main.home[data-keyboard] .entry{min-height:min(132px,calc(100% - 8px))}
 }
 /* Phone landscape keeps the hero outside the scrollable form. */
 @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
@@ -771,6 +815,13 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .entry:has(.savedGames,.savedRetry) .picker{grid-row:3/5}
  .entry:has(.savedGames,.savedRetry) .breedName{grid-row:5}
  .entry:has(.savedGames) .savedRetry{grid-row:auto}
+}
+@media(max-width:735px),(any-pointer:coarse){
+ main.home:has(.landing){
+  position:fixed;inset:var(--visible-top,0px) 0 auto;
+  height:min(100dvh,var(--visible-height,100dvh));
+  padding-bottom:max(8px,var(--safe-bottom))
+ }
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}
@@ -951,7 +1002,6 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
  .handtitle{flex-wrap:wrap}
  .handtitle h3{white-space:nowrap}
  .nav:has(.roomid){gap:5px}
- .nav:has(.roomid) .navgroup{gap:5px}
  .reactionTray .reactChoices{flex-wrap:wrap}
  .rack{row-gap:16px}
  .prefline select,.prefs select{font-size:16px}
@@ -959,23 +1009,36 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
  .modal:has(.prefs){scroll-padding-bottom:calc(88px + var(--safe-bottom))}
 }
 @media(max-width:425px){
- .play:has(.botSpeed) .nav{gap:5px}
- .play:has(.botSpeed) .navgroup{gap:5px}
- .play:has(.botSpeed) .botSpeed{padding-inline:3px}
- .play:has(.botSpeed) .botSpeed svg{width:42px}
  :is(.play:has(.board),main.lobby) .nav .roomid{font-size:.84rem;padding-inline:2px}
  .prefline{display:grid;grid-template-columns:26px minmax(0,1fr)}
  .prefline select{grid-column:1/-1;width:100%}
 }
 @media(max-width:382px){
- .play:has(.botSpeed) .nav,.play:has(.botSpeed) .navgroup{gap:4px}
  :is(.play:has(.board),main.lobby) .nav .roomid{font-size:clamp(11px,calc(10vw - 25px),13px);letter-spacing:0}
  .handtitle .glass{padding-inline:6px}
  .orderline .move{gap:4px}
 }
-@media(max-width:359px){
- .play:has(.botSpeed) .nav .roomid{width:44px;font-size:0;gap:0}
- .play:has(.botSpeed) .nav .roomid svg{display:block}
+@media(max-width:540px){
+ main.play:has(.board):has(.botSpeed){--hud-inset:clamp(4px,calc(10vw - 33px),14px)}
+ .play .nav:has(.botSpeed){gap:clamp(2px,calc(5vw - 16px),5px)}
+ .play .nav:has(.botSpeed) .exitButton span,.play .nav:has(.botSpeed) .roomid svg{display:none}
+ .play .nav:has(.botSpeed) .glass:not(.roomid){padding:0;width:44px}
+ /* A wide seven-letter code must fit alongside both 44px speed targets. */
+ main.play:has(.board) .nav:has(.botSpeed) .roomid{
+  flex:none;letter-spacing:0;padding:0 4px;
+  font:900 clamp(12px,calc(5vw - 6.75px),15px)/1 ui-monospace,Menlo,monospace
+ }
+ .botSpeed{width:clamp(106px,calc(50vw - 85px),138px)}
+ .botSpeed strong{font-size:clamp(10px,calc(5vw - 9.5px),14px)}
+ .botSpeed button:first-child{justify-content:flex-start;padding-left:4px}
+ .botSpeed button:last-of-type{justify-content:flex-end;padding-right:4px}
+ .botSpeed button span{width:clamp(24px,calc(6vw + 1px),30px)}
+}
+@media(max-width:371px){
+ main.play:has(.board):has(.botSpeed){--hud-height:calc(123px + var(--safe-top))}
+ main.play:has(.board) .nav:has(.botSpeed){flex-wrap:wrap;justify-content:center;gap:5px;padding-block:calc(4px + var(--safe-top)) 5px}
+ .botSpeed{width:100%;margin:0}
+ .botSpeed strong{font-size:1rem}
 }
 
 @media(max-width:345px){

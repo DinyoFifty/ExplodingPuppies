@@ -1,7 +1,7 @@
 'use client'
 import {memo,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
-import {revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
+import {revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
 import {createPortal} from 'react-dom'
 import {Header,Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
@@ -339,7 +339,7 @@ function useActivityView(r:View){
   if(fast)setSample(newest.current)
  },[fast,r.match])
  const pending=fast&&sample!==r
- useEffect(()=>{
+ useLayoutEffect(()=>{
   if(!pending)return
   const timer=window.setTimeout(()=>setSample(newest.current),300)
   return ()=>window.clearTimeout(timer)
@@ -526,19 +526,33 @@ export const Reveals=memo(function Reveals({r}:{r:View}){
    <Reveal key={note.seq+':'+note.revealUntil} note={note} now={r.now} revive={r.revive}/>)}
  </div>
 })
-function BotSpeed({r,send,busy,tier}:Props&{tier:number}){
- const pace=botPaces[tier]??botPaces[0]
- const next=botPaces[(tier+1)%botPaces.length]??botPaces[0]
- const control=canChangeSpeed(r,r.me)
- const caption=control?'Bot speed':'Host only'
- const action=control?'Tap for '+next.name.toLowerCase()+' speed.':'Only the host can change bot speed.'
- return <button type="button" className="botSpeed" aria-label={caption+' '+pace.name+'. '+action} title={'Bot speed: '+pace.name+'. '+action}
-   disabled={busy||!control} onClick={()=>send({action:'botSpeed',match:r.match,v:String(tier)})}>
-   <svg viewBox="0 0 78 38" aria-hidden="true">
-    {[2,1,0].map(i=><path key={i} className={i<tier?'lit':''} transform={'translate('+i*22+' 0)'} d="M3 3 31 19 3 35Z"/>)}
-   </svg>
-   <span aria-live="polite"><small>{caption}</small>{' '}{pace.name}</span>
- </button>
+function BotSpeed({r,send,busy}:Props){
+ const tier=r.botTier??0,index=speedIndex(tier)
+ const name=botPaces[tier].name,control=canChangeSpeed(r,r.me)
+ const bar=useRef<HTMLDivElement>(null)
+ function button(change:'+'|'-',label:string){
+  const atLimit=stepSpeed(tier,change)===tier
+  return <button type="button" aria-label={label+' bot speed'} disabled={busy||!control}
+   aria-disabled={atLimit||busy||!control} onClick={()=>{
+    if(atLimit){
+     const el=bar.current
+     if(el&&!el.closest('.calm')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      for(const animation of el.getAnimations())animation.cancel()
+      el.animate([{opacity:1},{opacity:.35},{opacity:1}],{duration:140})
+     }
+     return
+    }
+    void send({action:'botSpeed',match:r.match,botTier:tier,v:change})
+   }}><span aria-hidden="true">{change==='-'?'−':'+'}</span></button>
+ }
+ return <div className="botSpeed" role="group" aria-label={control?'Bot speed':'Bot speed, host only'}>
+   {button('-','Decrease')}
+   <strong aria-live="polite" aria-atomic="true">{name}<span className="speedCount"> {index+1} of 3</span></strong>
+   {button('+','Increase')}
+   <div className="speedBar" ref={bar} aria-hidden="true">
+    {[0,1,2].map(i=><i key={i}><b style={{transform:'scaleX('+(i<=index?1:0)+')'}}/></i>)}
+   </div>
+ </div>
 }
 // The rack owns the listeners. These children only depend on visible card
 // properties, so a new transport snapshot never replaces a live gesture.
@@ -575,12 +589,12 @@ const DiscardFace=memo(function DiscardFace({card,revive,ultra}:{card:Key;revive
 })
 
 type TableProps=Props&{effect:GameAudio['effect'];motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
-type BoardProps=TableProps&{hudTier?:number;speedPending:boolean;sound:boolean;toggle:()=>void}
-export function Board({sound,toggle,speedPending,hudTier,...table}:BoardProps){
+type BoardProps=TableProps&{speedPending:boolean;sound:boolean;toggle:()=>void}
+export function Board({sound,toggle,speedPending,...table}:BoardProps){
  const {r,show,send,busy}=table
  return <>
  <Header room={r} show={show} sound={sound} toggle={toggle}>
-  {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} tier={hudTier??r.botTier??0} send={send} busy={busy||speedPending}/>}
+  {(canChangeSpeed(r,r.me)||botsRemaining(r))&&<BotSpeed r={r} send={send} busy={busy||speedPending}/>}
  </Header>
  <Table {...table}/>
  </>

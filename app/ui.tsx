@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 'use client'
-import {useState,useEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
+import {useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath} from '../game/build'
 import {diagnostic} from './transport'
@@ -76,8 +76,8 @@ export function Header({room,sound,toggle,show,children}:{children?:ReactNode;ro
  {room&&<button className="glass" onClick={()=>show('help')} aria-label="How to play"><BookOpen/></button>}
  <button className="glass" onClick={()=>show('stats')} aria-label="My stats"><Trophy/><span className={room?'hideSm':''}> My stats</span></button>
  <button className="glass sound" onClick={toggle} title={sound?'Mute sounds':'Enable sounds'} aria-label={sound?'Mute sounds':'Enable sounds'}>{sound?<Volume2/>:<VolumeX/>}</button>
- {children}
- </div></header>
+ </div>
+ {children}</header>
 }
 export {Modal} from './modal'
 function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean}){
@@ -107,44 +107,51 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  const full=used.length>=capacity()
  function rename(nickname:string){setName(nickname);edit({nickname});setWarn('')}
  const nameBox=useRef<HTMLInputElement>(null)
- useEffect(()=>{
-  const main=nameBox.current?.closest('main')
+ const landing=useRef<HTMLElement>(null)
+ useLayoutEffect(()=>{
+  const main=landing.current?.closest('main'),form=landing.current?.querySelector('form')
   const viewport=window.visualViewport
-  if(!main||!viewport)return
-  // Safari normally pans the field into view. Compensate only for the
-  // remaining overlap, including the keyboard accessory bar.
-  let lift=0,frame=0
+  if(!main||!form||!viewport)return
+  let frame=0,restingScroll:number|undefined
+  const lifecycle=new AbortController()
+  const options={signal:lifecycle.signal,passive:true}
+  // Keep Safari's pan separate from form scrolling. Only reveal the part of
+  // the field still outside the form, never scroll the document on focus.
+  const reset=()=>{
+   main.style.removeProperty('--visible-height')
+   main.style.removeProperty('--visible-top')
+   main.removeAttribute('data-keyboard')
+  }
   const update=()=>{
+   if(document.hidden||viewport.scale!==1||!viewport.height){reset();return}
+   main.toggleAttribute('data-keyboard',viewport.height<window.innerHeight-80)
+   main.style.setProperty('--visible-height',Math.floor(viewport.height)+'px')
+   main.style.setProperty('--visible-top',Math.max(0,viewport.offsetTop)+'px')
    const input=document.activeElement
-   let next=0
-   if(input instanceof HTMLInputElement&&main.contains(input)&&viewport.scale===1&&
-      viewport.height<main.clientHeight-80){
-    const bottom=input.getBoundingClientRect().bottom+lift
-    next=Math.max(0,Math.ceil(bottom+72-viewport.height-viewport.offsetTop))
+   if(input instanceof HTMLInputElement&&form.contains(input)){
+    restingScroll??=form.scrollTop
+    const field=input.getBoundingClientRect(),box=form.getBoundingClientRect()
+    const top=box.top+12,bottom=box.bottom-16
+    if(field.bottom>bottom)form.scrollTop+=Math.ceil(field.bottom-bottom)
+    else if(field.top<top)form.scrollTop-=Math.ceil(top-field.top)
+   }else if(restingScroll!=null){
+    form.scrollTop=restingScroll
+    restingScroll=undefined
    }
-   if(next===lift)return
-   lift=next
-   if(lift)main.style.setProperty('--keyboard-shift',`0 -${lift}px`)
-   else main.style.removeProperty('--keyboard-shift')
   }
   const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update)}
-  const lifecycle=new AbortController()
-  for(const event of ['pageshow','resize','orientationchange','focus','blur'])
-   window.addEventListener(event,schedule,{signal:lifecycle.signal})
-  document.addEventListener('visibilitychange',schedule,{signal:lifecycle.signal})
-  viewport.addEventListener('resize',schedule)
-  viewport.addEventListener('scroll',schedule)
-  main.addEventListener('focusin',schedule)
-  main.addEventListener('focusout',schedule)
-  return()=>{
-   lifecycle.abort()
-   cancelAnimationFrame(frame)
-   viewport.removeEventListener('resize',schedule)
-   viewport.removeEventListener('scroll',schedule)
-   main.removeEventListener('focusin',schedule)
-   main.removeEventListener('focusout',schedule)
-   main.style.removeProperty('--keyboard-shift')
-  }
+  const wake=()=>{cancelAnimationFrame(frame);update();schedule()}
+  for(const event of ['resize','orientationchange','focus','blur'])
+   window.addEventListener(event,schedule,options)
+  window.addEventListener('pageshow',wake,options)
+  window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);reset()},options)
+  document.addEventListener('visibilitychange',wake,options)
+  viewport.addEventListener('resize',schedule,options)
+  viewport.addEventListener('scroll',schedule,options)
+  form.addEventListener('focusin',schedule,options)
+  form.addEventListener('focusout',schedule,options)
+  update()
+  return()=>{lifecycle.abort();cancelAnimationFrame(frame);reset()}
  },[])
  const lookup=useRef(taken)
  useEffect(()=>{
@@ -167,12 +174,12 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   if(playing){send({action:'rejoin',code});return}
   if(full)return
   const nickname=limitName((nameBox.current?.value??name).trim())
-  if(!nickname){setWarn('Enter a name or roll the dice.');nameBox.current?.focus();return}
+  if(!nickname){setWarn('Enter a name or roll the dice.');nameBox.current?.focus({preventScroll:true});return}
   if(join&&!validRoomCode(code)){setWarn('Enter the 7-character room code. Codes skip I, O, 0 and 1.');return}
   if(nickname!==name.trim())rename(nickname)
   setWarn('');send({action:join?'join':'create',name:nickname,dog,code:join?code:undefined})
  }
- return <section className="landing">
+ return <section ref={landing} className="landing">
   <div className="hero"><h1><Logo/></h1>
    <div className="playerRange"><span/><UsersRound size={22}/>2–10 players<span/></div>
   </div>
@@ -301,7 +308,7 @@ export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:st
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
   <div className="paper rules" aria-busy={savingSetup}>
-   <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/>{size} cards</button></div>
+   <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/><span aria-live="polite">{size} cards</span></button></div>
    <div className="tag">Zombie Puppies · Base deck</div>
    <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} disabled={locked} saving={savingSetup} click={()=>send({action:'revive'})}><CardArt k="zombie"/></Switch>
    <div className="tag">Expansions</div>

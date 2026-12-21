@@ -17,9 +17,13 @@ const effects={
 export class GameAudio{
  private ctx?:AudioContext
  private master?:GainNode
- private voices=new Map<OscillatorNode,{release:()=>void;gain:AudioParam;start:number;ending:boolean}>()
+ private voices=new Map<OscillatorNode,{release:()=>void;gain:AudioParam;start:number;end:number;ending:boolean}>()
+ private idle:GainNode[]=[]
+ private clock?:{at:number;time:number}
+ private onReady?:(ready:boolean)=>void
+ private attempt=''
  private nextBotCue=0
- private cooldown=new Map<keyof typeof effects,number>()
+ private cooldown=new Map<string,number>()
  private hooks?:AbortController
  private active=false
  private unmount?:()=>void
@@ -32,20 +36,27 @@ export class GameAudio{
  private volume=1
  private pending?:{at:number;play:()=>void}
 
- mount(enabled:boolean,volume=1){
+ get ready(){
+  return this.active&&this.enabled&&!this.hidden&&this.volume>0&&
+   (!!this.master&&this.ctx?.state==='running'&&!this.stalled()||!!this.media&&!this.media.muted&&!this.unlocking)
+ }
+ mount(enabled:boolean,volume=1,onReady?:(ready:boolean)=>void){
   if(this.unmount)return this.unmount
   this.active=true
+  this.onReady=onReady
   this.enabled=enabled
   this.setVolume(volume)
   document.addEventListener('visibilitychange',this.visibility)
   window.addEventListener('pagehide',this.suspend)
   window.addEventListener('pageshow',this.visibility)
   this.hidden=document.hidden
+  this.onReady?.(this.ready)
   this.arm()
   const cleanup=()=>{
    if(this.unmount!==cleanup)return
    this.unmount=undefined
    this.active=false
+   this.onReady=undefined
    document.removeEventListener('visibilitychange',this.visibility)
    window.removeEventListener('pagehide',this.suspend)
    window.removeEventListener('pageshow',this.visibility)
@@ -61,10 +72,20 @@ export class GameAudio{
   this.unlocking=false
   this.cancel()
   this.hooks?.abort()
+  this.clock=undefined
+  this.onReady?.(false)
+  const ctx=this.ctx
+  if(ctx&&ctx.state!=='closed'&&ctx.suspend){
+   void ctx.suspend().catch(()=>debug('AudioContext','suspend failed'))
+  }
  }
  private visibility=()=>{
   if(document.hidden)this.suspend()
-  else if(this.hidden){this.hidden=false;this.arm()}
+  else{
+   const returning=this.hidden
+   this.hidden=false
+   this.restore(returning)
+  }
  }
  private arm=()=>{
   if(!this.active||!this.enabled||this.hidden||document.hidden)return
@@ -75,29 +96,66 @@ export class GameAudio{
    window.addEventListener(event,this.unlock,opts)
  }
  private unlock=(e:Event)=>{
-  // Some touch browsers grant activation only at touchend. An earlier
-  // suspended resume must not block the first permitted gesture.
-  if(e.type==='pointerdown'&&(e as PointerEvent).pointerType==='touch')return
+  // The speaker handles its own activation. A capture-phase unlock must
+  // never turn a request for sound into a mute on the subsequent click.
+  if((e.target as Element|null)?.closest?.('.sound'))return
   if(e.type==='touchstart'&&window.navigator?.userActivation?.isActive===false)return
-  void this.resume()
+  if(this.ready)return
+  void this.resume(e.type)
+ }
+ private stalled(){
+  const ctx=this.ctx
+  if(!ctx||ctx.state!=='running')return false
+  const at=performance.now()
+  if(!this.clock||ctx.currentTime!==this.clock.time)this.clock={time:ctx.currentTime,at}
+  return at-this.clock.at>500
  }
  private unlocked(){
-  this.hooks?.abort()
+  this.unlocking=false
+  this.onReady?.(this.ready)
   const cue=this.pending
   this.pending=undefined
   if(cue&&performance.now()-cue.at<250)cue.play()
  }
- private async resume(){
-  if(!this.active||!this.enabled||this.hidden||document.hidden)return
-  if(this.unlocking)return
+ // Reconnects can restore the same step without producing a new game cue.
+ // Reattach the output once, even when WebKit still reports "running".
+ restore(returning=false){
+  if(!this.active||!this.enabled||this.hidden||document.hidden||!this.volume)return
+  this.arm()
+  const ctx=this.ctx
+  if(!ctx){this.onReady?.(this.ready);return}
+  if(this.stalled()||ctx.state==='closed'||!this.master){
+   this.dispose()
+   this.arm()
+  }else{
+   this.prune(ctx.currentTime)
+   // Connecting an existing edge is idempotent and avoids a gap mid-note.
+   try{this.master.connect(ctx.destination)}
+   catch{
+    debug('AudioContext','output detached')
+    this.dispose()
+    this.arm()
+   }
+   if(!returning&&this.ready){this.onReady?.(true);return}
+  }
+  void this.resume('restore')
+ }
+ private async resume(source:string){
+  if(!this.active||!this.enabled||this.hidden||document.hidden||!this.volume)return
+  // A pre-activation resume can hang forever on iOS. A permitted gesture
+  // supersedes that promise. Later events from the same tap share one try.
+  if(this.unlocking&&source!=='speaker'&&
+     !(source!=='restore'&&this.attempt==='restore')&&
+     !(source==='touchend'&&['pointerdown','touchstart'].includes(this.attempt))&&
+     source!=='pointerdown')return
+  if(this.stalled()){this.dispose();this.arm()}
+  this.attempt=source
   this.unlocking=true
-  const generation=this.generation
+  const generation=++this.generation
   try{
    const Context=window.AudioContext??(window as Window & {webkitAudioContext?:typeof AudioContext}).webkitAudioContext
    if(!Context){
-    this.hooks?.abort()
-    // HTML-only browsers can prime a short local clip on the first gesture.
-    // No asset request or looping silent track.
+    // Prime only on user input. Never substitute HTML audio for blocked Web Audio.
     this.media??=new Audio(softTone())
     this.media.muted=true
     this.mediaLevel()
@@ -111,26 +169,36 @@ export class GameAudio{
    }
    if(!this.ctx||this.ctx.state==='closed'){
     this.stopVoices()
+    this.idle=[]
+    this.clock=undefined
     this.master?.disconnect()
     const ctx=this.ctx=new Context()
     const master=this.master=ctx.createGain()
     master.gain.setValueAtTime(this.volume,ctx.currentTime)
     master.connect(ctx.destination)
-    debug('AudioContext',ctx.state)
     ctx.onstatechange=()=>{
+     if(ctx!==this.ctx||this.hidden)return
      debug('AudioContext',ctx.state)
-     if(ctx!==this.ctx||ctx.state==='running')return
-     this.cancel()
+     if(ctx.state==='running'){this.unlocked();return}
+     this.clock=undefined
+     this.onReady?.(false)
+     this.stopVoices()
      this.arm()
     }
    }
-   const audioCtx=this.ctx
-   await audioCtx.resume()
-   if(generation!==this.generation)return
-   if(audioCtx.state==='running')this.unlocked()
-   else this.arm()
-  }catch{if(generation===this.generation){this.pending=undefined;this.hooks?.abort();this.arm()}}
-  finally{if(generation===this.generation)this.unlocking=false}
+   const ctx=this.ctx
+   await ctx.resume()
+   if(generation!==this.generation||this.ctx!==ctx)return
+   if(ctx.state==='running')this.unlocked()
+   else this.onReady?.(false)
+  }catch{
+   if(generation===this.generation){
+    debug('AudioContext','resume failed')
+    if(this.ctx&&!this.master)this.dispose()
+    this.onReady?.(false)
+    this.arm()
+   }
+  }finally{if(generation===this.generation)this.unlocking=false}
  }
  private mediaLevel(){
   const el=this.media
@@ -163,29 +231,53 @@ export class GameAudio{
    this.media.muted=this.unlocking||this.volume===0
   }
   if(!this.volume)this.cancel()
+  this.onReady?.(this.ready)
  }
  toggle(enabled:boolean,gesture=true){
   this.enabled=enabled
   if(!enabled){this.dispose();return}
   this.arm()
-  if(gesture)void this.resume()
+  if(gesture)void this.resume('speaker')
  }
- cancel(){
+ cancel(fade=false){
   this.pending=undefined
-  this.cooldown.clear()
-  this.stopVoices()
+  if(!fade){this.cooldown.clear();this.nextBotCue=0}
+  this.stopVoices(fade)
   try{this.media?.pause()}catch{}
+ }
+ private prune(now:number){
+  // WebKit may defer onended while the page is frozen.
+  for(const voice of this.voices.values())if(voice.end<=now)voice.release()
+ }
+ private makeSpace(count:number){
+  const remove=this.voices.size+count-12
+  if(remove<=0)return
+  // Reserve the complete cue before scheduling. Otherwise its last note
+  // can steal its own attack when all twelve slots are busy.
+  const now=this.ctx!.currentTime
+  const oldest=[...this.voices].sort(([,a],[,b])=>
+   Number(b.start>=now)-Number(a.start>=now)||a.end-b.end)
+  for(const [osc,voice] of oldest.slice(0,remove)){
+   osc.stop()
+   voice.release()
+  }
  }
  private stopVoices(fade=false){
   const now=this.ctx?.currentTime??0
   for(const [osc,voice] of this.voices){
    if(fade&&voice.ending)continue
-   if(fade&&voice.start<now&&typeof voice.gain.cancelAndHoldAtTime==='function'){
-    // Fade the live note over one short tail. Drop unstarted notes now.
-    voice.gain.cancelAndHoldAtTime(now)
-    voice.gain.linearRampToValueAtTime(0,now+.006)
+   const gain=voice.gain
+   if(fade&&voice.start<now&&voice.end>now&&typeof gain.linearRampToValueAtTime==='function'){
+    // Older WebKit has ramps but no cancelAndHoldAtTime.
+    if(typeof gain.cancelAndHoldAtTime==='function')gain.cancelAndHoldAtTime(now)
+    else{
+     const level=Math.max(0,Math.min(.055,gain.value))
+     gain.cancelScheduledValues(now)
+     gain.setValueAtTime(level,now)
+    }
+    gain.linearRampToValueAtTime(0,now+.006)
     osc.stop(now+.006)
-    voice.ending=true
+    voice.ending=true;voice.end=now+.006
     continue
    }
    try{osc.stop()}catch{}
@@ -203,11 +295,14 @@ export class GameAudio{
   this.scaledClip=false
   this.master?.disconnect()
   this.master=undefined
+  this.idle=[]
+  this.clock=undefined
+  this.onReady?.(false)
   const ctx=this.ctx
   this.ctx=undefined
   if(ctx){
    ctx.onstatechange=null
-   try{void ctx.close().then(()=>debug('AudioContext',ctx.state)).catch(()=>{})}catch{}
+   if(ctx.state!=='closed')void ctx.close().catch(()=>debug('AudioContext','close failed'))
   }
  }
  exit(){this.dispose();this.arm()}
@@ -228,14 +323,29 @@ export class GameAudio{
     if(!this.media.paused)return
     this.media.currentTime=0
     const media=this.media
-    void media.play().catch(()=>{if(this.media===media)this.arm()})
+    void media.play().catch(()=>{
+     if(this.media!==media)return
+     debug('AudioContext','media interrupted')
+     media.muted=true
+     this.onReady?.(false)
+     this.arm()
+    })
     return
    }
-   if(!ctx||!this.master||ctx.state!=='running'){
+   if(!ctx||!this.master||ctx.state!=='running'||this.stalled()){
     // A click can arrive while Safari is still resuming the first gesture.
+    this.onReady?.(false)
     if(this.unlocking)this.pending={at:performance.now(),play:()=>this.chime(notes,fastBot,short)}
     this.arm()
     return
+   }
+   this.prune(ctx.currentTime)
+   if(!short){
+    const key='cue:'+notes.slice(0,12).join(',')
+    const now=performance.now()/1000
+    if(now<(this.cooldown.get(key)??0))return
+    for(const [k,end] of this.cooldown)if(end<=now)this.cooldown.delete(k)
+    this.cooldown.set(key,now+.045)
    }
    if(fastBot){
     if(ctx.currentTime<this.nextBotCue)return
@@ -244,29 +354,34 @@ export class GameAudio{
    }
    // Replace the previous event's remaining notes when a new one arrives.
    if(!short)this.stopVoices(true)
-   for(const [i,hz] of notes.entries()){
-    // Include fading tails in the limit. Peak sum <= 12 × .055 = .66.
-    if(this.voices.size>=12)break
-    const t=ctx.currentTime+i*(short?.gap??.08),osc=ctx.createOscillator(),gain=ctx.createGain()
+   // Include fading tails in the limit. Peak sum <= 12 × .055 = .66.
+   this.makeSpace(Math.min(12,notes.length))
+   for(const [i,hz] of notes.slice(0,12).entries()){
+    const t=ctx.currentTime+i*(short?.gap??.08),osc=ctx.createOscillator(),gain=this.idle.pop()??ctx.createGain()
     const end=t+(short?.length??.18)
     const release=()=>{
-     this.voices.delete(osc)
+     if(!this.voices.delete(osc))return
      osc.onended=null
-     try{osc.disconnect();gain.disconnect()}catch{}
+     osc.disconnect();gain.disconnect()
+     if(this.ctx===ctx&&ctx.state==='running'&&gain.gain.cancelScheduledValues){
+      gain.gain.cancelScheduledValues(0)
+      this.idle.push(gain)
+     }
     }
     osc.onended=release
-    this.voices.set(osc,{release,gain:gain.gain,start:t,ending:false})
+    this.voices.set(osc,{release,gain:gain.gain,start:t,end,ending:false})
     osc.type=short?'triangle':'sine';osc.frequency.value=hz;osc.connect(gain);gain.connect(this.master)
     if(short&&short.length<.07){
      osc.frequency.setValueAtTime(hz,t)
      osc.frequency.exponentialRampToValueAtTime(hz*.55,end)
     }
-    gain.gain.setValueAtTime(.001,t)
+    gain.gain.setValueAtTime(.0001,t)
     gain.gain.exponentialRampToValueAtTime(short ? .036 : .055,t+(short ? .003 : .009))
     gain.gain.exponentialRampToValueAtTime(.0001,end-(short ? .002 : .01))
+    gain.gain.setValueAtTime(0,end)
     osc.start(t);osc.stop(end)
    }
-  }catch{this.cancel();this.arm()}
+  }catch{debug('AudioContext','cue failed');this.dispose();this.arm()}
  }
 }
 

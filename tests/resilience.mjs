@@ -140,12 +140,15 @@ test('Live and scheduled notes share one volume control and include fading tails
  assert.equal(gains[0].dest,destination)
  assert(gains.slice(1).every(g=>g.dest===gains[0]))
  for(let i=0;i<100;i++){
-  now+=.002
-  audio.chime([196,131,740],i%3===0)
+  // Exercise both expired tails and a burst inside a single 6 ms fade.
+  now+=i<75?.002:.0002
+  audio.chime([196+i,131,740],i%3===0)
   audio.effect('react')
   assert(voices.size<=12&&voices.size*peak<1)
  }
  assert.equal(voices.size,12)
+ assert.equal(gains.length,13) // One master, twelve reusable voice gains.
+ assert([...voices].some(osc=>osc.frequency.value===294))
  audio.setVolume(0)
  assert.equal(levels.at(-1),0)
  assert.equal(voices.size,0)
@@ -404,7 +407,7 @@ test('Room reads reject malformed cards, counters, logs and placement bounds',as
  assert(validView(v))
  assert(validView({...v,schemaVersion:1}))
  assert(validView({...view(r,null,123),version:1}))
- for(const delta of [{pile:-1},{discard:NaN},{debt:Infinity},{botTier:4},{cues:[null]},{log:[{}]},
+ for(const delta of [{pile:-1},{discard:NaN},{debt:Infinity},{botTier:4},{combos:1},{quick:'true'},{packs:['bark','bark']},{cues:[null]},{log:[{}]},
   {schemaVersion:99},{layout:{}},{legal:[]},{legal:v.hand.map(()=>1)},{players:[v.players[0],v.players[0]]},
   {packs:['unknown']},{direction:0},{pending:{n:1,cards:[],until:123}},
   {log:[{seq:1,text:'test',key:'nope',placement:{slot:3,total:2}}]},
@@ -479,4 +482,122 @@ test('Pages service worker cleans up legacy caches without serving old CSS',asyn
  handlers.activate({waitUntil:task=>{activation=task}})
  await activation
  assert.deepEqual(deleted,['ep-v1','exploding-puppies:css'])
+})
+
+test('A network handoff cannot rewind the deal via an equal version or a newer lease',async()=>{
+ const {acceptSnapshot}=await import('../app/transport.ts')
+ const v={code:'ABCDEFG',me:'seat',version:17,step:8,leaseEpoch:7,round:1,pile:44,packs:['bark'],quick:false}
+ const seen=[v.pile]
+ let current=v
+ for(const update of [
+  {version:16,step:5,pile:31},{version:17,pile:40},{version:18,step:7,leaseEpoch:8,pile:43},
+  {version:18,step:9,leaseEpoch:6,pile:31},{version:17,leaseEpoch:9},{version:18,packs:[]},
+  {version:18,quick:true},{version:18,round:0,step:9},{version:19,me:'other'},
+  {version:20,step:9,pile:43,leaseEpoch:8},{version:21,step:10,pile:44,leaseEpoch:8}
+ ]){
+  const incoming={...v,...update}
+  if(acceptSnapshot(current,incoming,true)){current=incoming;seen.push(current.pile)}
+ }
+ assert.deepEqual(seen,[44,43,44])
+ assert(acceptSnapshot(current,{...current,version:22,step:11,packs:[]}))
+})
+test('Touch release can rescue a stalled Safari unlock. Restore and mute fence detached graphs',async t=>{
+ const fire=env(),contexts=[],levels=[]
+ let attempts=0,starts=0,suspends=0,unblock,now=100
+ t.mock.method(performance,'now',()=>now)
+ window.AudioContext=class{
+  currentTime=0
+  state='suspended'
+  destination={}
+  constructor(){contexts.push(this)}
+  resume(){
+   attempts++
+   if(attempts===1)return new Promise(done=>{unblock=done})
+   this.state='running'
+   return Promise.resolve()
+  }
+  async suspend(){suspends++;this.state='suspended'}
+  async close(){this.state='closed'}
+  createGain(){
+   return {gain:{setValueAtTime(){},exponentialRampToValueAtTime(){},cancelScheduledValues(){}},
+    connect(dest){if(dest.detached)throw Error('output detached');this.output=dest},disconnect(){this.output=null}}
+  }
+  createOscillator(){
+   return {frequency:{setValueAtTime(){},exponentialRampToValueAtTime(){}},connect(g){this.gain=g},
+    disconnect(){this.gain=null},start(){assert.equal(this.gain.output.output,contexts.at(-1).destination);starts++},stop(){}}
+  }
+ }
+ const audio=new GameAudio(),done=audio.mount(true,1,r=>levels.push(r))
+ window.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerType:'touch'}))
+ assert.equal(attempts,1)
+ await fire('touchend')
+ audio.effect('join')
+ audio.effect('join')
+ assert.equal(starts,2)
+ assert(audio.ready)
+ await fire('pagehide')
+ assert.equal(suspends,1)
+ assert(!audio.ready)
+ unblock();await Promise.resolve()
+ assert.equal(starts,2)
+ await fire('pageshow')
+ assert(audio.ready)
+ const ctx=contexts[0]
+ ctx.state='interrupted';ctx.onstatechange()
+ assert(!audio.ready)
+ document.dispatchEvent(new Event('visibilitychange'))
+ await Promise.resolve()
+ assert(audio.ready)
+ audio.restore()
+ audio.chime([432])
+ audio.chime([432])
+ assert.equal(starts,3)
+ ctx.state='closed';ctx.onstatechange()
+ await fire('pointerdown')
+ audio.effect('pass')
+ assert.equal(contexts.length,2)
+ assert.equal(starts,4)
+ audio.toggle(false)
+ await fire('pageshow')
+ await fire('pointerdown')
+ assert.equal(contexts.length,2)
+ audio.toggle(true)
+ audio.effect('toggle')
+ await Promise.resolve()
+ assert.equal(starts,6)
+ assert.equal(levels.at(-1),true)
+ // A running context with a frozen render clock needs a new graph.
+ now+=600
+ assert(!audio.ready)
+ await fire('pointerdown')
+ assert.equal(contexts.length,4)
+ contexts.at(-1).destination.detached=true
+ audio.restore()
+ await Promise.resolve()
+ assert.equal(contexts.length,5)
+ audio.effect('join')
+ assert.equal(starts,8)
+ assert(audio.ready)
+ done()
+})
+
+test('Lobby counts follow confirmed setup revisions across the 44, 31, 40, 43 handoff',async()=>{
+ const {acceptSnapshot}=await import('../app/transport.ts')
+ const {tableCounts}=await import('../game/model.ts')
+ const {createRoom,view}=await import('../game/engine.ts')
+ const r=createRoom('ABCDEFG','a',{name:'Test'},123)
+ const snapshot=(step,packs,curse=false)=>({
+  ...view(r,'a',123),packs:['zombie',...packs],curse,version:step+5,step,leaseEpoch:7
+ })
+ const count=v=>Object.values(tableCounts(v,Math.max(2,v.players.length))).reduce((a,b)=>a+b,0)
+ const current=snapshot(8,['good','implode','streak','bark'])
+ const old=[snapshot(3,['bark'],true),snapshot(4,['good','implode','streak']),snapshot(5,['implode','streak','bark'])]
+ assert.deepEqual([current,...old].map(count),[44,31,40,43])
+ for(const v of old){
+  assert(!acceptSnapshot(current,v))
+  assert(!acceptSnapshot(current,{...v,version:current.version+1,leaseEpoch:8},true))
+ }
+ const updated={...old[2],step:9,version:current.version+1,leaseEpoch:8}
+ assert(acceptSnapshot(current,updated,true))
+ assert.equal(count(updated),43)
 })
