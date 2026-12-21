@@ -2,7 +2,7 @@ import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
-import {roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
+import {roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 type Job={type:string;lift?:boolean;discardAt?:number; who:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
@@ -1132,9 +1132,13 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      // A bot can move in transit. Bind the tap to this round and the
      // displayed tier without extending a turn or a human response timer.
      check(c.match===r.match&&canChangeSpeed(r,p.id),'Bot speed is unavailable now.')
-     if(c.v===String(r.botTier??0)){
-       // Speed is a display setting for polls, not a new decision step.
-       r.botTier=((r.botTier??0)+1)%botPaces.length
+     const tier=r.botTier??0
+     if(c.v==='+'||c.v==='-'){
+       check(c.botTier===tier,'Bot speed changed. Try again.')
+       r.botTier=stepSpeed(tier,c.v)
+     }else if(c.v===String(tier)){
+       // Old clients send the displayed numeric tier and cycle through wire values.
+       r.botTier=(tier+1)%botPaces.length
      }
      return
    }

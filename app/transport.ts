@@ -178,7 +178,8 @@ export function validView(v:View){
     !v.spectator&&!rows.some(p=>p.id===v.me)||
     v.phase==='play'&&!rows.some(p=>p.id===v.active))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
-    !v.packs.every(k=>packList.includes(k))||
+    !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||
+    ![v.revive,v.meter,v.combos,v.quick,v.full,v.curse??false,v.untimed??false].every(b=>typeof b==='boolean')||
     !validHand(v.hand)||
     v.legal.length!==v.hand.length||!v.legal.every(flag=>typeof flag==='boolean')||
     v.layout!=null&&(!Array.isArray(v.layout)||!v.layout.every(id=>typeof id==='string'))||
@@ -204,10 +205,19 @@ export function validView(v:View){
 export function acceptSnapshot(prev:View|null,next:View,claim=false){
  if(next.version==null||!Number.isSafeInteger(next.version)||next.version<1)return false
  if(!prev||prev.code!==next.code)return claim
- if(next.version<(prev.version??0))return false
- if(claim)return (next.leaseEpoch??0)>=(prev.leaseEpoch??0)
- return prev.leaseEpoch===next.leaseEpoch&&prev.me===next.me&&
-  !!prev.spectator===!!next.spectator&&next.step>=prev.step
+ if(next.version<(prev.version??0)||next.step<prev.step||next.round<prev.round||
+    next.me!==prev.me||!!next.spectator!==!!prev.spectator)return false
+ if(next.leaseEpoch!==prev.leaseEpoch&&
+    (!claim||(next.leaseEpoch??0)<=(prev.leaseEpoch??0)||next.version===prev.version))return false
+ if(next.version===prev.version&&(next.step!==prev.step||next.botTier!==prev.botTier))return false
+ // A heartbeat, speed change or new lease can advance the version alone.
+ // The deal and setup can change only on a new decision step, in either direction.
+ if(next.step===prev.step){
+  if(next.players?.length!==prev.players?.length||next.packs?.join()!==prev.packs?.join())return false
+  for(const key of ['phase','match','round','pile','discard','revive','curse','meter','combos','full','quick','untimed','deckVersion'] as const)
+   if(next[key]!==prev[key])return false
+ }
+ return true
 }
 export function boundedView<T extends View>(v:T){
  return {...v,log:v.log.slice(0,55),history:v.history.slice(0,40),

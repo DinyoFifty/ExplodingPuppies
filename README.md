@@ -22,7 +22,7 @@ For local diagnostics, set `EP_DEBUG=1` when starting development or building a 
 
 New deals scale duplicate cards by player count. With every expansion, Zombie rules and Curse on, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
 
-The risk meter starts off. The host can tap the three triangles beside the piles at any point during play, even after elimination. Each tap cycles through Normal, Fast, Super and Ultra, then back to Normal. The speed stays set after a revival. Nope timers stay the same. When a human can play a NOW card, bots keep the normal 2.1-second gap before playing or drawing.
+The risk meter starts off. The host can use the minus and plus buttons in the header at any point during play, even after elimination. The three bars show Normal (2.1 seconds per bot move), Fast (1.4 seconds) and Ultra (0.1 seconds). Both old middle speeds resume at Fast. The speed stays set after a revival. Nope timers stay the same. When a human can play a NOW card, bots keep the normal 2.1-second gap before playing or drawing.
 
 Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW.
 

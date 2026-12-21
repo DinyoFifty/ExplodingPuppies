@@ -200,12 +200,21 @@ export type Cue={seq:number;from:string;to:string;k?:Key;kind:'move'|'play'|'nop
 export type Link={by?:string;to:string;k?:Key;added:number;remaining:number}
 export type Player={connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;claim?:{by:string;card:Key}}
 // The room clock gates each bot decision. Polls only wake the clock.
+// Wire values 1 and 2 are the same Fast speed for saved rooms and older clients.
+// Keep Ultra on value 3 so older tabs still recognize its animation budget.
+const fastPace={name:'Fast',move:1400,response:640,poll:470} as const
 export const botPaces=[
  {name:'Normal',move:2100,response:950,poll:680},
- {name:'Fast',move:1750,response:800,poll:600},
- {name:'Super',move:1000,response:460,poll:350},
+ fastPace,fastPace,
  {name:'Ultra',move:100,response:80,poll:120}
 ] as const
+const speedSteps=[0,1,3] as const
+export function speedIndex(tier:number){
+ return tier===3?2:tier?1:0
+}
+export function stepSpeed(tier:number,change:'+'|'-'){
+ return speedSteps[speedIndex(tier)+(change==='+'?1:-1)]??tier
+}
 export type Table={palette?:string;botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
 type SeatedTable=Table&{players:Player[]}

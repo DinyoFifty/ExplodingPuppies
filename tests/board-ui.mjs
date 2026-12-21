@@ -53,18 +53,20 @@ test('Recovery diagnostics contain counts and decision type without identifying 
  assert.doesNotMatch(JSON.stringify(state),/private|secret|Luna|Scout|fixture|defuse|boom/)
 })
 
-test('Host sees all four bot speed states while alive, out or waiting for a revival',()=>{
+test('Host sees three speed steps, including both saved Fast tiers, while alive, out or awaiting revival',()=>{
  const alive={...human,dead:false}
  const guest={...alive,id:'guest',dog:7}
  for(const players of [[alive,...bots],[alive,guest,...bots],[human,guest,...bots],[human,...bots],[alive,guest]]){
   for(const [botTier,{name}] of botPaces.entries()){
    const html=board({players,active:players.at(-1).id,botTier})
-   const next=botPaces[(botTier+1)%botPaces.length].name.toLowerCase()
-   assert(html.includes('Bot speed: '+name+'. Tap for '+next+' speed.'))
-   const icon=html.split('class="botSpeed"')[1].split('</svg>')[0]
-   assert(!icon.includes('disabled'))
-   assert.equal(icon.match(/<path /g).length,3)
-   assert.equal(icon.match(/class="lit"/g)?.length??0,botTier)
+   const level=[1,2,2,3][botTier]
+   const control=html.split('class="botSpeed"')[1].split('</header>')[0]
+   assert(control.includes(name+'<span class="speedCount"> '+level+' of 3'))
+   assert.doesNotMatch(control,/ disabled/)
+   assert(control.includes('aria-label="Decrease bot speed" aria-disabled="'+(level===1)+'"'))
+   assert(control.includes('aria-label="Increase bot speed" aria-disabled="'+(level===3)+'"'))
+   assert.equal(control.match(/scaleX\(/g).length,3)
+   assert.equal(control.match(/scaleX\(1\)/g).length,level)
   }
  }
  const own=board({players:[alive,...bots],active:alive.id,revive:false})
@@ -73,8 +75,8 @@ test('Host sees all four bot speed states while alive, out or waiting for a revi
  assert(!board({pausedAt:100}).includes('class="botSpeed"'))
  assert(!board({me:guest.id,players:[alive,guest,...bots]}).includes('class="botSpeed"'))
  const group={me:guest.id,players:[human,{...guest,dead:true},...bots]}
- assert.match(board(group),/class="botSpeed"[^>]* disabled/)
- assert.doesNotMatch(board({...group,revive:false}),/class="botSpeed"[^>]* disabled/)
+ assert.match(board(group),/aria-label="Increase bot speed"[^>]* disabled/)
+ assert.doesNotMatch(board({...group,revive:false}),/aria-label="Increase bot speed"[^>]* disabled/)
  assert.match(board({...group,revive:false}),/class="botSpeed"/)
 })
 test('The host can still respond to a Nope window at every speed',()=>{
@@ -236,7 +238,7 @@ test('Match preferences default to manual order, and disabled controls cover the
  assert.match(html,/Show card tips on tap\/hover/)
  const game=render(Board,{r:{...table,players:[{...human,dead:false},...bots],active:'me'},covered:true,busy:true})
  assert.match(game,/aria-label="Match preferences"/)
- assert.match(game,/class="botSpeed"[^>]* disabled/)
+ assert.match(game,/aria-label="Increase bot speed"[^>]* disabled/)
  assert.match(game,/class="big draw gold" disabled/)
  assert.match(game,/data-spot="pile" disabled/)
 })
@@ -266,4 +268,20 @@ test('Start stays locked while saving setup and only keeps its ready style with 
  assert.doesNotMatch(start(lobby([human],true)),/data-saving-setup/)
  assert.doesNotMatch(start(lobby(table.players,false)),/data-saving-setup/)
  assert.match(saving,/aria-label="Special combos" aria-checked="false"/)
+})
+
+test('Expansion and More settings switches share save, offline and non-host guards',()=>{
+ for(const [busy,savingSetup,me] of [[false,false,'me'],[true,true,'me'],[true,false,'me'],[false,false,'a']]){
+  const html=render(Lobby,{r:{...table,me,phase:'lobby',combos:true,quick:true,meter:true,curse:true,full:true},busy,savingSetup})
+  const buttons=html.match(/<button [^>]*role="switch"[^>]*>/g)
+  assert.equal(buttons.length,11)
+  for(const name of ['Risk meter','Special combos','Quick game','Untimed turns','Curse of the Dog Butt']){
+   assert(buttons.some(button=>button.includes('aria-label="'+name+'"')))
+  }
+  for(const button of buttons){
+   assert.match(button,/aria-checked="true"/)
+   assert.equal(button.includes('aria-disabled="true"'),busy||me!=='me')
+   assert.equal(button.includes(' disabled'),!savingSetup&&(busy||me!=='me'))
+  }
+ }
 })

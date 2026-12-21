@@ -133,6 +133,12 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
    const next=await call(alice,'botSpeed',{...key,match:play.match,v:String((botTier+3)%4)})
    assert.equal(next.botTier??0,botTier)
   }
+  for(const [botTier,v,expected] of [[0,'-',0],[0,'+',1],[1,'+',3],[3,'+',3],[3,'-',1],[1,'-',0]]){
+   const next=await call(alice,'botSpeed',{...key,match:play.match,v,botTier})
+   assert.equal(next.botTier,expected)
+   assert.equal(next.step,play.step)
+   assert.equal(next.time,play.time)
+  }
   await mf.dispose()
   mf=start()
   assert.equal((await call(alice,'profile')).nickname,'Luna')
