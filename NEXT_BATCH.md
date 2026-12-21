@@ -1,46 +1,46 @@
 # Next batch
 
-Batch 1 ends on local `main` in `DinyoFifty/ExplodingPuppies`.
-Stop here. Batch 2 needs its own scope. No live push or deployment.
+Batch 2 ends on local `main` in `DinyoFifty/ExplodingPuppies`.
+Stop here. Batch 3 requires a separate request. No live push or deployment.
 
 - Baseline `d51a287d5099f4a9e5ce5583d704aceb73fac874`
 - Pre-bootstrap target `247a27877b2a499f7bfa341f05e37410f5778952`
 - Batch 0 bootstrap `2fb703db99847b7fb822d21a19547d962b7dd267`
 - Batch 1 start `940019ddf2cbb83e532c531cb0509916f7bfa293`
 - Batch 1 merge `f64ce78b32ad56fd714777c62deb0a820d8c0e4d`
+- Batch 1 handoff and Batch 2 start `2dfa3470c2cec5de99dd092ec7cc93ffcabb878b`
+- Batch 2 implementation `664ca71e1d9ecfd7018b8c89facd23e46364d265`
+- Batch 2 merge `3c57f0cf5a0d3ae0f52e708179f9ac2b671188af`
 
 ## Built
 
-Deployment verification, npm 10 compatibility, protocol and release handling,
-seat persistence, serialized reclaim, socket binding, Safari wake recovery and
-read-only spectating. The merge SHA identifies the implementation. The
-following documentation commit records it. Print the live tip separately.
+Safari audio recovery, touch feedback, keyboard containment, snapshot ordering,
+left-grouped room controls and Normal / Fast / Ultra. The merge identifies
+the code. The following documentation commit records it. Print the actual tip.
+
+The stepper sends the displayed wire tier and a plus or minus. The server
+checks the host or existing shared control, round and displayed tier. Wire
+values 1 and 2 both mean Fast. Ultra remains 3. Older numeric clients retain
+their cycle. The new stepper requires the updated game server. No migration.
 
 ## Verified
 
-See STATUS.md for the build evidence and fingerprints. The target failed
-Cloudflare installation before deployment. Both npm versions now install.
-254/254 application tests, 1/1 Worker test, lint, types, Pages release check
-and Worker dry run passed. Simulated lifecycle events passed against local
-Batch 1 and baseline Workers. Both rollback paths were checked in a disposable
-clone. Production and physical Safari remain unverified for Batch 1.
+See STATUS.md for fingerprints and evidence. TypeScript, lint, 259/259 app
+tests, Pages build and release check, Worker dry run and 1/1 Worker integration
+passed. Chromium exercised simulated touch events and Web Audio against a
+local Worker with simulated viewport, lifecycle and network conditions.
+The first audio stress run caught an extra output disconnection and
+a cue cutting off its own first note. Both were corrected. A compact viewport check caught clipped inputs.
+Both fields passed after reserving space. No production test or deployment.
 
 ## Recovery options
 
-- If seat reclaim misbehaves, revert only
-  `f60f5611c7eaf3704f42e1b710c67fc367bee729` with `git revert`.
-  This keeps the installer and verifier fix. No database migration is needed.
-- For a full rollback, start a clean branch from the release to undo. Restore
-  `app`, `game`, `worker`, `tests`, `vite.pages.ts`, `package.json` and
-  `package-lock.json` from the baseline above in one new commit. Preserve
-  Durable Object bindings, stored rooms, migrations and the improved verifier.
-  Rerun clean install, tests, builds and Worker checks. Verify baseline Pages
-  `979409be-fa60-189c-77a3-d747bfd462ba` and Worker
-  `30aaa0a9-baa4-49e7-90b8-0b5161377b04` before any authorized rollout.
-- A verifier rerun alone cannot deploy a build. After a separately authorized
-  release, compare each live endpoint with its own fingerprint. Check a
-  fresh test room on iPhone for Wi-Fi to cellular, force-close, same-profile
-  reload, a second tab and a private session with no credentials.
+- To undo Batch 2 on a clean branch, revert the merge with
+  `git revert -m 1 3c57f0cf5a0d3ae0f52e708179f9ac2b671188af`. Recheck both builds and
+  update the handoffs. This keeps Batch 1 and does not rewrite history.
+- Batch 1 recovery procedures and original fingerprints remain available
+  in NEXT_BATCH.md at the Batch 2 start SHA. Keep verification and deployment
+  separate. Check each target against its own build ID after an authorized release.
 
 ## Before editing or testing
 
@@ -50,8 +50,8 @@ clone. Production and physical Safari remain unverified for Batch 1.
    300 tokens per diff-only reply. Never dump full files.
 2. Report any prompt and handoff conflict in one line. Stop on missing required
    anchors, ambiguous scope or a UI, audio, sync or layout bug without a pointer.
-3. Batch 1 excluded card art, HUD stepper layout and telemetry sinks. Follow
-   the next prompt's ownership boundaries. No later work is authorized here.
+3. Batch 2 excluded card art, the Worker deploy verifier and telemetry sinks.
+   Follow the next prompt’s ownership boundaries. No later work is authorized here.
 4. Use the references in AGENTS.md. Do not rescan token-optimization in Batches 1-4.
    Plan risky changes first. Check shared variants once within scope.
 5. Skip frozen siblings. Emit the exact AGENTS.md conflict line and append it
@@ -60,6 +60,8 @@ clone. Production and physical Safari remain unverified for Batch 1.
 
 ## Open risks
 
-No sibling conflicts carried forward. A fresh private session without its
-credentials can watch only. The live split, deferred advisories and Actions
-Node 20 warnings remain open. No Batch 2 changes.
+No frozen sibling conflicts. Keep the deployment split, deferred advisories
+and Actions Node 20 warnings open. A fresh private session without credentials
+can only watch. On a physical iPhone, check JJWB96E-style entry and one-tap
+audio, Private toolbar clearance, keyboard, background restore and a real
+Wi-Fi to cellular change. Confirm the 1400 ms Fast pace feels readable.
