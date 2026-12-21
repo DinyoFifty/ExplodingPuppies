@@ -13,6 +13,7 @@ on:
       - 'game/model.ts'
       - 'game/preferences.ts'
       - 'game/profile.ts'
+      - 'game/telemetry.ts'
       - 'index.html'
       - 'pages.tsx'
       - 'vite.pages.ts'
@@ -41,6 +42,7 @@ jobs:
       - run: npm run build:pages && node scripts/check-live-build.mjs
         env:
           VITE_BACKEND_URL: ${{ vars.VITE_BACKEND_URL }}
+          VITE_TELEMETRY_ENABLED: ${{ vars.VITE_TELEMETRY_ENABLED }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out

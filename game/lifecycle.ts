@@ -8,8 +8,8 @@ export type Row={version:number;code:string;data:string;stamp:string;touched:num
 type Peer={resumeToken?:string;actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
 export type Presence={next:number;seats:Record<string,Peer>;sleep?:number;absent?:number}
 export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,roomHours[phase]*hourMs)
-export function transition(event:string,code:string,now:number,reason:string){
- console.info('room',JSON.stringify({event,code,at:now,reason}))
+export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|'host'|'quarantine',now:number){
+ console.info('room',JSON.stringify({event,at:now}))
 }
 // Old rows have no deadline. Guard JSON functions so one partial row cannot
 // poison the sweep. The same absolute deadline is used by direct reads.
@@ -21,7 +21,7 @@ export async function sweep(db:GameDatabase,now:number){
  const removed=await db.prepare(`DELETE FROM rooms WHERE code IN
   (SELECT code FROM rooms WHERE touched<=? AND ${deadline}<=? ORDER BY touched LIMIT 100) RETURNING code`)
   .bind(now-roomHours.lobby*hourMs,now).all<{code:string}>()
- for(const row of removed.results)transition('delete',row.code,now,'expired')
+ if(removed.results.length)transition('delete',now)
 }
 const jobs=new Set('block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
 const card=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
@@ -92,7 +92,7 @@ export function snapshot(row:Row){
 }
 export async function quarantine(db:GameDatabase,row:Row,now:number){
  const out=await db.prepare('UPDATE rooms SET quarantined=1 WHERE code=? AND stamp=? AND quarantined=0').bind(row.code,row.stamp).run()
- if(out.meta.changes)transition('quarantine',row.code,now,'invalid snapshot and checkpoint')
+ if(out.meta.changes)transition('quarantine',now)
  return !!out.meta.changes
 }
 export function presence(row?:Row):Presence{

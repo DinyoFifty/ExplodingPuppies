@@ -2,6 +2,7 @@
 import {Component,type ReactNode} from 'react'
 import type {View} from '../game/model'
 import {gameBuild} from '../game/build'
+import {telemetry} from './telemetry'
 
 // Deliberately omit the URL, seat identifiers, profile, hands, room code,
 // user text, stack traces, and private placement information.
@@ -13,6 +14,7 @@ export function debugState(r?:View|null){
 export class Recovery extends Component<{room?:View|null;children:ReactNode}>{
  state={failed:false,copied:false,text:''}
  static getDerivedStateFromError(){return {failed:true}}
+ componentDidCatch(){void telemetry.report('fallback.render')}
  copy=async()=>{
   const text=debugState(this.props.room)
   try{await navigator.clipboard.writeText(text);this.setState({copied:true})}

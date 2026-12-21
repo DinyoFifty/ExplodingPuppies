@@ -1,4 +1,5 @@
 import {encodeLocal,supportedSchema} from './storage.ts'
+import {telemetry} from './telemetry.ts'
 import {read,save,remove} from './identity.ts'
 import {decodeOptions,options,parseOptions,type PreferenceCommand,type PreferenceRecord,type Options} from '../game/preferences.ts'
 
@@ -28,7 +29,7 @@ export class PreferenceStore{
   this.loaded=!!local&&(!marker||marker==='1')
   this.canSeed=!!local&&!marker
   if(local&&marker==='1')this.pending={settings:local,raw}
-  else if(marker)remove(this.pendingKey)
+  else if(marker){remove(this.pendingKey);void telemetry.report('fallback.storage')}
  }
  // If both reads fail, preserve the existing seat's rules on rejoin.
  get reactions(){return this.loaded?this.value.reactions:undefined}

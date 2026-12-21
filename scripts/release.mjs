@@ -5,9 +5,10 @@ import {globSync,readFileSync} from 'node:fs'
 export function releaseId(target='worker'){
  const hash=createHash('sha256')
  const pages=target==='pages'
+ if(pages&&process.env.VITE_TELEMETRY_ENABLED==='1')hash.update('telemetry=1\0')
  const inputs=pages
   ? ['app/**/*.*','public/**/*.*','components/**/*.*','hooks/**/*.*','lib/**/*.*',
-     'game/build.ts','game/model.ts','game/preferences.ts','game/profile.ts','worker/cache.ts',
+     'game/build.ts','game/model.ts','game/preferences.ts','game/profile.ts','game/telemetry.ts','worker/cache.ts',
      'index.html','pages.tsx','vite.pages.ts','postcss.config.mjs','tsconfig.json','package*.json']
   : ['worker/**/*.*','game/**/*.*','app/api/**/*.*','db/**/*.*','drizzle/**/*.*','scripts/write-release.mjs','wrangler.toml']
  const paths=globSync([...inputs,'scripts/release.mjs'],{exclude:pages?['app/api/**']:['game/build.ts']})

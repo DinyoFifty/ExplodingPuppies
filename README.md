@@ -96,6 +96,8 @@ Safari Private Browsing uses separate storage. A new private tab can lack the or
 
 ## Run locally
 
+See [telemetry checks and maintenance](TELEMETRY.md) for the local synthetic error test, privacy limits, release drift and issue controls.
+
 Use Node.js 24. Run `npm ci` and `npm run dev` to serve the Pages build and local Wrangler runtime together. Visit `http://127.0.0.1:4173/ExplodingPuppies/`. For backend-only development use `npm run dev:worker`. Run `npm test`, `npm run build` and `npm run test:worker` for the local checks.
 
 ## Where to make changes

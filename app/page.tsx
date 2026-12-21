@@ -1,6 +1,7 @@
 'use client'
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Recovery} from './recovery'
+import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
 import {botPace,normalizeCode,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
@@ -37,7 +38,9 @@ function replaceUrl(url:string){
 class RequestError extends Error{
  constructor(message:string,readonly status:number,readonly superseded=false){super(message)}
 }
-class InvalidSnapshot extends Error{}
+class InvalidSnapshot extends Error{
+ constructor(){super();void telemetry.report('fallback.snapshot')}
+}
 class ProtocolMismatch extends RequestError{}
 const titles:Record<string,string>={help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
 export default function Home(){
@@ -139,8 +142,11 @@ function Game(){
    if(!next.spectator&&rooms.current?.dismissed(next.code))return
    const prev=current.current
    if(!acceptSnapshot(prev,next,claim))return false
-   if(prev?.phase!==next.phase)debug('phase',prev?.phase??'home',next.phase)
-   if(prev?.active!==next.active||prev?.turn!==next.turn)debug('turn',next.turn,'active',next.active)
+   if(prev?.phase!==next.phase){
+    telemetry.crumb(next.phase==='play'?'playing':next.phase==='end'?'finished':'lobby')
+    debug('phase',prev?.phase??'home',next.phase)
+   }
+   if(prev?.active!==next.active||prev?.turn!==next.turn)debug('turn',next.turn)
    const v={...boundedView(next),receivedAt:Date.now()}
    delete v.resumeToken
    if(claim){revoked.current=false;setMirror(false);setExhausted(false)}
@@ -190,7 +196,7 @@ function Game(){
    audio.cancel()
    if(current.current)audio.effect('leave')
    revoked.current=false;setMirror(false);setWaking(false);setExhausted(false)
-   if(current.current)debug('phase',current.current.phase,'home')
+   if(current.current){telemetry.crumb('home');debug('phase',current.current.phase,'home')}
    cancelPaint();current.current=null;setRoom(null);show('');setOffline(false);setError('')
    replaceUrl(basePath)
    setSaved(rooms.current!.list())
@@ -213,17 +219,20 @@ function Game(){
    const channel=socket.current
    const reply=polling?await channel?.read(body,pollTimeout?fastReadMs:undefined,ctl.signal):undefined
    if(polling&&(ctl.signal.aborted||channel!==socket.current||seq!==sequence.current||document.hidden||room!==current.current||revoked.current))throw Error('Stale poll')
-   const timer=setTimeout(()=>ctl.abort(),polling?pollTimeout??6500:12000)
+   const timer=setTimeout(()=>{
+    if(!ctl.signal.aborted)void telemetry.report('fetch.timeout')
+    ctl.abort()
+   },polling?pollTimeout??6500:12000)
    const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
    if(background)reads.current.add(ctl)
    try{
     let status:number,data:{reload?:boolean;error?:string;now?:number;offset?:number;superseded?:boolean}
     let protocol=reply?.protocol,build=reply?.build
-    if(reply){status=reply.status;data=reply.data as typeof data}
+    if(reply){telemetry.crumb('socket');status=reply.status;data=reply.data as typeof data}
     else{
      start=Date.now()
-     const res=await fetch(gameUrl,{method:'POST',headers:{'Content-Type':'application/json'},body,
-      keepalive:!background,signal:ctl.signal,cache:'no-store'})
+     const res=await telemetry.request(()=>fetch(gameUrl,{method:'POST',headers:{'Content-Type':'application/json'},body,
+      keepalive:!background,signal:ctl.signal,cache:'no-store'}))
      status=res.status
      protocol=res.headers.get('x-game-protocol')??undefined
      build=res.headers.get('x-game-build')??undefined
@@ -234,6 +243,7 @@ function Game(){
     }
     const compatibility=handshake(workerBuild.current,protocol,build)
     if(status===409&&data?.reload===true||compatibility==='incompatible'){
+     void telemetry.report('fallback.protocol')
      socket.current?.stop();updateRequired('protocol')
      throw new ProtocolMismatch('Game protocol changed. Reload to reconnect.',409)
     }
@@ -366,6 +376,7 @@ function Game(){
    const disposeAudio=audio.mount(!muted,savedVolume(),setAudioReady)
    const visibility=()=>{
     debug('visibilitychange',document.visibilityState)
+    telemetry.crumb(document.hidden?'hide':'show')
     if(document.hidden){void session?.flush();void store?.flush()}
     else session?.restoreLocal()
    }
@@ -606,7 +617,8 @@ function Game(){
      if(e instanceof InvalidSnapshot)channel.stop()
      failures=e instanceof InvalidSnapshot&&failures?retryLimit:failures+1
      full=true;setOffline(true);diagnostic('transport')
-     if(failures>=retryLimit){setExhausted(true);channel.stop()}
+     if(failures>=retryLimit){setExhausted(true);channel.stop();void telemetry.report('fallback.exhausted')}
+     else telemetry.crumb('retry')
     }
    }finally{
     // A superseded read must never unlock or reschedule the new poll.
