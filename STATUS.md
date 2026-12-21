@@ -1,4 +1,4 @@
-# Batch 2 status
+# Batch 3 status
 
 DinyoFifty/ExplodingPuppies on local `main`. No push or deployment.
 The handoff commit follows the implementation merge. Print the current tip separately.
@@ -13,51 +13,59 @@ The handoff commit follows the implementation merge. Print the current tip separ
 - Batch 1 handoff and Batch 2 start `2dfa3470c2cec5de99dd092ec7cc93ffcabb878b`
 - Batch 2 implementation `664ca71e1d9ecfd7018b8c89facd23e46364d265`
 - Batch 2 merge `3c57f0cf5a0d3ae0f52e708179f9ac2b671188af`
+- Batch 2 handoff and Batch 3 start `f278b1deb912ae7c1cf12600b6bb6729f72d61ee`
+- Batch 3 implementation `88f680d0e4d6ca3180dbe51551f8aa2d8b5c041e`
+- Batch 3 merge `78445430e5c34528ba1a5f5189e6520bea6c9f0d`
 
 ## Built
 
-- `app/transport.ts` and `app/page.tsx` reject older revisions, steps and seat
-  epochs even during reclaim. Equal steps cannot change the deal or setup.
-  A confirmed rejoin releases abandoned actions and fences late replies.
-  The lobby derives totals from accepted settings. Counts can rise or fall.
-- `app/audio.ts` and the speaker track actual playback readiness separately
-  from persisted mute. Foreground and gestures recover interrupted sound.
-  Page hide suspends and clears cues. The mixer bounds gain, limits voices
-  to 12 including fades, reuses gains and replaces stale output graphs.
-- `app/ui.tsx`, `app/input.ts` and `app/globals.css` keep the emblem at one
-  size across entry forms, reveal focused inputs inside the form and give
-  immediate feedback without submitting on pointer down.
-- `app/play.tsx`, `game/model.ts` and `game/engine.ts` group the room actions
-  on the left and use a three-step control. Normal, Fast and Ultra use
-  2100, 1400 and 100 ms move delays. Old middle values share Fast.
-  Step-down cancels accelerated sampling. Human deadlines stay intact.
-  Updated README and board, card, resilience and Durable Object tests.
+- Merged `batch-3-card-art` into local `main`. Registry and rules stayed
+  unchanged. [CARD_ART.md](CARD_ART.md) maps all 45 IDs to the supplied sheet.
+  Across settings, 41 enter deals. Two start on the mat, one is a face-up
+  state and one is a compatibility ID. Only Shuffle NOW is in the registry.
+  Attack of the Dead uses the second scene in the deck guide.
+- `app/artwork.ts`, `app/ui.tsx`, `app/play.tsx` and `app/globals.css` use
+  46 lossless scene crops and three backs. Live titles and badges preserve
+  multipliers. Modal artwork has reserved space and offline fallbacks. All
+  steal and duel slots share a renderer. Hidden options stay anonymous.
+  Pick your pup keeps the emblem. Join room omits it per the later request.
+- Rewrote Help and README rules. Added provenance and IP notes, Lucide notices
+  and checks for reviewed hashes, missing and orphan files, marks, slot
+  contrast, hidden choices and logo placement.
 
 ## Verified
 
-- TypeScript, ESLint, 259/259 application tests, Pages build and release
-  check, Worker dry run and 1/1 Miniflare integration passed locally.
-  Pages `62caa8d9-470a-c8ef-8665-4fac78765912`.
+- TypeScript, lint, 265/265 app tests, 1/1 local Worker integration, Pages
+  build and release check, Worker dry run and whitespace passed. Pages used
+  the placeholder origin `https://batch3.invalid` for a local build only.
+  Pages `e8fd0924-a055-16d9-9129-139e368c5823`.
   Worker `7cadf284-0328-057c-72b1-99dd5f522522`.
-- Real setup combinations produced 44, 31, 40 and 43. Tests rejected
-  delayed revisions while allowing a newer 43. All 11 setup switches
-  passed the same host, busy and saving checks as More settings.
-- JJWB96E 0:00 to 0:26 had zero audio samples above silence. A simulated
-  pending unlock reproduced zero starts on touch before the fix. Local
-  Chromium with the Worker measured nonzero Web Audio after one tap and
-  reconnection. Test doubles cover interruption, frozen clock and node caps.
-- Chromium touch tests passed at 13 HUD widths from 320 to 1024 px,
-  both limits, reduced motion, offline/online and delayed replies. Simulated
-  visual viewports covered both fields, safe areas and page restoration.
-  At 393 × 659 the emblem stayed 152 px wide on both forms.
+- All 49 exports match the source RGB crops. All 54 fingerprinted files
+  matched the built site. Compared 42 applicable or requested reference
+  entries, including regular Shuffle. Recovered timed-out previews via their
+  linked artwork. Audited both public branches, 58 reachable commits and
+  54 historical public blobs. GitHub returned zero PRs across states.
+- Local Chromium fixtures passed at 320, 375, 393, 667 and 1024 px. Tested
+  reveal, reorder, contribution, placement, steal, duel, Dig Deeper and
+  entry views. Exercised 5, 8 and 13 slots, marked and God Dog options,
+  choices and image failure/recovery. Static rendering also covers 1, 10
+  and 21 slots. Fixed Clairvoyance NOW overflow and checked every integer
+  card width from 45 to 190 px. Web Audio produced a nonzero sample after
+  a tap. All 45 play cues resolve to finite, audible-range pitches.
 
 ## Open risks
 
+- Uploaded art and the legacy title and avatar files lack independent
+  rights verification. Check the name, emblem and similar Zombie Defuse
+  composition before redistribution. Small source crops can soften at scale.
+- The pre-batch Git pack was 3.47 MiB. Earlier art remains reachable.
+  No history rewrite or live check.
 - Physical iPhone playback, actual Wi-Fi to 5G, Private toolbar and BFCache
-  remain unverified. The clip cannot identify the device-level cause.
-  The upper emblem can extend behind the nav with a very short keyboard viewport.
+  remain unverified. The home emblem may extend behind the nav
+  with a very short keyboard viewport.
 - Local only. The live Pages/Worker split and prior deferred advisories
   and Actions Node 20 warnings remain open. Proxy configuration warnings
-  appeared locally. Batch 1 evidence is in the start commit's STATUS.md.
-- No frozen sibling conflicts. Card art, Worker deploy verifier, telemetry
-  sinks, dependency files and workflows stayed unchanged. Stop before Batch 3.
+  appeared locally. Earlier evidence is in STATUS.md at each batch tip.
+- No frozen sibling conflicts. Worker deploy verifier, HUD stepper layout,
+  telemetry sinks, build configuration, workflows and lockfile stayed
+  unchanged. Stop before Batch 4.

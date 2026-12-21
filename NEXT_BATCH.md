@@ -1,7 +1,8 @@
 # Next batch
 
-Batch 2 ends on local `main` in `DinyoFifty/ExplodingPuppies`.
-Stop here. Batch 3 requires a separate request. No live push or deployment.
+Batch 3 ends on local `main` in `DinyoFifty/ExplodingPuppies`.
+Stop here. Batch 4 needs a separate request. No push or deployment.
+The handoff commit follows the merge below. Print the current tip separately.
 
 - Baseline `d51a287d5099f4a9e5ce5583d704aceb73fac874`
 - Pre-bootstrap target `247a27877b2a499f7bfa341f05e37410f5778952`
@@ -11,36 +12,36 @@ Stop here. Batch 3 requires a separate request. No live push or deployment.
 - Batch 1 handoff and Batch 2 start `2dfa3470c2cec5de99dd092ec7cc93ffcabb878b`
 - Batch 2 implementation `664ca71e1d9ecfd7018b8c89facd23e46364d265`
 - Batch 2 merge `3c57f0cf5a0d3ae0f52e708179f9ac2b671188af`
+- Batch 2 handoff and Batch 3 start `f278b1deb912ae7c1cf12600b6bb6729f72d61ee`
+- Batch 3 implementation `88f680d0e4d6ca3180dbe51551f8aa2d8b5c041e`
+- Batch 3 merge `78445430e5c34528ba1a5f5189e6520bea6c9f0d`
 
 ## Built
 
-Safari audio recovery, touch feedback, keyboard containment, snapshot ordering,
-left-grouped room controls and Normal / Fast / Ultra. The merge identifies
-the code. The following documentation commit records it. Print the actual tip.
-
-The stepper sends the displayed wire tier and a plus or minus. The server
-checks the host or existing shared control, round and displayed tier. Wire
-values 1 and 2 both mean Fast. Ultra remains 3. Older numeric clients retain
-their cycle. The new stepper requires the updated game server. No migration.
+Batch 3 replaced card scenes and three backs with supplied artwork, kept
+the registered names and rules, updated the shared slot and modal layouts,
+and removed the Join room emblem while retaining Pick your pup. Help and
+README use new wording. See [CARD_ART.md](CARD_ART.md) for ID mapping,
+rights concerns, file hashes and audit scope. The registry only deals
+Shuffle NOW. The two Attack of the Dead pictures share one action.
 
 ## Verified
 
-See STATUS.md for fingerprints and evidence. TypeScript, lint, 259/259 app
-tests, Pages build and release check, Worker dry run and 1/1 Worker integration
-passed. Chromium exercised simulated touch events and Web Audio against a
-local Worker with simulated viewport, lifecycle and network conditions.
-The first audio stress run caught an extra output disconnection and
-a cue cutting off its own first note. Both were corrected. A compact viewport check caught clipped inputs.
-Both fields passed after reserving space. No production test or deployment.
+Local TypeScript, lint, 265/265 app tests, 1/1 Worker integration, Pages
+build with a placeholder backend and release check, Worker dry run and
+whitespace passed. STATUS.md records fingerprints and browser coverage.
+Verified 49 source regions, 54 built asset hashes, five viewport sizes,
+card widths from 45 to 190 px, picker counts through 21 and Web Audio.
+No production deployment or physical iPhone test.
 
 ## Recovery options
 
-- To undo Batch 2 on a clean branch, revert the merge with
-  `git revert -m 1 3c57f0cf5a0d3ae0f52e708179f9ac2b671188af`. Recheck both builds and
-  update the handoffs. This keeps Batch 1 and does not rewrite history.
-- Batch 1 recovery procedures and original fingerprints remain available
-  in NEXT_BATCH.md at the Batch 2 start SHA. Keep verification and deployment
-  separate. Check each target against its own build ID after an authorized release.
+- On a clean branch, revert the implementation merge with
+  `git revert -m 1 78445430e5c34528ba1a5f5189e6520bea6c9f0d`, then review both
+  handoffs and rerun checks. That preserves Batch 2 and history.
+- The Batch 2 handoff above contains the previous recovery instructions.
+  Keep verification and deployment separate. Compare each target against
+  its own fingerprint after an authorized release.
 
 ## Before editing or testing
 
@@ -50,7 +51,7 @@ Both fields passed after reserving space. No production test or deployment.
    300 tokens per diff-only reply. Never dump full files.
 2. Report any prompt and handoff conflict in one line. Stop on missing required
    anchors, ambiguous scope or a UI, audio, sync or layout bug without a pointer.
-3. Batch 2 excluded card art, the Worker deploy verifier and telemetry sinks.
+3. Batch 3 excluded the Worker deploy verifier, HUD stepper layout and telemetry sinks.
    Follow the next prompt’s ownership boundaries. No later work is authorized here.
 4. Use the references in AGENTS.md. Do not rescan token-optimization in Batches 1-4.
    Plan risky changes first. Check shared variants once within scope.
@@ -60,8 +61,13 @@ Both fields passed after reserving space. No production test or deployment.
 
 ## Open risks
 
-No frozen sibling conflicts. Keep the deployment split, deferred advisories
+Check publication rights for the three uploads, legacy title and avatars.
+Review potential confusion around the home emblem and the similarity of
+Zombie Defuse to the reference. Sheet resolution limits enlarged detail.
+Historical assets remain reachable. No frozen sibling conflicts.
+
+Keep the deployment split, deferred advisories
 and Actions Node 20 warnings open. A fresh private session without credentials
-can only watch. On a physical iPhone, check JJWB96E-style entry and one-tap
+can only watch. On a physical iPhone, check form entry and one-tap
 audio, Private toolbar clearance, keyboard, background restore and a real
 Wi-Fi to cellular change. Confirm the 1400 ms Fast pace feels readable.
