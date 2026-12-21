@@ -1,68 +1,69 @@
-# Batch 4 status
+# Batch 5 release | DinyoFifty/ExplodingPuppies
 
-DinyoFifty/ExplodingPuppies on local `main`. Handoff follows the merge.
-Print the current tip separately. Earlier evidence is in the Batch 3 handoff.
+Released on main, December 20, 2026 ET. The handoff commit follows the audit.
+Use git rev-parse main to identify the current tip.
 
-- Baseline `d51a287d5099f4a9e5ce5583d704aceb73fac874`
-- Target Git commit `247a27877b2a499f7bfa341f05e37410f5778952`
-- Last checked GitHub main `940019ddf2cbb83e532c531cb0509916f7bfa293`
-- Batch 3 merge `78445430e5c34528ba1a5f5189e6520bea6c9f0d`
-- Batch 3 handoff and Batch 4 start `a577ce6f9693d48e110f8c56c8b9258f3660e20b`
-- Batch 4 implementation `907d69a58cc403f329b35edeabc6df505b0aaf0c`
-- Batch 4 merge `65ddc70411cb49d0cf9432acc7a843e3b8bfb2bc`
+- Batch 0 on GitHub `940019ddf2cbb83e532c531cb0509916f7bfa293`
+- Original Batch 4 merge `65ddc70411cb49d0cf9432acc7a843e3b8bfb2bc`
+- Batch 5 start `086403017a070268393afe04bda87b8a97d9c63a`
+- Replayed Batch 4 `2f31265be6e0d46000441426c505e72f4b3b3173`
+- Worker source `a33fc4deecdd8fad6d859201358ae227d008b788`
+- Pages source `823efc6d2399f08fe236251490142e8be2aab12c`
+- Audit `457e6d6448e014f8efc20198f9d6cce00b0dba7a`
 
 ## Built
 
-- Merged `batch-4-telemetry` locally. Pages hooks cover uncaught errors,
-  rejections, failed game fetches and fail-closed paths. Keep 15 allowed
-  steps, client and expected Worker versions and schema 1. Drop user text,
-  URLs, credentials, contact and AutoFill data before grouping. Room logs
-  omit codes. Added sampling, quotas, backoff and a circuit breaker.
-- Added Worker intake, bounded invariant warnings, a separate durable
-  counter store and a fenced ChatGPT triage prompt. Three observations
-  within an hour can reserve one issue. No automatic close, edit or merge.
-  All switches default off. See [TELEMETRY.md](TELEMETRY.md).
-- Pages receives one public switch and watches the schema. No Worker
-  verifier, auto-fix, auto-merge, lockfile or generated output changes.
+Replayed 13 local commits with approval. Each tree, message and ordered
+parent mapping matched. [Batch audit](BATCH_5_AUDIT.md) lists the new SHAs,
+reread evidence, churn, privacy checks and limits. No force push.
 
-## Verified locally
+The old Worker accepted the new speed button but left its tier unchanged.
+Held only Pages publication for the first push. Restored the workflow after
+the Worker passed. Final code, workflows, lockfile, telemetry switches and
+limits match the Batch 4 tree. No persistent release dependency.
 
-- Clean install, TypeScript, lint, 275/275 app tests, 3/3 Worker tests,
-  Wrangler dry run, both Pages builds, release checks and whitespace passed.
-  No skipped tests. The first mock POST exposed an unsupported redirect
-  mode. Manual redirects passed without forwarding credentials.
-- Three synthetic errors across a restart produced one mock issue.
-  The 61st browser report returned 429. A missing persisted room alarm
-  emitted one warning and kept the existing 404. Normal cold recovery,
-  leases, rejoin, hand privacy and lobby/match expiry checks passed.
-- Seven offline preflight checks passed for each mode. No known secret
-  patterns in 206 text files. No issue token binding in the browser build.
-  No workflow issue-write grant. The local proxy warning was nonfatal.
-- Local origin `https://batch4.invalid`. Pages off
-  `2000e0da-4c3e-e98e-a24a-5f9a0a9d0289`, on
-  `e584f112-cff1-cf7c-21ec-b9e935ce1e14`. Worker
+## Verified
+
+- Historical Worker check 156115143210 failed for 25b3365f. The live pair
+  was fcd82521 / 30aaa0a9. Both have now been replaced.
+- [Worker verification](https://github.com/DinyoFifty/ExplodingPuppies/actions/runs/50731181037)
+  and Cloudflare build 156545267046 passed. Health returned 200, ready,
+  no-store, correct Pages CORS and protocol 1. Body and header matched
   `451112eb-be04-0bed-74cd-9b468861663e`.
+- [Pages release](https://github.com/DinyoFifty/ExplodingPuppies/actions/runs/50731361537)
+  passed. HTML and service worker served `2000e0da-4c3e-e98e-a24a-5f9a0a9d0289`.
+  All 61 public files matched local bytes, including 51 WebPs. The client
+  embeds the correct Worker origin and release. No observed version split.
+- Telemetry GET returned an empty 404 with Retry-After exposed, consistent
+  with disabled intake. No live report, issue or secret change.
+- Clean install, lint, TypeScript, 275/275 app and 3/3 Worker tests passed.
+  Both Pages modes passed release and seven offline checks. Worker dry run,
+  actionlint, 1,408 simulated games with snapshot checks and 2,400 turn-wait
+  simulations passed. Node 24.22.1 with npm 10.9.2 also passed clean install,
+  Worker build and all three Worker tests. The local upgrade retained the
+  hand, match, host and speed. Old and new speed commands both worked.
+- A local recheck failed with the telemetry flag unset against opt-in
+  output. Both modes passed with matching flags. A fresh default build
+  reproduced every byte of the verified Pages output.
 
-## Live release mismatch
+## Footprint and latency
 
-The live Worker remains on baseline `30aaa0a9-baa4-49e7-90b8-0b5161377b04`.
-The deployment check failed for Worker release `25b3365f-4d08-a806-65b0-cc8afa7d37df`
-at Git commit `247a27877b2a499f7bfa341f05e37410f5778952`.
-Live `/telemetry` returned 404 on GET. OPTIONS 204 alone proves no intake.
-The endpoint is pending live deployment. No live POST, routing repair,
-push or deployment. Remote secret scopes and real issue delivery are unverified.
-The last live health response was ready with matching body and header.
-Live Pages matched target `fcd82521-f4b4-4b12-d65a-eb2fbd7a3b3e`.
-Recomputed both historical release pairs from their Git trees.
+- Batch 4 tracked 259 files, 4,425,588 bytes. Pages totaled 3,242,726.
+  Card backs account for 1,385,430. JS plus CSS fell from 540,421 to
+  495,506 bytes. Inline See art fell from 99,108 to 31,568 base64 bytes.
+  Two fallback assets intentionally also ship as files.
+- Git history separately, before replay, held 388 past-only blobs totaling
+  10,935,656 logical bytes and 2,477,775 packed bytes. The 47 old images
+  account for 2,247,306 logical bytes. Pack and index were 5.38 MiB.
+- Local Miniflare, 100 warm serial requests each. Median / p95 was
+  3.12 / 4.80 ms for saved rooms and 3.74 / 5.59 ms for speed changes.
+  These timings exclude real network and phone rendering. The first timing
+  harness sent a destination instead of the current numeric tier. The corrected
+  run asserted every tier change. See NEXT_BATCH.md for storage growth risks.
 
 ## Open risks
 
-CONFLICT (no-touch): app/ui.tsx/Landing owned by Batch 3; skipping.
-
-- Physical Safari testing is pending. Join room omits the emblem by design.
-  Validate full scale on Pick your pup after returning. See NEXT_BATCH.md.
-- Coarse event groups may combine distinct causes. An interrupted issue
-  reservation needs manual review. A stranded room still fails closed.
-- Prior art rights, older reachable assets, deferred advisories and Actions
-  Node 20 warnings remain open. The input Git pack was 5.36 MiB.
-  No history rewrite. Stop before Batch 5.
+Five deferred npm findings remain, one high and four moderate. Physical
+iPhone Safari, mobile network handoff, audio and storage growth need
+follow-up. See [next checks](NEXT_BATCH.md). No new frozen-file conflict.
+The owner confirmed publishing rights for the supplied art, title and avatars.

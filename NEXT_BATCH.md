@@ -1,76 +1,64 @@
-# Batch 5 handoff
+# After Batch 5 | DinyoFifty/ExplodingPuppies
 
-Batch 4 finished locally on `main` in `DinyoFifty/ExplodingPuppies`.
-Stop here. Batch 5 needs a separate request. No live action is authorized.
-Use the Batch 4 bundle. GitHub main still ends at Batch 0.
+The release passed on main. The documentation tip follows the audit.
+Check main against origin/main and print the current full SHA before work.
+The next task has no assigned scope.
 
-- Baseline `d51a287d5099f4a9e5ce5583d704aceb73fac874`
-- Target Git commit `247a27877b2a499f7bfa341f05e37410f5778952`
-- Last checked GitHub main `940019ddf2cbb83e532c531cb0509916f7bfa293`
-- Batch 3 merge `78445430e5c34528ba1a5f5189e6520bea6c9f0d`
-- Batch 3 handoff and Batch 4 start `a577ce6f9693d48e110f8c56c8b9258f3660e20b`
-- Batch 4 implementation `907d69a58cc403f329b35edeabc6df505b0aaf0c`
-- Batch 4 merge `65ddc70411cb49d0cf9432acc7a843e3b8bfb2bc`
-
-The documentation commit immediately follows the merge. On the supplied
-bundle, `git rev-parse main` gives that full SHA and `git rev-parse main^1`
-must match the Batch 4 merge. Print the active tip separately.
+- Original Batch 4 `086403017a070268393afe04bda87b8a97d9c63a`
+- Replayed Batch 4 `2f31265be6e0d46000441426c505e72f4b3b3173`
+- Worker source `a33fc4deecdd8fad6d859201358ae227d008b788`
+- Pages source `823efc6d2399f08fe236251490142e8be2aab12c`
+- Audit `457e6d6448e014f8efc20198f9d6cce00b0dba7a`
 
 ## Built
 
-Opt-in telemetry, version stamps, 15 safe breadcrumbs, bounded warnings,
-durable deduplication, GitHub issue intake and a local preflight. Defaults
-are off. Keep Pages and Worker releases independent. See TELEMETRY.md for
-limits, hibernation risks, token scope, switches and local commands.
+Published the Worker first, then restored normal Pages publishing. The
+release tree is `30b4e6976353f88bd1e07263c869473d57fee93e`.
+See [the audit](BATCH_5_AUDIT.md) for original and replayed commit pairs.
+Use the replayed IDs on GitHub. Keep both workflows independent.
 
-## Verified locally
+## Verified
 
-TypeScript, lint, 275/275 app and 3/3 Worker tests passed. Both Pages modes,
-release checks, Worker dry run, whitespace and seven offline checks passed.
-Zero known credential patterns in 206 text files. Synthetic errors across
-a restart produced one mock issue. The local limit returned 429. A lost
-alarm warned once without changing game behavior. STATUS.md has local IDs.
+- Live Worker `451112eb-be04-0bed-74cd-9b468861663e` passed health,
+  protocol 1 and Pages CORS. The deployment failure at 25b3365f is historical.
+- Live Pages `2000e0da-4c3e-e98e-a24a-5f9a0a9d0289` matched HTML,
+  service worker and public assets. Its expected Worker matches production.
+- Local redaction, limits, persistence, recovery and mock issue tests
+  passed. The disabled telemetry response is expected. Remote secret scopes
+  and actual issue delivery remain untested. Preserve independent switches.
+  Do not retry an ambiguous issue reservation without checking its fingerprint.
 
-## Live release mismatch
+## Physical iPhone Safari checks still pending
 
-The live Worker remains on baseline `30aaa0a9-baa4-49e7-90b8-0b5161377b04`.
-The deployment check failed for Worker release `25b3365f-4d08-a806-65b0-cc8afa7d37df`
-at Git commit `247a27877b2a499f7bfa341f05e37410f5778952`.
-Live `/telemetry` returned 404 on GET. OPTIONS 204 alone proves no intake.
-The endpoint is pending live deployment. No live POST, routing repair,
-push or deployment. Remote secret scopes and real issue delivery are unverified.
-
-## Physical iPhone Safari checklist, pending
-
-1. Open the bookmark. Confirm the full-size emblem on Pick your pup.
-   Quit and reopen Safari. Check the same scale and toolbar clearance.
-2. Open Join room, focus and dismiss the keyboard, then go back. Check the
-   emblem returns at full size without a jump. Batch 3 hides it on Join room.
-   Repeat with Safari reopened on that screen. Record any mismatch.
-3. Use the privately supplied reconnect code in the original Safari profile
-   if the room is active. Switch Wi-Fi to cellular, background the browser,
-   reopen and confirm the same seat, hand, host, bot speed and reaction time.
-   An expired code must give an explicit choice. Never create a substitute.
-4. With sound on, check the first tap, draw, play and reaction cues before
-   and after reopen. Test mute, unmute and a second reconnect for doubles.
-   Check Private mode separately. Without credentials, expect watch only.
-   Exclude contact and AutoFill strips from every capture.
-
-## Before future work
-
-- Follow AGENTS.md preflight before edits or tests. Keep redacted output
-  caps, cross-batch boundaries and the one-line conflict rule.
-- No auto-fix or auto-merge work was done. No live issues were created.
-- For an authorized local rollback on a clean branch, use
-  `git revert -m 1 65ddc70411cb49d0cf9432acc7a843e3b8bfb2bc`, then
-  refresh handoffs and rerun checks. Never rewrite history.
+1. Start from the bookmark and reopen. Verify the full emblem on Pick your
+   pup and no emblem on Join room. Focus and dismiss the keyboard, go back,
+   then use Save & Exit. Check the fixed home screen, dots, toolbar clearance,
+   nickname and no jumps. Repeat in Private mode and after Back/Forward.
+2. In a fresh multi-human room, switch Wi-Fi to cellular, background Safari,
+   force-close and reopen in the original profile. Check the same seat, hand,
+   host, palette, bot speed and full human reaction time. Try a second tab.
+   Without credentials expect watch only. An expired invite must offer a
+   choice before creating a new room.
+3. Test first-tap sound, draw, play, reactions, mute and unmute after two
+   reconnects. Check for missing or doubled cues. Step speed both ways and
+   check the 1,400 ms Fast pace, hand dragging, counters and HUD stability.
+4. Check card art and special backs, modal scrolling, long choices, the
+   reaction dock and a short landscape viewport. Record no contact, AutoFill,
+   credentials, room identifiers or private hands in shared captures.
 
 ## Open risks
 
-CONFLICT (no-touch): app/ui.tsx/Landing owned by Batch 3; skipping.
+- Room idle windows are 2 h in lobby, 24 h in play and 48 h after a round.
+  Alarms purge rooms. The directory retains results. Stats read the full
+  history index despite limiting detailed reviews to 30 per group. Track
+  response size and p95 for long-lived accounts. Per-room dismissal and
+  resume keys can accumulate. Hand-order records are capped at 24.
+- One high and four moderate dependency findings remain in
+  [deferred advisories](DEFERRED_ADVISORIES.md). Prior Actions Node 20
+  warnings need follow-up. The owner confirmed art publication rights.
+  No independent clearance review was performed.
+- The single earlier Landing skip remains documented at the Batch 4 tip.
+  Join room intentionally omits the emblem. Keep existing history intact.
 
-Confirm intended emblem visibility before changing layout. Keep unresolved
-art rights, old reachable assets, deferred advisories, Actions Node 20
-warnings and the release mismatch open. Review ambiguous issue deliveries
-manually by fingerprint. Do not reset durable state or infer production
-readiness from the local smoke test.
+Before any new edits follow AGENTS.md and review STATUS.md. Avoid a Worker
+rollback underneath this frontend. The old Worker ignores stepper commands.
