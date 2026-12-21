@@ -3,6 +3,7 @@
 import {createContext,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
+import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
@@ -119,49 +120,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  const nameBox=useRef<HTMLInputElement>(null)
  const landing=useRef<HTMLElement>(null)
  useLayoutEffect(()=>{
-  const main=landing.current?.closest('main'),form=landing.current?.querySelector('form')
-  const viewport=window.visualViewport
-  if(!main||!form||!viewport)return
-  let frame=0,restingScroll:number|undefined
-  const lifecycle=new AbortController()
-  const options={signal:lifecycle.signal,passive:true}
-  // Keep Safari's pan separate from form scrolling. Only reveal the part of
-  // the field still outside the form, never scroll the document on focus.
-  const reset=()=>{
-   main.style.removeProperty('--visible-height')
-   main.style.removeProperty('--visible-top')
-   main.removeAttribute('data-keyboard')
-  }
-  const update=()=>{
-   if(document.hidden||viewport.scale!==1||!viewport.height){reset();return}
-   main.toggleAttribute('data-keyboard',viewport.height<window.innerHeight-80)
-   main.style.setProperty('--visible-height',Math.floor(viewport.height)+'px')
-   main.style.setProperty('--visible-top',Math.max(0,viewport.offsetTop)+'px')
-   const input=document.activeElement
-   if(input instanceof HTMLInputElement&&form.contains(input)){
-    restingScroll??=form.scrollTop
-    const field=input.getBoundingClientRect(),box=form.getBoundingClientRect()
-    const top=box.top+12,bottom=box.bottom-16
-    if(field.bottom>bottom)form.scrollTop+=Math.ceil(field.bottom-bottom)
-    else if(field.top<top)form.scrollTop-=Math.ceil(top-field.top)
-   }else if(restingScroll!=null){
-    form.scrollTop=restingScroll
-    restingScroll=undefined
-   }
-  }
-  const schedule=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(update)}
-  const wake=()=>{cancelAnimationFrame(frame);update();schedule()}
-  for(const event of ['resize','orientationchange','focus','blur'])
-   window.addEventListener(event,schedule,options)
-  window.addEventListener('pageshow',wake,options)
-  window.addEventListener('pagehide',()=>{cancelAnimationFrame(frame);reset()},options)
-  document.addEventListener('visibilitychange',wake,options)
-  viewport.addEventListener('resize',schedule,options)
-  viewport.addEventListener('scroll',schedule,options)
-  form.addEventListener('focusin',schedule,options)
-  form.addEventListener('focusout',schedule,options)
-  update()
-  return()=>{lifecycle.abort();cancelAnimationFrame(frame);reset()}
+  if(landing.current)return bindHomeKeyboard(landing.current)
  },[])
  const lookup=useRef(taken)
  useEffect(()=>{

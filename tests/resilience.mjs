@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {guardClicks,stopRepeat} from '../app/input.ts'
+import {bindHomeKeyboard} from '../app/home-keyboard.ts'
 import {preserveRoomScroll} from '../app/room-scroll.ts'
 
 function env(){
@@ -10,6 +11,47 @@ function env(){
  globalThis.window=new EventTarget()
  return async type=>{window.dispatchEvent(new Event(type));await Promise.resolve()}
 }
+test('Home reserves keyboard space without following Safari pan or scrolling the form',async()=>{
+ const fire=env()
+ const viewport=Object.assign(new EventTarget(),{height:635,offsetTop:0,scale:1})
+ let focused=false,frame
+ Object.assign(window,{innerHeight:635,visualViewport:viewport,matchMedia:()=>({matches:true}),
+  requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{frame=undefined}})
+ const styles=new Map(),attrs=new Set()
+ const panel=Object.assign(new EventTarget(),{offsetTop:60,scrollTop:0,
+  style:{setProperty:(key,value)=>styles.set(key,value),removeProperty:key=>styles.delete(key)},
+  querySelector:selector=>selector==='input:focus'&&focused?{}:null,
+  setAttribute:key=>attrs.add(key),removeAttribute:key=>attrs.delete(key)})
+ const stop=bindHomeKeyboard(panel)
+ function focus(){
+  focused=true
+  panel.dispatchEvent(new Event('focusin'))
+  assert.ok(attrs.has('data-editing'))
+  viewport.height=364
+  viewport.dispatchEvent(new Event('resize'))
+  assert.deepEqual([...styles],[['--entry-space','304px']])
+ }
+ focus()
+ viewport.offsetTop=248
+ viewport.dispatchEvent(new Event('scroll'))
+ assert.deepEqual([...styles],[['--entry-space','304px']])
+ assert.equal(panel.scrollTop,0)
+ focused=false
+ panel.dispatchEvent(new Event('focusout'))
+ frame()
+ viewport.height=635
+ await fire('resize')
+ assert.equal(styles.size+attrs.size,0)
+ // A second dismissal can leave the input focused (Android Back).
+ focus()
+ viewport.height=635
+ viewport.dispatchEvent(new Event('resize'))
+ assert.equal(styles.size+attrs.size,0)
+ focus()
+ stop()
+ panel.dispatchEvent(new Event('focusin'))
+ assert.equal(styles.size+attrs.size,0)
+})
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()
  globalThis.getComputedStyle=()=>({overflowY:'auto'})

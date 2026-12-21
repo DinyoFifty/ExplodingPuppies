@@ -647,18 +647,19 @@ main:is(.play:has(.board),.lobby) .nav::before{
 html{scrollbar-gutter:stable}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
- /* The title never scrolls. Keep the artwork outside the form's bounds
-    so Safari can sample it above and below the visible page. */
+ /* Pin the controls independently of the decorative page behind them. */
  html:has(main.home .landing),body:has(main.home .landing){
   overflow:hidden;overscroll-behavior-y:none
  }
  html:has(main.home .landing){background:var(--table-dots),var(--home-gradient) var(--table-edge)}
  body:has(main.home .landing){background:transparent}
  main.home:has(.landing){
-  height:100dvh;min-height:0;overflow:visible;padding-bottom:var(--safe-bottom)
+  position:fixed;inset:0;min-height:0;height:100svh;overflow:clip;
+  padding-bottom:max(8px,var(--safe-bottom))
  }
  main.home .nav{flex:none}
- main.home .entry{overflow-anchor:none;scroll-padding-block:12px 16px}
+ main.home :is(.nav,.landing){touch-action:pinch-zoom}
+ main.home .entry{overflow-anchor:none}
  main.home .inbox input{font-size:max(16px,1.06rem)}
  /* Paint through the mobile viewport, including the area beyond the hand. */
  html:has(main.play,main.lobby,main.end){background:var(--table-dots),var(--table-gradient) var(--table-edge)}
@@ -686,11 +687,11 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main.home .dots{mask-image:none}
   /* Continue the dotted glass above the fixed controls under Safari's status bar. */
   main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
-  /* Keep the background under Safari chrome without a scroll-snap target
-     on the entry screen. The visual viewport contains the interactive area. */
-  html:has(main.home .landing){scroll-snap-type:none}
-  html:has(main.home .landing)::before{content:none}
-  main.home:has(.landing) .scene{inset:-100px 0 calc(-1 * var(--toolbar));min-height:100lvh}
+  /* Give Safari real artwork above and below its bars, just like the lobby.
+     Only the hidden background uses the snap point. Home stays fixed. */
+  body:has(main.home .landing){min-height:calc(100lvh + var(--menu-top) + var(--toolbar))}
+  main.home:has(.landing) .scene{background:transparent;inset:-100px 0 calc(-1 * var(--toolbar))}
+  main.home:has(.landing) .dots{display:none}
   :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
    height:calc(100dvh + var(--menu-top) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
@@ -740,22 +741,19 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 }
 @media(max-width:735px){
  main{--gutter:14px}
- /* Only the entry card scrolls. */
+ /* The emblem takes the space left after all controls fit. */
  .landing{flex:1 1 0;min-height:0;justify-content:center;padding-bottom:0;container-type:size}
  main.home{--emblem:min(54vw,26svh,242px)}
  main.home .connecting .logoArt{width:var(--emblem);max-width:100%;margin:auto}
  .landing .hero{
-  display:block;flex:none;flex-shrink:0;width:var(--emblem);max-width:100%;
-  height:auto;animation:none
+  display:flex;flex-direction:column;min-height:0;width:var(--emblem);max-width:100%;animation:none
  }
- .landing h1,.landing .logoArt,.landing .logoFallback,.landing .logoArt img{
-  width:100%;max-width:100%;height:auto;aspect-ratio:1;object-fit:contain
+ .landing h1{flex:0 1 var(--emblem);min-height:0}
+ .landing .logoArt,.landing .logoFallback,.landing .logoArt img{
+  width:100%;height:100%;object-fit:contain
  }
  .landing .playerRange{white-space:nowrap}
- .landing .entry{
-  flex:0 1 auto;min-height:0;margin-bottom:14px;max-height:100%;
-  overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom
- }
+ .landing .entry{flex:none;margin-bottom:14px}
  .entry:has(.goBack){padding-block:12px 18px}
  .entry:has(.goBack) .picker{margin-block:4px}
  .entry:has(.goBack) label{margin-block:7px 3px}
@@ -782,6 +780,13 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  @container (height < 480px){
   .landing .playerRange{display:none}
   .landing .entry{margin-bottom:8px}
+  .entry:has(.savedGames,.savedRetry){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8px;padding:8px 12px 13px}
+  .entry:has(.savedGames,.savedRetry)>:not(.big){grid-column:1/-1}
+  .entry:has(.savedGames,.savedRetry) .big{font-size:1rem;padding:6px 1px;gap:4px}
+  .entry:has(.savedGames,.savedRetry) .portrait{width:52px}
+  .savedEntry .savedRow .pup{display:none}
+  .savedGames{padding-bottom:4px;margin-bottom:4px}
+  .savedGames summary{padding-top:4px}
  }
 }
 @media(max-width:735px) and (max-height:750px){
@@ -794,14 +799,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .entry .picker{margin-block:4px}
  .entry .big{margin-top:9px}
 }
-/* Keep the input and its focus ring in the form even with the accessory
-   bar open. The full-size emblem can extend behind the fixed navigation. */
-@media(max-width:735px) and (orientation:portrait){
- main.home[data-keyboard]:has(.landing){padding-bottom:8px}
- main.home[data-keyboard] .landing{justify-content:flex-end;overflow:clip}
- main.home[data-keyboard] .entry{min-height:min(132px,calc(100% - 8px))}
-}
-/* Phone landscape keeps the hero outside the scrollable form. */
+/* Phone landscape uses two columns for the controls. */
 @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
  main.home:has(.landing){height:100dvh;min-height:0;padding-bottom:var(--safe-bottom)}
  main.home .nav{flex:none;padding-block:6px}
@@ -812,7 +810,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.home .landing .hero{display:block;width:min(100%,62dvh);max-width:min(100%,calc(100dvh - 100px - var(--safe-bottom)))}
  main.home .playerRange{display:none}
  main.home .landing .entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);column-gap:12px;
-  width:100%;max-width:540px;max-height:100%;margin:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 12px 20px;align-items:center}
+  width:100%;max-width:540px;max-height:100%;margin:0;overflow:visible;padding:16px 12px 20px;align-items:center}
  .entry :is(.pickTitle,.picker,.breedName){grid-column:1}
  .entry .pickTitle{grid-row:1;font-size:1.4rem}
  .entry .pickTitle::before,.entry .pickTitle::after{display:none}
@@ -825,21 +823,26 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .entry .inbox{min-height:44px}
  .entry .big{font-size:1.08rem;min-height:44px;padding:6px;gap:5px;margin-top:8px}
  .entry label{margin:4px 0}
- .entry .goBack{position:static;grid-column:1;grid-row:6;margin:auto}
+ .entry .goBack{top:6px;left:6px}
  .entry:has(.goBack) .fine{grid-column:1;grid-row:5;text-align:center}
- main.home .landing .entry:has(.goBack){padding-block:9px 14px}
- .entry :is(.savedGames,.savedRetry){grid-column:1/-1;grid-row:1;margin-bottom:8px}
- .entry:has(.savedGames,.savedRetry) .pickTitle{grid-row:2}
- .entry:has(.savedGames,.savedRetry) .picker{grid-row:3/5}
- .entry:has(.savedGames,.savedRetry) .breedName{grid-row:5}
- .entry:has(.savedGames) .savedRetry{grid-row:auto}
-}
-@media(max-width:735px),(any-pointer:coarse){
- main.home:has(.landing){
-  position:fixed;inset:var(--visible-top,0px) 0 auto;
-  height:min(100dvh,var(--visible-height,100dvh));
-  padding-bottom:max(8px,var(--safe-bottom))
+ main.home .landing .entry:has(.goBack){padding-block:6px 11px}
+ .landing:not([data-editing]) .entry:has(.goBack) label{margin:1px 0 2px;font-size:.75rem}
+ .landing:not([data-editing]) .entry:has(.goBack) .big{margin-top:6px}
+ /* Use the space below the landscape emblem for returning players. */
+ .landing:not([data-editing]):has(.savedGames,.savedRetry){position:relative}
+ .landing:not([data-editing]) .entry:has(.savedGames,.savedRetry){position:static}
+ main.home .landing:has(.savedGames,.savedRetry) .hero{align-self:start;width:min(100%,100svh - 182px)}
+ .landing .entry :is(.savedGames,.savedRetry){
+  position:absolute;bottom:14px;left:0;width:calc((100% - 12px) / 2.9);
+  margin:0;padding:0;border:none
  }
+ .landing .savedGames .savedRow{padding:6px;gap:2px}
+ .landing .savedGames .savedRow :is(.pup,svg){display:none}
+ .landing .savedRow strong{font-size:1rem}
+ .landing .savedRow small{font-size:.75rem}
+ .landing .savedGames summary{padding-top:6px}
+ .landing .savedGames details[open]>div{top:auto;bottom:100%}
+ .landing .entry .savedGames+.savedRetry{bottom:108px}
 }
 /* Join has no emblem column, including when opened directly from an invite. */
 main.home .landing[data-join]{display:flex;flex-direction:column;gap:12px}
@@ -849,6 +852,57 @@ main.home .landing[data-join] .entry{width:min(100%,425px)}
 }
 @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
  main.home .landing[data-join] .entry{width:min(100%,540px)}
+}
+@media(max-width:735px),(any-pointer:coarse){
+ /* Keep only the expanded room list scrollable. It opens over the picker. */
+ .landing .savedGames details{position:relative}
+ .landing .savedGames details[open]>div{
+  position:absolute;left:-6px;right:-6px;z-index:3;background:var(--paper);padding:10px 6px;
+  border-radius:14px;max-height:min(232px,35svh);overscroll-behavior:contain
+ }
+ main.home .landing[data-editing]{
+  display:flex;flex-direction:column;justify-content:flex-start;gap:0;margin-block:0;
+  padding-block:4px 10px;max-height:var(--entry-space,100%);container-type:size
+ }
+ main.home .landing[data-editing] :is(.hero,.playerRange,.savedGames,.savedRetry){display:none}
+ main.home .landing[data-editing] .entry{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px;flex:none;
+  width:min(100%,385px);max-height:none;margin:0;padding:10px 16px 15px;overflow:visible
+ }
+ .landing[data-editing] .entry>*{grid-column:1/-1;grid-row:auto}
+ .landing[data-editing] .entry .pickTitle{font-size:1.55rem}
+ .landing[data-editing] .entry .picker{margin-block:4px;width:85%}
+ .landing[data-editing] .entry .portrait{width:56px}
+ .landing[data-editing] .entry .breedName{font-size:1rem}
+ .landing[data-editing] .entry label{margin:6px 0;font-size:.78rem}
+ .landing[data-editing] .entry .goBack+.pickTitle{min-height:36px;line-height:36px}
+ .landing[data-editing] .entry .inbox{min-height:44px}
+ .landing[data-editing] .entry .warning{font-size:.875rem;margin-top:5px}
+ .landing[data-editing] .entry .big{min-height:44px;padding:6px 3px;gap:4px;margin-top:10px;font-size:1.06rem}
+ .landing[data-editing]:not([data-join]) .entry .big{grid-column:auto}
+ .landing[data-editing] .goBack{position:absolute;top:6px;width:35px;height:35px}
+ @container (height < 380px){
+  .landing[data-editing][data-join] :is(.picker,.breedName,.fine){display:none}
+  .landing[data-editing] .entry:has(.warning) :is(.pickTitle,.goBack){display:none}
+ }
+ @container (height < 288px){
+  .landing[data-editing] .entry .portrait{width:42px}
+  .landing[data-editing] .entry .picker{margin-block:2px}
+  .landing[data-editing][data-join] .entry :is(.pickTitle,.goBack){display:none}
+ }
+ @container (height < 254px){
+  .landing[data-editing] :is(.picker,.breedName,.fine){display:none}
+ }
+ @container (height < 230px){
+  .landing[data-editing] .entry :is(.pickTitle,.goBack,.big,.warning){display:none}
+ }
+ @container (height < 190px){
+  .landing[data-editing] .entry :is(label,.inbox:not(:focus-within)){display:none}
+ }
+ @container (height < 100px){
+  main.home .landing[data-editing] .entry{padding-block:3px 4px}
+  .landing[data-editing] .entry .inbox{outline-offset:0}
+ }
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}
