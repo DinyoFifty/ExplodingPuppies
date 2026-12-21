@@ -47,8 +47,6 @@ jobs:
         with:
           path: out
   deploy:
-    # Batch 5 staging. Restore publishing after the live Worker supports both speed controls.
-    if: ${{ false }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
