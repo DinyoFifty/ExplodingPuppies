@@ -16,6 +16,8 @@ export default defineConfig(({mode})=>{
   base,build:{outDir:'out',emptyOutDir:true,cssCodeSplit:false},
   define:{
    __EP_BASE__:JSON.stringify(base),__EP_BUILD__:JSON.stringify(build),
+   __EP_EXPECTED_WORKER__:JSON.stringify(releaseId()),
+   __EP_TELEMETRY__:process.env.VITE_TELEMETRY_ENABLED==='1',
    __EP_SERVER__:local?'window.location.origin':JSON.stringify(server),__EP_DEBUG__:preview&&process.env.EP_DEBUG==='1'
   },
   plugins:[react(),{

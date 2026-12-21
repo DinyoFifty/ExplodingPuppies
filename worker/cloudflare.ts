@@ -10,11 +10,12 @@ import {expiresAt,presence,snapshot,type Row} from '../game/lifecycle.ts'
 import {dispatch,failure,type Input} from '../game/service.ts'
 import {allowedOrigin,gameResponse} from './origin.ts'
 import {ObjectDatabase} from './sqlite.ts'
+import {deliver,enabled,invariant,notice,receive,record,type TelemetryEnv} from './telemetry.ts'
+import type {Report,ServerEvent} from '../game/telemetry.ts'
 
-type Env={
+type Env=TelemetryEnv&{
  ROOMS:DurableObjectNamespace<GameRoom>
  DIRECTORY:DurableObjectNamespace<PlayerDirectory>
- GAME_DRAIN?:string
 }
 type SeatIndex={guest:string;summary:SavedRoom}
 type Score={guest:string;match:string;win:number;score:number;draws:number;blasts:number;tricks:number;review:string;finished:number}
@@ -23,6 +24,10 @@ type Connection={code:string;build:string;since:number;frames:number;
  binding?:{guest:string;watch:boolean;tab?:string;epoch?:number}}
 const gameProtocol='1'
 const directory=(env:Env)=>env.DIRECTORY.getByName('players-v1')
+// Dedicated instance, separate from player state and every room's alarm.
+const intake=(env:Env,r:Report)=>env.DIRECTORY.getByName('telemetry-v1').ingest(r)
+const warn=(env:Env,ctx:Pick<ExecutionContext,'waitUntil'>,event:ServerEvent)=>
+ invariant(env,ctx,event,tag,r=>intake(env,r))
 const globalActions=new Set(['profile','saveProfile','getPreferences','savePreferences','saved','stats','report','rate'])
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Game-Build':tag}})
 const missing=()=>json({error:'Room not found or expired. Check the code or choose Create room.'},404)
@@ -37,6 +42,13 @@ async function identity(c:Input){
 // The directory contains player data and public room summaries, never a hand or deck.
 export class PlayerDirectory extends DurableObject<Env>{
  private db=new ObjectDatabase(this.ctx.storage,'directory')
+ async ingest(r:Report){
+  const result=record(this.ctx.storage,this.env,r,tag)
+  if(result==='reserved'){
+   this.ctx.waitUntil(deliver(this.ctx.storage,this.env,r,tag).catch(()=>notice('storage')))
+  }
+  return result!=='limited'
+ }
  async admit(action:string,guest:string|undefined,ip:string|null,needsPreferences:boolean){
   if(!await permitted(this.db,action,guest,ip,Date.now()))return {ok:false}
   if(needsPreferences&&guest){
@@ -55,9 +67,12 @@ export class PlayerDirectory extends DurableObject<Env>{
    // A damaged index entry can be republished by its room. Do not delete
    // the seat, wake the room or fail the other rooms in this account.
    let parsed:unknown
-   try{parsed=JSON.parse(row.summary)}catch{continue}
+   try{parsed=JSON.parse(row.summary)}catch{warn(this.env,this.ctx,'worker.summary');continue}
    const seat=savedRoom(parsed)
-   if(!seat||seat.code!==row.code||!Number.isSafeInteger(row.touched)||row.touched<0)continue
+   if(!seat||seat.code!==row.code||!Number.isSafeInteger(row.touched)||row.touched<0){
+    warn(this.env,this.ctx,'worker.summary')
+    continue
+   }
    rooms.push({...seat,sleeping:seat.sleeping||now-row.touched>=presenceGraceMs})
   }
   return json({rooms,invites:[]})
@@ -97,6 +112,17 @@ export class GameRoom extends DurableObject<Env>{
  private row(){
   return this.database().sql.exec<Row>('SELECT * FROM rooms LIMIT 1').toArray()[0]
  }
+ private async missingAlarm(){
+  if(this.store||await this.ctx.storage.getAlarm()!==null)return false
+  // A never-created code is normal. Look for a stranded row without
+  // initializing a database, inferring an expiry or changing the 404.
+  if(enabled(this.env))try{
+   const sql=this.ctx.storage.sql
+   if(sql.exec("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rooms'").toArray().length&&
+      sql.exec('SELECT 1 FROM rooms LIMIT 1').toArray().length)warn(this.env,this.ctx,'worker.alarm')
+  }catch{notice('storage')}
+  return true
+ }
  private async sync(code:string,row:Row|undefined){
   const sql=this.database().sql
   const scores=sql.exec<Score>('SELECT guest,match,win,score,draws,blasts,tricks,review,finished FROM results').toArray()
@@ -120,6 +146,7 @@ export class GameRoom extends DurableObject<Env>{
  private async flush(code:string,row:Row|undefined){
   try{await this.sync(code,row)}
   catch{
+   warn(this.env,this.ctx,'worker.sync')
    // The room commit is already durable. Retry the index from the snapshot
    // and locally queued scores without replaying the player's action.
    await this.ctx.storage.setAlarm(Math.min(row?.expires_at??Infinity,Date.now()+15000))
@@ -139,7 +166,8 @@ export class GameRoom extends DurableObject<Env>{
   await this.serial(async()=>{
    const row=this.row()
    const code=row?.code??this.ctx.id.name
-   if(!code)return
+   if(!code){warn(this.env,this.ctx,'worker.alarm');return}
+   if(row&&!row.expires_at)warn(this.env,this.ctx,'worker.deadline')
    if(!row||!row.expires_at||Date.now()>=row.expires_at){
     await this.purge(code)
     return
@@ -154,7 +182,7 @@ export class GameRoom extends DurableObject<Env>{
    const now=Date.now()
    if(!this.ctx.id.equals(this.env.ROOMS.idFromName(code))||globalActions.has(c.action)||
       (c.action==='create'?!!c.code:c.code!==code))return json({error:'Wrong room.'},400)
-   if(c.action!=='create'&&!this.store&&await this.ctx.storage.getAlarm()===null)return missing()
+   if(c.action!=='create'&&await this.missingAlarm())return missing()
    const before=this.row()
    if(before?.expires_at&&now>=before.expires_at){
     await this.purge(code)
@@ -167,6 +195,9 @@ export class GameRoom extends DurableObject<Env>{
    const answer=await dispatch(this.database(),c,guest,now,code)
    const after=this.row()
    if(!after){await this.purge(code);return answer}
+   if(after.quarantined&&!before?.quarantined)warn(this.env,this.ctx,'worker.quarantine')
+   if(before&&after.version<before.version)warn(this.env,this.ctx,'worker.version')
+   if(!after.expires_at)warn(this.env,this.ctx,'worker.deadline')
    if(answer.ok&&['rejoin','join','forget','leave'].includes(c.action)){
     // Claims run on the serialized HTTP path. Retire only this player's
     // previous reader. Hibernation preserves the binding on the socket.
@@ -179,6 +210,7 @@ export class GameRoom extends DurableObject<Env>{
    if(after.version!==before?.version||after.quarantined!==before?.quarantined){
     const deadline=after.expires_at!
     const scheduled=await this.ctx.storage.getAlarm()
+    if(!scheduled&&before)warn(this.env,this.ctx,'worker.alarm')
     if(!scheduled||scheduled>deadline||before&&after.expires_at!-after.touched!==before.expires_at!-before.touched)
      await this.ctx.storage.setAlarm(deadline)
     await this.flush(code,after)
@@ -192,7 +224,7 @@ export class GameRoom extends DurableObject<Env>{
   if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response(null,{status:426})
   if(!allowedOrigin(request)||!validRoomCode(code)||!this.ctx.id.equals(this.env.ROOMS.idFromName(code)))return new Response(null,{status:403})
   return this.serial(async()=>{
-   if(!this.store&&await this.ctx.storage.getAlarm()===null)return missing()
+   if(await this.missingAlarm())return missing()
    const row=this.row()
    if(!row||Date.now()>=(row.expires_at??0))return missing()
    const [client,server]=Object.values(new WebSocketPair())
@@ -202,8 +234,14 @@ export class GameRoom extends DurableObject<Env>{
   })
  }
  async webSocketMessage(ws:WebSocket,message:string|ArrayBuffer){
-  const state=ws.deserializeAttachment() as Connection
-  if(!state||state.build!==tag||this.env.GAME_DRAIN==='1'){ws.close(1012,'Reconnect');return}
+  let state:Connection|undefined
+  try{state=ws.deserializeAttachment() as Connection}catch{state=undefined}
+  if(!state||!validRoomCode(state.code)||!Number.isSafeInteger(state.since)||!Number.isSafeInteger(state.frames)){
+   warn(this.env,this.ctx,'worker.attachment')
+   ws.close(1012,'Reconnect')
+   return
+  }
+  if(state.build!==tag||this.env.GAME_DRAIN==='1'){ws.close(1012,'Reconnect');return}
   if(typeof message!=='string'||message.length>2048||new TextEncoder().encode(message).length>2048){
    ws.close(1009,'Payload too large');return
   }
@@ -276,11 +314,26 @@ async function route(request:Request,env:Env){
 }
 
 const worker={
- async fetch(request:Request,env:Env){
+ async fetch(request:Request,env:Env,ctx:ExecutionContext){
   const origin=allowedOrigin(request)
   if(request.headers.has('Origin')&&!origin)return new Response(null,{status:403})
+  if(new URL(request.url).pathname==='/telemetry'){
+   if(!origin)return new Response(null,{status:403})
+   // Allow the browser to see a disabled POST and stop reporting for this page.
+   const result=request.method==='OPTIONS'?new Response(null,{status:204}):
+    !enabled(env)?new Response(null,{status:404}):
+    await receive(request,env,tag,r=>intake(env,r)).catch(()=>{
+     notice('transport')
+     return new Response(null,{status:503})
+    })
+   const output=gameResponse(result,origin)
+   output.headers.set('Cache-Control','no-store')
+   output.headers.set('Access-Control-Expose-Headers','Retry-After')
+   return output
+  }
   if(request.method==='OPTIONS')return gameResponse(new Response(null,{status:204}),origin)
   const response=await route(request,env).catch(failure)
+  if(response.status>=500)warn(env,ctx,'worker.failure')
   if(response.status===101)return response
   const output=gameResponse(response,origin)
   output.headers.set('X-Game-Build',tag)

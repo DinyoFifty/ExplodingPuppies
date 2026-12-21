@@ -2,6 +2,7 @@ import {socketUrl,debug} from '../game/build.ts'
 import {cards,capacity,normalizeCode,packList,validRoomCode,type View} from '../game/model.ts'
 import {validAvatar,validPlayerId} from '../game/profile.ts'
 import {supportedSchema} from './storage.ts'
+import {telemetry} from './telemetry.ts'
 
 export function roomLink(search:string,hash:string){
  const raw=hash.replace(/^#\??/,'')
@@ -25,17 +26,20 @@ export function remainingMs(until:number,offset:number,now=Date.now()){
  return Number.isFinite(left)?Math.max(0,left):0
 }
 
-// One diagnostic per category per 30 s. No payloads, identifiers or
-// extra requests during an outage. Limit the categories to a fixed set.
-export function diagnostics(write:(kind:string)=>void){
+// One diagnostic per category per 30 s before the shared delivery limits.
+type Category='transport'|'preferences'|'art'
+export function diagnostics(write:(kind:Category)=>void){
  const last=new Map<string,number>()
- return (kind:'transport'|'preferences'|'art',now=Date.now())=>{
+ return (kind:Category,now=Date.now())=>{
   if(now-(last.get(kind)??-Infinity)<30000)return
   last.set(kind,now)
   write(kind)
  }
 }
-export const diagnostic=diagnostics(kind=>debug('Game fallback',kind))
+export const diagnostic=diagnostics(kind=>{
+ debug('Game fallback',kind)
+ void telemetry.report(`fallback.${kind}`)
+})
 
 // Compare Worker releases across transports, never against the independent
 // Pages fingerprint. Legacy protocol 1 Workers omit both metadata fields.

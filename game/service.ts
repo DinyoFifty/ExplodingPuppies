@@ -187,7 +187,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     const gone=await db.prepare('DELETE FROM rooms WHERE code=? AND stamp=? AND touched=?')
      .bind(c.code,row.stamp,row.touched).run()
     if(!gone.meta.changes)continue
-    transition('delete',row.code,now,'expired')
+    transition('delete',now)
     return send({error:'This room expired.'},404)
    }
    if(row.quarantined)return broken()
@@ -199,7 +199,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(recovered){
     const result=await db.prepare('UPDATE rooms SET data=checkpoint,version=version+1,stamp=? WHERE code=? AND stamp=?')
      .bind(id(),r.code,row.stamp).run()
-    if(result.meta.changes)transition('recover',r.code,now,'checkpoint')
+    if(result.meta.changes)transition('recover',now)
     continue
    }
    const member=r.players.find(q=>!q.bot&&q.guest===guest)
@@ -297,7 +297,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    if(leaving&&!r.players.some(p=>!p.bot&&!p.away&&!p.removed)){
     const deleted=await db.prepare('DELETE FROM rooms WHERE code=? AND stamp=?').bind(r.code,row.stamp).run()
-    if(deleted.meta.changes){transition('delete',r.code,now,'last player left');return send({left:true})}
+    if(deleted.meta.changes){transition('delete',now);return send({left:true})}
     continue
    }
    // Assign private IDs once per stay in a hand, including old saved games.
@@ -336,16 +336,16 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     if(i>0)await new Promise(resolve=>setTimeout(resolve,Math.random()*8*i))
     continue
    }
-   if(disconnect||leaving)transition('disconnect',r.code,now,c.action)
-   if(startSleep==null&&state.sleep!=null||c.action==='pause')transition('pause',r.code,now,c.action)
+   if(disconnect||leaving)transition('disconnect',now)
+   if(startSleep==null&&state.sleep!=null||c.action==='pause')transition('pause',now)
    if(waking&&!disconnect&&state.sleep==null){
     if(startSleep==null){
-     transition('disconnect',r.code,row.touched,'heartbeat gap')
-     transition('pause',r.code,row.touched,'heartbeat gap')
+     transition('disconnect',row.touched)
+     transition('pause',row.touched)
     }
-    transition('wake',r.code,now,c.action)
+    transition('wake',now)
    }
-   if(transferred)transition('host',r.code,now,'grace expired')
+   if(transferred)transition('host',now)
    if(disconnect)return send({disconnected:true,sleeping:state.sleep!=null})
    return send(leaving||c.action==='save'?{left:true}:playerView(r,guest,state,now,row.version+1,claiming||enrolling))
   }
@@ -356,6 +356,6 @@ export function failure(e:unknown){
   if(e instanceof Oversize)return send({error:e.message},413)
   if(e instanceof Invalid||e instanceof SyntaxError)return send({error:e instanceof Invalid?e.message:'Invalid request.'},400)
   if(e instanceof Error&&/SQLITE_BUSY|database is locked|overloaded/i.test(e.message))return send({error:'Room busy. Reconnecting…'},503)
-  console.error('Room request failed',e instanceof Error?e.name:'error')
+  // The Worker reports a bounded failure category. Exception fields are private.
   return send({error:'Could not update the table. Try again.'},500)
 }
