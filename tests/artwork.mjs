@@ -38,7 +38,7 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  const expected=new Set(['dogs.webp','puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
   ...Object.values(backArt),...explosions,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
- assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in CARD_ART.md')
+ assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in docs/cards.md')
  const files=globSync(['public/**/*','assets/**/*'],{withFileTypes:true}).filter(e=>!e.isDirectory())
  assert.deepEqual(files.map(f=>f.parentPath+'/'+f.name).sort(),
   [...expected,'public/fonts/Nunito-OFL.txt','public/fonts/Lilita-OFL.txt','public/licenses/lucide.txt'].sort(),'missing or orphan asset')
@@ -72,8 +72,8 @@ test('46 different fronts and two backs, with three stable Exploding Puppy scene
 test('Published text and asset names stay free of external marks and affiliation claims',()=>{
  const banned=/exploding[\W_]*kittens?|here[\W_]*be[\W_]*kittens?|the[\W_]*oatmeal|explodi\.ng|\bofficial(?:ly)?\s+(?:game|app|edition|partner|licensed|endorsed|exploding)|\b(?:affiliated with|endorsed by|licensed by|in partnership with)\b/i
  for(const sample of ['exploding-kittens.png','https://explodi.ng','officially licensed'])assert.match(sample,banned)
- const sources=globSync(['{app,game,components,worker}/**/*.{ts,tsx,css,js,svg}','public/**/*.svg','index.html','pages.tsx','README.md'])
- assert(sources.includes('app/ui.tsx'))
+ const sources=globSync(['{app,game,worker,tests/d1/app,tests/d1/worker}/**/*.{ts,tsx,css,js,svg}','public/**/*.svg','index.html','README.md'])
+ assert(sources.includes('app/ui.tsx') && sources.includes('app/main.tsx'))
  for(const file of sources)assert(!banned.test(readFileSync(file,'utf8')),'check marks in '+file)
  for(const file of globSync('public/**/*'))assert.doesNotMatch(file,banned)
 })

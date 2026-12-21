@@ -1,4 +1,4 @@
-// Run after npm run build. Exercise the bundled Worker against local D1,
+// Run after npm run build:legacy. Exercise the bundled Worker against local D1,
 // including a real isolate restart without touching the preview database.
 import {Miniflare} from 'miniflare'
 import {readFileSync,globSync,mkdtempSync,rmSync} from 'node:fs'
@@ -8,13 +8,13 @@ import {test} from 'node:test'
 import {runInNewContext} from 'node:vm'
 import assert from 'node:assert/strict'
 
-const cfg=JSON.parse(readFileSync('dist/server/wrangler.json','utf8'))
-const files=globSync('dist/server/**/*.js').filter(path=>path!=='dist/server/index.js')
-const modules=['dist/server/index.js',...files].map(path=>({type:'ESModule',path:resolve(path)}))
+const cfg=JSON.parse(readFileSync('tests/d1/dist/server/wrangler.json','utf8'))
+const files=globSync('tests/d1/dist/server/**/*.js').filter(path=>path!=='tests/d1/dist/server/index.js')
+const modules=['tests/d1/dist/server/index.js',...files].map(path=>({type:'ESModule',path:resolve(path)}))
 const base='http://test.local/api/game'
 test('Built Worker validates sockets, checkpoints before ack, drains and restores the same room',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'puppies-d1-'))
- const start=(drain=false)=>new Miniflare({modules,modulesRoot:resolve('dist/server'),cf:false,
+ const start=(drain=false)=>new Miniflare({modules,modulesRoot:resolve('tests/d1/dist/server'),cf:false,
   compatibilityDate:cfg.compatibility_date,compatibilityFlags:cfg.compatibility_flags,
   d1Databases:['DB'],d1Persist:dir,bindings:{GAME_DRAIN:drain?'1':'0'}})
  let mf=start()
@@ -44,7 +44,7 @@ test('Built Worker validates sockets, checkpoints before ack, drains and restore
   build=html.headers.get('x-game-build')
   assert.match(build,/^[a-f0-9-]{36}$/)
   assert((await html.text()).includes(build))
-  assert(globSync('dist/client/**/*.js').some(f=>readFileSync(f,'utf8').includes(build)))
+  assert(globSync('tests/d1/dist/client/**/*.js').some(f=>readFileSync(f,'utf8').includes(build)))
   const worker=await mf.dispatchFetch('http://test.local/sw.js?build='+build)
   assert.match(worker.headers.get('cache-control'),/no-store/)
   const script=await worker.text()
@@ -72,8 +72,8 @@ test('Built Worker validates sockets, checkpoints before ack, drains and restore
   assert.equal(old.status,409)
   assert.equal((await old.json()).reload,true)
   const db=await mf.getD1Database('DB')
-  for(const {tag} of JSON.parse(readFileSync('drizzle/meta/_journal.json','utf8')).entries){
-   for(const sql of readFileSync('drizzle/'+tag+'.sql','utf8').split('--> statement-breakpoint'))if(sql.trim())await db.prepare(sql).run()
+  for(const {tag} of JSON.parse(readFileSync('tests/d1/drizzle/meta/_journal.json','utf8')).entries){
+   for(const sql of readFileSync('tests/d1/drizzle/'+tag+'.sql','utf8').split('--> statement-breakpoint'))if(sql.trim())await db.prepare(sql).run()
   }
   const {code,leaseEpoch,me,palette}=await http('create',{name:'Test'})
   const settings={sorted:false,tips:false,motion:true,reactions:{rules:{nope:'always',see:'never'},delay:5}}

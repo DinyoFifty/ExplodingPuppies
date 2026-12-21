@@ -35,7 +35,18 @@ yarn-error.log*
 /.wrangler/
 /.sites-runtime/
 
-# Workspace scaffolding and publication archives
+# Local development notes and hosting metadata
+/AGENTS.md
+/BATCH_*_AUDIT.md
+/STATUS.md
+/NEXT_BATCH.md
+/.openai/
+/tests/d1/dist/
+/tests/d1/.vinext/
+/tests/d1/.wrangler/
+/tests/d1/.next/
+
+# Local workspace files
 /.agents/
 /.codex/
 /outputs/

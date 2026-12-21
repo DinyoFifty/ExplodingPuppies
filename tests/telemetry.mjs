@@ -158,6 +158,7 @@ test('dedup survives cold starts, sends one fenced issue and never edits closed 
  const payload=JSON.parse(init.body)
  assert.deepEqual(Object.keys(payload),['title','body'])
  assert.match(payload.body,/^```text\nChatGPT,[\s\S]+?\n```\n\nFingerprint ep-v1-error\.type/)
+ assert(payload.body.includes('docs/telemetry.md'))
  assert(payload.body.includes(pages)&&payload.body.includes(build))
  assert.equal(storage.map.get('issue:'+fingerprint(event)),'filed')
  assert.deepEqual(issueFor({...event,...sensitive,breadcrumbs:[...event.breadcrumbs,sensitive.email]},build,settings),payload)

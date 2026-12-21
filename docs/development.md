@@ -1,0 +1,46 @@
+# Development
+
+Use Node.js 24 and run `npm ci` from the repository root. Run `npm run dev` to start the browser client and local Worker together at [127.0.0.1:4173/ExplodingPuppies/](http://127.0.0.1:4173/ExplodingPuppies/). Use `npm run dev:worker` for the backend alone.
+
+## Source
+
+| Area | Files |
+| --- | --- |
+| Card definitions, deck scaling, shared types | `game/model.ts` |
+| Rules, actions, private views and bots | `game/engine.ts`, `game/memory.ts` |
+| Round reports and table effects | `game/rounds.ts`, `app/reviews.tsx`, `app/effects.tsx` |
+| Guest authentication and saved room state | `game/service.ts`, `worker/cloudflare.ts`, `app/identity.ts` |
+| Home screen, lobby, table and prompts | `app/page.tsx`, `app/ui.tsx`, `app/play.tsx` |
+| Layout and artwork | `app/globals.css`, `app/artwork.ts`, `public/cards/`, `public/dogs.webp` |
+| Database and tests | `worker/sqlite.ts`, `tests/` |
+
+The local database starts empty. This repo contains source and assets only. Live player records, guest keys, deployment access, and production project IDs stay outside GitHub. Keep secret files and local databases out of commits.
+
+## Checks
+
+```sh
+npm run lint
+npx tsc --noEmit
+npm test
+npm run build
+node scripts/check-live-build.mjs
+npm run test:worker
+```
+
+The Worker tests load the bundle produced by `npm run build`. The build runs Wrangler in dry-run mode and writes the static client to `out/`.
+
+The [D1 tests](../tests/d1/) exercise the older server against a local database. Run `npm run build:legacy` followed by `npm run test:legacy` to check socket recovery and persistence. The service tests also use the SQL migrations in that directory. The live game uses Durable Objects.
+
+## Hosting
+
+GitHub Pages serves the client under `/ExplodingPuppies/`. Invitations use `/ExplodingPuppies/?room=CODE`. The service worker is scoped to this path. On a new origin, players start with fresh browser storage.
+
+Cloudflare runs `worker/cloudflare.ts`. Each room code selects a SQLite GameRoom Durable Object. The PlayerDirectory object stores profiles, preferences, saved-room summaries and round reports. Wrangler creates both namespaces from the v1 migration. No separate database setup is required. The client uses HTTPS for actions and WSS for snapshots. Only the game server can read the room’s private data.
+
+GitHub Pages and Cloudflare Workers publish independently from `main`. The Pages workflow builds the static client for frontend changes, checks its HTML, CSS and service worker, then publishes it. Set the Actions variable `VITE_BACKEND_URL` to the HTTPS Worker origin. A missing origin stops a CI build. A local static build without an origin shows an offline message. Use `npm run dev` for a local client and Worker.
+
+Cloudflare’s Git integration deploys backend changes. The Worker workflow checks the deployed Worker’s health, CORS and release tag. Shared files can trigger both workflows. The Pages client uses API protocol 1. Its `game-build` meta tag and service worker identify the frontend release. The Worker reports its own release through `/health` and `X-Game-Build`. The two IDs can differ. Running `npm run build` locally builds Pages and performs a Wrangler dry run without publishing either target.
+
+For local diagnostics, set `EP_DEBUG=1` when starting development or building a local Pages preview with `--mode development`. Phase, turn, visibility and audio transitions appear in the debug console. Release builds disable these logs.
+
+See [telemetry](telemetry.md) for reporting controls and local checks, [dependencies](dependencies.md) for outstanding advisories, and [card artwork](cards.md) for the asset inventory.

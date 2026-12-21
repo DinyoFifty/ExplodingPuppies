@@ -1,6 +1,6 @@
 // Start the static Pages build and the actual Worker together with local-only
 // bindings. Wrangler serves this temporary asset directory only during dev.
-import './sites-env.mjs'
+import './local-env.mjs'
 import {build} from 'vite'
 import {mkdirSync,rmSync,writeFileSync} from 'node:fs'
 import {spawn} from 'node:child_process'

@@ -23,32 +23,26 @@
         "name": "next"
       }
     ],
-    "paths": {
-      "@/*": [
-        "./*"
-      ]
-    },
     "types": [
       "node",
       "@cloudflare/workers-types"
     ]
   },
   "include": [
-    "next-env.d.ts",
-    "**/*.ts",
-    "**/*.tsx",
-    ".next/types/**/*.ts",
-    ".next/dev/types/**/*.ts",
-    "**/*.mts"
+    "app",
+    "game",
+    "tests/d1",
+    "scripts",
+    "worker",
+    "vite.pages.ts"
   ],
   "exclude": [
     "node_modules",
-    "examples",
-    "dist",
-    ".vinext",
-    ".wrangler",
-    ".sites-runtime",
-    "outputs",
+    "tests/d1/node_modules",
+    "tests/d1/dist",
+    "tests/d1/.vinext",
+    "tests/d1/.wrangler",
+    "tests/d1/.next",
     "work"
   ]
 }

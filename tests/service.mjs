@@ -5,8 +5,8 @@ import {handle} from '../game/service.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 const sqlite=new DatabaseSync(':memory:')
-for(const entry of JSON.parse(readFileSync('./drizzle/meta/_journal.json','utf8')).entries){
- sqlite.exec(readFileSync('./drizzle/'+entry.tag+'.sql','utf8'))
+for(const entry of JSON.parse(readFileSync('./tests/d1/drizzle/meta/_journal.json','utf8')).entries){
+ sqlite.exec(readFileSync('./tests/d1/drizzle/'+entry.tag+'.sql','utf8'))
 }
 const db={
  prepare(sql){const q=sqlite.prepare(sql);return {bind(...args){return {first:async()=>q.get(...args),all:async()=>({results:q.all(...args)}),run:()=>({meta:q.run(...args)})}}}},
