@@ -170,7 +170,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     const json=JSON.stringify(r)
     const result=await db.prepare(`INSERT OR IGNORE INTO rooms(code,stamp,data,checkpoint,touched,expires_at,presence)
       VALUES(?,?,?,?,?,?,?)`).bind(r.code,id(),json,json,now,expiresAt(r.phase,now),JSON.stringify(state)).run()
-    if(result.meta.changes)return send(playerView(r,guest,state,now,1))
+    if(result.meta.changes)return send(playerView(r,guest,state,now,1,true))
    }
    if(assignedCode)return send({error:'Room code in use.'},409)
    throw new Invalid('Try creating the room again.')
@@ -203,21 +203,46 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     continue
    }
    const member=r.players.find(q=>!q.bot&&q.guest===guest)
-   if(c.action==='pups')return send({taken:r.players.filter(q=>q!==member).map(q=>q.dog),playing:r.phase==='play',palette:r.palette})
+   const peer=member&&state.seats[member.id]
+   // A temporarily covered seat retains its owner. Explicit leave replaces
+   // the guest, drops presence and records a dismissal, so it cannot match.
+   const claiming=c.action==='rejoin'||c.action==='join'
+   const covered=!!(claiming&&member?.away&&!member.removed&&c.tabId&&c.resumeToken&&c.resumeToken===peer?.resumeToken)
+   if(c.action==='pups')return send({taken:r.players.filter(q=>q!==member).map(q=>q.dog),playing:r.phase==='play',
+    seated:!!member&&!member.removed&&!member.away,palette:r.palette})
    const waking=sleeping(state,row.touched,now)
    if(c.action==='spectate'){
     check(r.phase!=='lobby','This room is still in the lobby.')
     return send({...playerView(r,null,state,now,row.version),sleeping:waking})
    }
    const leaving=c.action==='forget'||c.action==='leave'
-   if(c.action==='rejoin'||leaving){
-    const dismissed=member?.removed||member?.away||r.invites?.some(p=>p.guest===guest)||
+   if(c.action==='rejoin'||leaving||c.action==='join'&&member?.away){
+    const dismissed=member?.removed||member?.away&&!covered||r.invites?.some(p=>p.guest===guest)||
      await db.prepare('SELECT 1 FROM room_dismissals WHERE code=? AND guest=?').bind(r.code,guest).first()
     if(dismissed)return leaving?send({left:true}):send({error:'You left this room.'},410)
    }
-   if(c.action!=='join'&&(!member||member.away||member.removed))return send({error:'This browser has no active seat in this room.'},403)
-   const peer=member&&state.seats[member.id]
+   if(c.action!=='join'&&(!member||member.away&&!covered||member.removed))return send({error:'This browser has no active seat in this room.'},403)
    if(member&&(!ownsLease(peer,c)||!peer&&r.leaseCounter&&!c.tabId))return stale()
+   if(claiming){
+    // An invite or display name never identifies a seat. Authenticate before
+    // touching clocks or grace, and repeat these checks on every CAS retry.
+    // A protocol 1 rollback can preserve the original guest and lease but
+    // omit the new field. Only re-enroll that exact surviving lease.
+    const matches=peer?.resumeToken?c.resumeToken===peer.resumeToken:
+     r.phase==='end'||peer&&c.resumeEpoch===peer.epoch
+    if(c.resumeToken&&(!member||!matches))
+     return send({error:'This saved seat is no longer valid. Use the original browser or watch the game.'},403)
+    if(peer?.resumeToken&&peer.tab!==c.tabId){
+     if(!c.reclaim&&!c.resumeToken)return send({error:'Update the game to resume your seat.',reload:true},409)
+     if(!c.resumeToken)return send({error:'Reopen this game in the browser that saved your seat.'},403)
+     if(c.resumeEpoch!==peer.epoch)return stale()
+    }
+    // An acknowledgement can disappear during a handoff. A duplicate from
+    // the winning tab gets its full snapshot without another write or turn.
+    if(member&&peer?.resumeToken&&peer.tab===c.tabId&&peer.seq===(c.visibilitySeq??0)&&
+       !waking&&connected(state,member,now))return send(playerView(r,guest,state,now,row.version,true))
+    if(member&&covered){member.away=false;r.step++}
+   }
    if(member&&peer&&peer.tab===c.tabId&&(c.visibilitySeq??0)<peer.seq)return send({ignored:true})
    // A monotonically increasing action number belongs to one seat lease.
    // Check after ownership, on every CAS retry, before timers or side effects.
@@ -254,6 +279,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     if(numbered)state.seats[seat.id].actionSeq=c.actionSeq
    }
    for(const key of Object.keys(state.seats))if(!r.players.some(p=>!p.bot&&p.id===key))delete state.seats[key]
+   if(r.phase==='end')for(const peer of Object.values(state.seats))delete peer.resumeToken
    if(leaving&&member?.id===previousHost){
     const next=r.players.find(q=>connected(state,q,now))
     if(next)r.host=next.id
@@ -261,7 +287,8 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    const transferred=updateHost(r,state,now,waking)
    if(transferred||freeze||legacy)r.step++
-   if(c.action==='view'&&!advanced&&!waking&&!legacy&&!repaired&&!transferred&&
+   const enrolling=c.action==='view'&&c.reclaim&&!peer?.resumeToken&&r.phase!=='end'
+   if(c.action==='view'&&!enrolling&&!advanced&&!waking&&!legacy&&!repaired&&!transferred&&
       peer&&!peer.hidden&&peer.seq===(c.visibilitySeq??0)&&now-peer.at<heartbeat&&
       state.absent===previousAbsence){
     const queued=r.shuffles?.find(x=>x.who===member!.id)?.cardId
@@ -320,7 +347,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    if(transferred)transition('host',r.code,now,'grace expired')
    if(disconnect)return send({disconnected:true,sleeping:state.sleep!=null})
-   return send(leaving||c.action==='save'?{left:true}:playerView(r,guest,state,now,row.version+1))
+   return send(leaving||c.action==='save'?{left:true}:playerView(r,guest,state,now,row.version+1,claiming||enrolling))
   }
   return send({error:'The table changed. Try again.'},409)
  }catch(e){return failure(e)}

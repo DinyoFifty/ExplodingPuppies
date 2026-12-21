@@ -873,6 +873,81 @@ test('A 10 to 15 second app switch freezes bot decisions, human windows, reveal 
   assert.equal(state().time,r.time+ms)
  }
 })
+test('A token claim cancels grace once, fences simultaneous tabs and restores the same private hand',async t=>{
+ const wait=freshClock(t)
+ const a=crypto.randomUUID(),b=crypto.randomUUID()
+ const lobby=await api(0,'create',{name:'Host',tabId:a,reclaim:true,nextClientField:true})
+ code=lobby.code
+ const prior={tabId:a,leaseEpoch:lobby.leaseEpoch}
+ const friend=await api(1,'join',{name:'Other',tabId:b,reclaim:true})
+ const other={tabId:b,leaseEpoch:friend.leaseEpoch}
+ const game=await api(0,'start',prior)
+ assert(lobby.resumeToken&&friend.resumeToken&&friend.resumeToken!==lobby.resumeToken)
+ assert(!JSON.stringify(await saved(0)).includes(lobby.resumeToken))
+ const key={reclaim:true,resumeToken:lobby.resumeToken,resumeEpoch:lobby.leaseEpoch}
+ await api(0,'disconnect',{...prior,visibilitySeq:1})
+ for(let i=0;i<5;i++){wait(5000);await api(1,'view',other)}
+ const next={...key,tabId:crypto.randomUUID(),visibilitySeq:2}
+ await api(0,'rejoin',{...next,resumeToken:friend.resumeToken},403)
+ assert((await api(0,'rejoin',{tabId:next.tabId},409)).reload)
+ await api(0,'rejoin',{tabId:next.tabId,reclaim:true},403)
+ await api(2,'rejoin',next,403)
+ assert.equal((await api(2,'pups')).seated,false)
+ assert.equal((await api(0,'pups')).seated,true)
+ const before=state()
+ const attempt=async tabId=>handle(new Request('https://game.test/api/game',{method:'POST',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'rejoin',code,playerId:tokens[0],...next,tabId})}),db)
+ const ids=[next.tabId,crypto.randomUUID()]
+ const race=await Promise.all(ids.map(attempt))
+ assert.deepEqual(race.map(r=>r.status).sort(),[200,409])
+ const winner=race.findIndex(r=>r.ok),restored=await race[winner].json()
+ const retry=await api(0,'rejoin',{...next,tabId:ids[winner]})
+ assert.equal(retry.version,restored.version)
+ assert.equal(retry.leaseEpoch,restored.leaseEpoch)
+ assert.ok(restored.leaseEpoch>prior.leaseEpoch)
+ assert.equal(restored.me,game.me)
+ assert.equal(restored.host,game.me)
+ assert.deepEqual(restored.hand,game.hand)
+ assert.equal(restored.step,game.step)
+ assert.deepEqual(state().deck,before.deck)
+ assert(!restored.players.find(p=>p.id===game.me).bot)
+ const row=()=>JSON.parse(sqlite.prepare('SELECT presence FROM rooms WHERE code=?').get(code).presence)
+ assert.equal(row().absent,undefined)
+ assert.equal(row().seats[game.me].hidden,false)
+ await api(0,'disconnect',{...prior,visibilitySeq:99},409)
+ await api(0,'view',prior,409)
+ const current={tabId:ids[winner],leaseEpoch:restored.leaseEpoch,visibilitySeq:3}
+ wait(6000)
+ assert.equal((await api(1,'view',other)).host,game.me)
+ await api(0,'leave',current)
+ assert.equal(row().seats[game.me],undefined)
+ await api(0,'rejoin',{...next,resumeEpoch:current.leaseEpoch},410)
+ assert(state().players.find(p=>p.id===game.me).bot)
+})
+test('Reclaim cancels temporary bot control, but an ended round invalidates every seat token',async t=>{
+ freshClock(t)
+ const host=await api(0,'create',{name:'Host'})
+ code=host.code
+ const tabId=crypto.randomUUID()
+ const seat=await api(1,'join',{name:'Pup',tabId,reclaim:true})
+ await api(0,'start')
+ const r=state(),p=r.players.find(x=>x.id===seat.me)
+ p.away=true
+ const write=()=>sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ write()
+ const claim={reclaim:true,resumeEpoch:seat.leaseEpoch,tabId:crypto.randomUUID(),resumeToken:seat.resumeToken}
+ await api(1,'rejoin',{...claim,resumeToken:crypto.randomUUID()},410)
+ assert(state().players.find(q=>q.id===p.id).away)
+ const back=await api(1,'rejoin',claim)
+ assert.equal(back.me,p.id)
+ assert.deepEqual(back.hand,p.hand)
+ assert(!back.players.find(q=>q.id===p.id).away)
+ Object.assign(r,state(),{phase:'end',winner:host.me})
+ write()
+ const end=await api(1,'rejoin',{...claim,visibilitySeq:1})
+ assert.equal(end.resumeToken,undefined)
+ assert(!sqlite.prepare('SELECT presence FROM rooms WHERE code=?').get(code).presence.includes(seat.resumeToken))
+})
 test('Only the latest tab can issue moves and delayed background messages cannot put the owner to sleep',async t=>{
  freshClock(t)
  const a=crypto.randomUUID(),b=crypto.randomUUID()

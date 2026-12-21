@@ -85,7 +85,11 @@ The server stores each move. In the lobby, choose **Save** and **Save & exit** t
 
 Use the same device and browser profile. Open **Resume game** on the home screen or use the original invite. For a paused table the host chooses **Resume play** when everyone is back. **Other rooms** lists additional recent seats. Use the remove button to forget a room. After inactivity, lobbies expire in 2 hours, active or paused matches in 24 hours and finished rounds in 48 hours. Spectators do not extend those deadlines.
 
-**Leave with a bot** keeps the round going and hands hosting to another human if the host leaves. In a lobby, **Leave room** gives up the seat. A room code grants entry to an open lobby. The browser's private guest key identifies returning players. Clearing it removes access to previous seats and stats.
+**Leave with a bot** keeps the round going and hands hosting to another human if the host leaves. In a lobby, **Leave room** gives up the seat. Leaving or removing a room clears its recovery key. Save & exit keeps the seat. A network change or backgrounding the tab does not give up the seat.
+
+For an active match, this browser saves the room code, private player ID, resume token and seat lease in local storage. Returning to the game requests a fresh snapshot. Only one tab can control the seat. An explicit leave or the end of a round invalidates its token. Keep these values private. Invite links contain only the room code.
+
+Safari Private Browsing uses separate storage. A new private tab can lack the original seat, and closing the private session can erase it. Reopen the original browser profile if possible. If its credentials are gone, a nickname or code cannot restore a hand. **Watch game** shows public information only. You can join when the table returns to the lobby.
 
 
 ## Run locally

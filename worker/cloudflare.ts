@@ -19,7 +19,9 @@ type Env={
 type SeatIndex={guest:string;summary:SavedRoom}
 type Score={guest:string;match:string;win:number;score:number;draws:number;blasts:number;tricks:number;review:string;finished:number}
 type Change={code:string;touched:number;expires:number;seats:SeatIndex[];scores:Score[]}
-type Connection={code:string;build:string;since:number;frames:number}
+type Connection={code:string;build:string;since:number;frames:number;
+ binding?:{guest:string;watch:boolean;tab?:string;epoch?:number}}
+const gameProtocol='1'
 const directory=(env:Env)=>env.DIRECTORY.getByName('players-v1')
 const globalActions=new Set(['profile','saveProfile','getPreferences','savePreferences','saved','stats','report','rate'])
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Game-Build':tag}})
@@ -165,6 +167,15 @@ export class GameRoom extends DurableObject<Env>{
    const answer=await dispatch(this.database(),c,guest,now,code)
    const after=this.row()
    if(!after){await this.purge(code);return answer}
+   if(answer.ok&&['rejoin','join','forget','leave'].includes(c.action)){
+    // Claims run on the serialized HTTP path. Retire only this player's
+    // previous reader. Hibernation preserves the binding on the socket.
+    for(const ws of this.ctx.getWebSockets()){
+     const bound=(ws.deserializeAttachment() as Connection|null)?.binding
+     if(bound&&!bound.watch&&bound.guest===guest&&
+       (bound.tab!==c.tabId||c.action==='forget'||c.action==='leave'))ws.close(4001,'Seat changed')
+    }
+   }
    if(after.version!==before?.version||after.quarantined!==before?.quarantined){
     const deadline=after.expires_at!
     const scheduled=await this.ctx.storage.getAlarm()
@@ -203,8 +214,20 @@ export class GameRoom extends DurableObject<Env>{
   try{
    const c=await readCommand(new Request('https://room.invalid/',{method:'POST',body:message}))
    if(!['view','spectate'].includes(c.action)||c.code!==state.code){ws.close(1008,'Invalid snapshot request');return}
-   const response=await this.command(state.code,c,await identity(c))
-   if(ws.readyState===1)ws.send(JSON.stringify({status:response.status,data:await response.json()}))
+   const guest=await identity(c),watch=c.action==='spectate'
+   const connection=ws.deserializeAttachment() as Connection
+   const bound=connection.binding
+   if(bound){
+    if(bound.guest!==guest||bound.watch!==watch||bound.tab!==c.tabId||bound.epoch!==c.leaseEpoch){
+     ws.close(1008,'Reader changed');return
+    }
+   }else{
+    connection.binding={guest,watch,tab:c.tabId,epoch:c.leaseEpoch}
+    ws.serializeAttachment(connection)
+    delete c.step // A new reader always starts with a complete snapshot.
+   }
+   const response=await this.command(state.code,c,guest)
+   if(ws.readyState===1)ws.send(JSON.stringify({protocol:gameProtocol,build:tag,status:response.status,data:await response.json()}))
   }catch{ws.close(1008,'Invalid message')}
  }
  webSocketClose(ws:WebSocket,code:number){ws.close(code===1000?1000:1001)}
@@ -220,7 +243,7 @@ async function route(request:Request,env:Env){
  // Existing tabs sent a UUID build tag before the protocol was explicitly versioned.
  const protocol=url.searchParams.get('protocol')
  const legacy=protocol===null&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(url.searchParams.get('build')??'')
- if(protocol!=='1'&&!legacy)return json({error:'Game updated. Reload this room.',reload:true},409)
+ if(protocol!==gameProtocol&&!legacy)return json({error:'Game updated. Reload this room.',protocol:gameProtocol,build:tag,reload:true},409)
  if(url.pathname.endsWith('/socket')){
   const code=normalizeCode(url.searchParams.get('room'))
   if(!allowedOrigin(request))return new Response(null,{status:403})
@@ -261,6 +284,8 @@ const worker={
   if(response.status===101)return response
   const output=gameResponse(response,origin)
   output.headers.set('X-Game-Build',tag)
+  output.headers.set('X-Game-Protocol',gameProtocol)
+  output.headers.set('Access-Control-Expose-Headers','X-Game-Build, X-Game-Protocol')
   return output
  }
 }

@@ -5,7 +5,7 @@ import {view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
 export type Row={version:number;code:string;data:string;stamp:string;touched:number;expires_at:number|null;checkpoint:string|null;presence:string|null;quarantined:number}
-type Peer={actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
+type Peer={resumeToken?:string;actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
 export type Presence={next:number;seats:Record<string,Peer>;sleep?:number;absent?:number}
 export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,roomHours[phase]*hourMs)
 export function transition(event:string,code:string,now:number,reason:string){
@@ -102,6 +102,7 @@ export function presence(row?:Row):Presence{
   if(Number.isSafeInteger(p.next)&&p.seats&&!Array.isArray(p.seats)&&typeof p.seats==='object'&&
     (p.sleep==null||Number.isFinite(p.sleep))&&(p.absent==null||Number.isFinite(p.absent))&&
     Object.values(p.seats).every(s=>Number.isSafeInteger(s.epoch)&&Number.isFinite(s.at)&&
+      (s.resumeToken==null||validPlayerId(s.resumeToken))&&
       (s.actionSeq==null||Number.isSafeInteger(s.actionSeq))&&Number.isSafeInteger(s.seq)&&typeof s.tab==='string'&&typeof s.hidden==='boolean'))return p
  }catch{}
  // Keep a valid game even if transport metadata was damaged. Require a
@@ -128,7 +129,11 @@ export function touch(r:Room,p:Presence,s:Seat,c:Command,now:number){
  p.next=Math.max(p.next,epoch)
  if(p.next)r.leaseCounter=p.next
  const hidden=['disconnect','pause','save'].includes(c.action)
+ // This private capability lives only in the room's presence record. Keep it
+ // stable across retries and tab transfers. Never put it in a public Seat.
+ const enroll=tab&&c.reclaim&&['create','join','rejoin','view'].includes(c.action)
  p.seats[s.id]={tab,epoch,at:now,seq:c.visibilitySeq??0,hidden,
+  resumeToken:r.phase==='end'?undefined:old?.resumeToken??(enroll?crypto.randomUUID():undefined),
   actionSeq:old?.epoch===epoch?old.actionSeq:undefined}
 }
 // Only count continuous time with a live alternative host. A room-wide
@@ -148,10 +153,11 @@ export function updateHost(r:Room,p:Presence,now:number,waking:boolean){
  delete p.absent
  return true
 }
-export function playerView(r:Room,guest:string|null,p:Presence,now:number,version:number):View{
+export function playerView(r:Room,guest:string|null,p:Presence,now:number,version:number,issue=false):View{
  const v=view(r,guest,now)
  v.version=version
  v.leaseEpoch=p.seats[v.me]?.epoch
+ if(issue&&guest!==null&&r.phase!=='end')v.resumeToken=p.seats[v.me]?.resumeToken
  v.sleeping=p.sleep!=null
  for(const [i,s] of r.players.entries())if(!s.bot)v.players[i].connected=connected(p,s,now)
  return v
