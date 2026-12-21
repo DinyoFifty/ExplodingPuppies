@@ -63,6 +63,7 @@ function PlayerLabel({r,id,who,dog,tower}:{r:View;id:string;who:string;dog:numbe
  const p=r.players.find(q=>q.id===id)
  return <><Avatar dog={dog}/><span className="playerLabel"><strong title={who}>{who}</strong>
   {p&&<small>{p.dead?outFor(r,p.id):tower&&p.tower?'Tower · '+p.tower+' cards':p.count+(p.count===1?' card':' cards')}</small>}
+  {p?.god&&<small className="godHeld"><Back kind="god"/>God Dog</small>}
  </span></>
 }
 type Targets={r:View;title:string;players:View['players'];chosen?:string;tower?:boolean;pick:(id:string)=>void}
@@ -87,7 +88,7 @@ function TargetPicker({r,title,players,chosen,tower,pick}:Targets){
 // a hand index, display text, manual sort order or the dealer's choices.
 function PickerSlot({option,kind,busy,choose}:{option:Prompt['options'][number];kind:string;busy:boolean;choose:(v:string)=>void}){
  const card=kind==='steal'?option.card:undefined
- const back=card==='god'||card==='devil'?card:'deck'
+ const back=kind==='duel'?'duel':card==='god'||card==='devil'?card:'deck'
  const marked=!!card&&back==='deck'
  return <button className="option pickerSlot" data-back={back} disabled={busy} onClick={()=>choose(option.v)}>
   <Back kind={back}/>
@@ -119,10 +120,10 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   <TurnStrip r={r}/>
   <div className="row intro"><p>{m.desc}</p>{(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {reaction&&<Timebar key={m.until} end={deadline(r,m.until)}/>}
-  {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive}/>)}</div>}
+  {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
   {(sort||m.kind==='peek')&&<div className="order">{order.map((o,i)=>{
    const k=m.cards![o]
-   return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k}/><strong>{label(k,r.revive)}</strong>
+   return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,r.revive)}</strong>
    {sort&&<div className="move"><button aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
   })}</div>}
   {insert&&<div className="insertion">
@@ -683,8 +684,8 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
   <div className="tableplayers" ref={scroll}>
   {r.players.map((p,i)=><button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
     <PlayerSeat key={p.id===r.active?'active':'idle'} dog={p.dog} seat={(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1} ultra={r.botTier===3}/><span><strong title={p.name}>{p.id===r.me?'You':p.name}</strong>
-    <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':p.connected===false?' · Away':''}</>}{p.god&&<Crown size={14}/>} {!!p.marks.length&&<Eye size={14}/>}</small>
-    <span className="chipEffects">{p.cursed&&<small className="powers curseFlag"><CardArt k="curse"/>Cursed</small>}
+    <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':p.connected===false?' · Away':''}</>}{!!p.marks.length&&<Eye size={14}/>}</small>
+    <span className="chipEffects">{p.god&&<small className="powers godHeld"><Back kind="god"/><Crown size={13}/>God Dog</small>}{p.cursed&&<small className="powers curseFlag"><CardArt k="curse"/>Cursed</small>}
     {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}
     {p.claim&&<small className="powers interception"><CardArt k="take"/><span>→ {receiver(p.claim.by)}</span></small>}</span></span>
    </button>)}
@@ -726,7 +727,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
     {me.claim&&<span><CardArt k="take"/>Next draw → {receiver(me.claim.by)}</span>}
     {!!me.tower&&<span><CardArt k="tower"/>{me.dead?'Tower inactive':me.tower+' Tower cards'}</span>}
     {(me.barking||me.barkVictim)&&<span><CardArt k="bark"/>{me.barkVictim?'Pair returns on revival':me.dead?'Bark inactive':'Bark target'}</span>}
-    {me.god&&<span><CardArt k="god"/>God Dog visible</span>}
+    {me.god&&<span><Back kind="god"/>God Dog visible</span>}
     {!!me.marks.length&&<span><Eye size={16}/>{me.marks.length} marked</span>}
    </button>}
    {r.canBark&&<button className="big gold barkReady" disabled={busy} onClick={()=>send({action:'bark'})}><CardArt k="bark"/>Trigger both face-up puppies</button>}
@@ -765,9 +766,12 @@ export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){
   <h2>{winner?winner.name+' won':r.phase==='end'?'Round tied':r.sleeping||r.pausedAt!=null?'Game paused':r.waiting||active?.name+'’s turn'}</h2>
   {r.pending&&<p>{r.pending.name} · {r.pending.n} Nopes</p>}
   {r.phase==='play'&&!r.sleeping&&r.pausedAt==null&&!winner&&(r.reactionUntil!=null||!r.untimed)&&<Clock r={r} until={r.reactionUntil??r.time+turnMs}/>}
-  <div className="row"><span>Draw pile · {r.pile}</span><span>Discard · {r.top?label(r.top,r.revive):'Empty'}</span></div>
+  <div className="row watchPiles">
+   <span>{r.up?<Face k="up" revive={r.revive}/>:<Back/>}Draw pile · {r.pile}</span>
+   <span>{r.top&&<Face k={r.top} revive={r.revive}/>}Discard · {r.top?label(r.top,r.revive):'Empty'}</span>
+  </div>
   <Chain r={r}/>
-  {r.players.map(p=><div key={p.id} className="playerline"><Avatar dog={p.dog}/><strong>{p.name}</strong>
+  {r.players.map(p=><div key={p.id} className="playerline"><Avatar dog={p.dog}/><strong>{p.name}{p.god&&<span className="godHeld"><Back kind="god"/>God Dog</span>}</strong>
    {p.id===r.host&&<Crown size={18}/>}<small>{p.dead?'Out':p.count+' cards'}{p.bot?' · Bot':p.connected===false?' · Away':''}</small></div>)}
   <button className="big plain" onClick={home}>Stop watching</button>
  </section>

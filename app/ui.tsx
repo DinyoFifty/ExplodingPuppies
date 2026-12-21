@@ -1,12 +1,11 @@
 /// <reference types="vite/client" />
 'use client'
-import {useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
+import {createContext,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import {diagnostic} from './transport'
-import {inks,cardPrint,backArt,faceArt,type BackKind} from './artwork'
-import {SlidersHorizontal,Pause,Save,House,Bomb,Ban,Heart,SkipForward,FastForward,Shovel,Ghost,Trash2,
- Stamp,ArrowDown,Flame,Castle,Zap,Skull,RotateCcw,Hand,Utensils,ArrowUpDown,Moon,Sparkles,Sun} from 'lucide-react'
+import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
+import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
@@ -58,7 +57,7 @@ export function Logo(){
   <img src={basePath+'puppies.webp'} alt="Exploding Puppies" width={1040} height={1040} loading="eager" fetchPriority="high" decoding="sync" onError={()=>setFailed(true)}/>
  </picture>
 }
-// Only use the special illustrations on the mat or for an already visible card.
+// Duel positions share a single back. Labels only identify publicly known cards.
 export function Back({kind='deck'}:{kind?:BackKind}){
  return <span className="back" aria-hidden="true" data-back={kind}>
   <CardImage key={kind} file={backArt[kind]} back={kind}/>
@@ -279,7 +278,9 @@ export function DeckList({r}:{r:View}){
  <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {r.quick?'Quick mode cuts about a third of the remaining safe cards. ':''}Tap a card to see its effect.</p>
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
- <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} guide/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p></details>)}</div>
+ <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p>
+  {k==='boom'&&<div className="explosionPrints">{explosions.map((file,i)=><CardArt key={file} k={k} offset={i}/>)}</div>}
+ </details>)}</div>
  {r.packs.includes('good')&&<><p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p><DuelBacks/></>}
  <p className="fine">{r.phase!=='lobby'&&(r.deckVersion??9)<11?'This round keeps the deck it started with.':r.full&&n<4?'Full deck uses the five-player card pool with hazards adjusted for this table.':'Two and three players use smaller starter sets. Four players get the same card types as five, with fewer duplicates. Larger groups add copies in steps. Matching dogs come in sets of four.'}</p></>
 }
@@ -342,8 +343,14 @@ export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:st
 const futureArt=import.meta.env?.PROD?import.meta.glob(
  ['../public/cards/see.webp','../public/cards/see5.webp'],{eager:true,query:'?inline',import:'default'}
 ):{}
-export function CardArt({k,guide=false}:{k:Key;guide?:boolean}){
- const file=faceArt(k,guide)
+const ArtContext=createContext({revive:true,edition:0})
+export function CardSet({match='',revive=true,children}:{match?:string;revive?:boolean;children:ReactNode}){
+ const value=useMemo(()=>({revive,edition:explosionEdition(match)}),[revive,match])
+ return <ArtContext.Provider value={value}>{children}</ArtContext.Provider>
+}
+export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:number}){
+ const set=useContext(ArtContext)
+ const file=faceArt(k,revive??set.revive,set.edition+offset)
  return <CardImage key={file} file={file}/>
 }
 function CardImage({file,back}:{file:string;back?:BackKind}){
@@ -369,24 +376,11 @@ function CardImage({file,back}:{file:string;back?:BackKind}){
   <img onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} src={src}/>
  </picture>
 }
-const suitIcons:Partial<Record<Key,typeof PawPrint>>={
- boom:Bomb,defuse:Bone,zombie:Bone,haunt:Skull,skip:SkipForward,super:FastForward,nope:Ban,
- favor:Heart,clone:Copy,dig:Shovel,grave:Ghost,implode:RotateCcw,reverse:RotateCcw,bottom:ArrowDown,
- swap:ArrowUpDown,garbage:Trash2,mark:Stamp,bark:Volume2,tower:Castle,potluck:Utensils,take:Hand,
- arm:Sparkles,god:Sun,devil:Flame,heck:Flame,dog5:Skull,dog6:Zap,dog7:Moon
-}
-export function Face({k,revive,marked=false}:{k:Key;revive:boolean;marked?:boolean}){
- const {name,heading,badge}=cardPrint(k,revive)
- const hazard=k==='up'||k==='boom'||k==='devil'
- const family=k.startsWith('dog')?'matchPup':hazard?'hazard':'action'
- const BadgeIcon=suitIcons[k]??PawPrint
- return <span className={'face '+family} data-card={k} role="img" aria-label={name+(marked?' · marked':'')} style={css({'--inkColor':inks[k]})}>
-  <span className="faceHeader" aria-hidden="true">
-   {badge?<span className={'valueBadge '+(badge.length>2?'wordBadge':'')}>{badge}</span>:
-    <span className="suitBadge"><BadgeIcon/></span>}
-   <span className={'cardName '+(heading.includes('\n')?'twoLines':'oneLine')}>{heading}</span>
-  </span>
-  <span className="picture"><CardArt k={k}/></span>
+export function Face({k,revive,marked=false,offset=0}:{k:Key;revive:boolean;marked?:boolean;offset?:number}){
+ const {name,badge,caption}=cardPrint(k,revive)
+ return <span className="face" data-card={k} role="img" aria-label={name+(marked?' · marked':'')} style={css({'--inkColor':inks[k]})}>
+  <CardArt k={k} revive={revive} offset={offset}/>
+  <span className="faceLabel" aria-hidden="true">{k==='up'?'↑ Face up':<>{caption}{badge&&<> <span className="valueBadge">{badge}</span></>}</>}</span>
   {marked&&<span className="marked"><Eye aria-label="Marked"/></span>}
  </span>
 }

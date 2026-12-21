@@ -19,7 +19,7 @@ button{background:none;border:0;padding:0;display:inline-flex;align-items:center
 button:disabled{cursor:default}
 button:focus-visible,summary:focus-visible{outline:3px solid #ff7744;outline-offset:3px}
 button:not(:disabled):active{transform:translateY(2px) scale(.98)}
-h1,h2,h3,p{margin:0}h1,h2,h3,.tag,.big,.cardName,.roomid,.playerRange,.clock,.subtitle{font-family:var(--display);font-weight:400;line-height:1.05}
+h1,h2,h3,p{margin:0}h1,h2,h3,.tag,.big,.roomid,.playerRange,.clock,.subtitle{font-family:var(--display);font-weight:400;line-height:1.05}
 h2{font-size:clamp(1.85rem,3vw,2.4rem);letter-spacing:-.02em}h3{font-size:1.55rem}p{font-weight:750;line-height:1.45}
 strong,b{font-weight:950}small{font-size:.88rem;font-weight:750;display:block}
 svg{flex:none;stroke-width:2.5}
@@ -139,67 +139,45 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .results strong{display:flex;gap:6px;align-items:center;overflow-wrap:anywhere;min-width:0}.results>div b{font-size:.87rem}
 .results>div>:first-child{text-align:left}.results .pup{width:32px}
 @keyframes fade{from{opacity:0}to{opacity:1}}
-.back,.face,.empty{display:flex;width:100%;aspect-ratio:3/4;position:relative;border:3px solid var(--ink);box-shadow:0 4px 0 var(--ink);border-radius:10%;overflow:hidden;container-type:inline-size}
+.back,.face,.empty{display:flex;width:100%;aspect-ratio:5/7;position:relative;border:2px solid var(--ink);box-shadow:0 4px 0 var(--ink);border-radius:6% / 4.3%;overflow:hidden;container-type:inline-size}
 .back{background:#fff;align-items:center;justify-content:center}
-.backArt,.backArt img{display:block;width:100%;height:100%;object-fit:contain}
-.back .backArt.artFallback{display:grid;background:repeating-conic-gradient(#087e81 0 10deg,#07566d 10deg 20deg);color:white}
-.back[data-back=god] .artFallback{background:#ffe18b;color:#102346}
-.back[data-back=devil] .artFallback{background:#701438;color:#fff9dc}
+.backArt,.backArt img{display:block;width:100%;height:100%}
+.backArt,.face .cardArt{position:absolute;inset:0}
+.back .backArt.artFallback{background:#132871;color:#fff}
+.back:not([data-back=deck]) .artFallback{background:linear-gradient(#087fca,#1d1753);color:#fff}
+.godHeld .back,.historyRow .back,.ownEffects .back{flex:none;width:22px;box-shadow:none;border:1px solid var(--ink)}
+.godHeld{display:flex;align-items:center;gap:4px}
+.godHeld .back{width:16px}
+.playerLabel .godHeld{white-space:normal}
+.watchPiles>span{display:grid;gap:8px;flex:1;justify-items:center;align-self:flex-start;text-align:center;font-weight:900}
+.watchPiles :is(.face,.back){max-width:95px}
 .duelBacks{display:flex;justify-content:center;gap:6%;margin:12px 0 18px}
 .duelBacks figure{margin:0;min-width:0;width:min(36%,112px);font-weight:900;text-align:center}
 .duelBacks figcaption{margin-top:8px;color:var(--ink);line-height:1.2}
-/* White card stock, a short title, then one picture unique to the action. */
-.cardArt{display:block;width:39px;height:auto;aspect-ratio:1;flex:none;pointer-events:none}
+/* The print includes its own title, icon and border. Reserve its size before decode. */
+.cardArt{display:block;width:39px;height:auto;aspect-ratio:5/7;flex:none;pointer-events:none}
 .logoArt{display:block;width:100%;aspect-ratio:1}
-.logoArt img,.cardArt img{width:100%;height:100%;object-fit:contain}
+.logoArt img,.cardArt img{display:block;width:100%;height:100%;object-fit:contain}
 .switch .cardArt{width:46px}
 .decklist .cardArt{width:43px}
 .decklist summary{gap:12px;padding:6px 0}
 .match .cardArt,.journal .cardArt,.historyRow .cardArt{width:27px}
 .historyRow{display:flex;align-items:center;gap:7px}
 .journal:has(.cardArt){padding-block:9px}
-.face{
- background:#fff;color:var(--ink);box-shadow:0 4px 0 var(--ink);
- flex-direction:column;align-items:center;justify-content:space-between;
- border-radius:9% / 6.5%;
+.face{background:#fff;color:var(--ink)}
+.face .cardArt{width:100%;height:100%;border-radius:0}
+.face .cardArt img{object-fit:fill}
+.faceLabel{display:none}
+.inhand .faceLabel,.discarded .faceLabel,.face[data-card=up] .faceLabel,.face .artFallback+.faceLabel{
+ display:block;position:absolute;inset:auto 0 0;padding:3cqw 2cqw 4cqw;
+ font:400 clamp(11px,13cqw,17px)/1.04 var(--display);text-align:center;text-wrap:balance;
+ background:#091e32f5;color:white
 }
-.face:before{content:'';position:absolute;inset:2.8% 3.7%;border:clamp(1px,1.8cqw,2.4px) solid var(--inkColor);border-radius:7% / 5%;pointer-events:none}
-.faceHeader{
- position:absolute;inset:4.5% 7% 76%;display:flex;align-items:center;gap:3cqw;
- line-height:1;letter-spacing:0
-}
-.cardName{white-space:pre;text-align:left;font-size:12.4cqw;line-height:1;letter-spacing:-.018em}
-.cardName.oneLine{font-size:14cqw}
-.face[data-card=arm] .cardName{font-size:10.6cqw}
-.face[data-card=watch] .cardName{font-size:10cqw;letter-spacing:-.03em}
-.face:is([data-card=bottom],[data-card=swap],[data-card=curse]) .cardName{font-size:11.1cqw}
-.faceHeader:has(.wordBadge) .cardName.twoLines{font-size:11.4cqw}
-@container (min-width:112px){
- .face:is([data-card=zombie],[data-card=super],[data-card=dig],[data-card=take],[data-card=dog5],[data-card=dog6],[data-card=dog7],[data-card=heck]) .cardName{
-  white-space:normal;font-size:9.6cqw
- }
-}
-.picture{
- position:absolute;inset:25% 7% 5.2%;border-radius:7%;overflow:hidden
-}
-.face .cardArt{position:absolute;width:100%;height:100%;inset:0}
-.face .cardArt img{object-fit:contain}
-/* The supplied last row is shallower. Keep those scenes intact and round the image itself. */
-.face:is([data-card=god],[data-card=devil],[data-card=arm],[data-card=heck]) .picture{
- inset-block:auto;top:60%;height:auto;aspect-ratio:21/17;transform:translateY(-50%)
-}
-.valueBadge,.suitBadge,.marked{
- display:grid;place-items:center;flex:none;color:#fffdf4;background:var(--ink);
- font:400 11cqw/1 var(--display);letter-spacing:0
-}
-.valueBadge,.suitBadge{width:18cqw;aspect-ratio:1;border-radius:50%}
-.suitBadge{background:color-mix(in srgb,var(--inkColor) 36%,#fff);border:1.45cqw solid var(--inkColor);color:var(--ink)}
-.suitBadge svg{width:78%;height:78%;stroke-width:2.4;fill:#fff8db}
-.face:is([data-card=zombie],[data-card=defuse]) .suitBadge{background:#cce960}
-.valueBadge.wordBadge{width:24cqw;aspect-ratio:auto;min-height:17cqw;padding:1.7cqw 1cqw;border-radius:7cqw;font-size:9.3cqw}
-.face:is([data-card=up],[data-card=alterNow]) .valueBadge{white-space:normal;font-size:9cqw;line-height:1;text-align:center}
-.hazard .valueBadge{background:#b21b32}
-.face[data-card=alterNow] .valueBadge{background:#ffdf4e;color:#12263c;border:1px solid #12263c}
+.valueBadge{color:#ffda60;white-space:nowrap}
+.face[data-card=up] .faceLabel{background:#a61735}
+.explosionPrints{display:flex;gap:3%;padding-block:6px 12px}
+.decklist .explosionPrints .cardArt{width:31%;max-width:150px}
+.marked{display:grid;place-items:center}
 .playerchip .powers{font-size:.88rem;line-height:1.05}
 .powers .cardArt{width:23px;height:23px}
 .playerchip .interception span{max-width:115px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -207,7 +185,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .barkReady .cardArt{width:38px}
 .readingCard .big,.actrow .big{white-space:normal;line-height:1.1}
 .readingCard .big svg,.actrow .big svg{flex-shrink:0}
-.marked{position:absolute;padding:2cqw 3cqw;border-radius:5cqw;right:3%;bottom:2%;background:#ffce33;color:var(--ink);border:1.6cqw solid var(--ink)}
+.marked{position:absolute;padding:2cqw 3cqw;border-radius:5cqw;right:3%;top:25%;background:#ffce33;color:var(--ink);border:1.6cqw solid var(--ink)}
 .marked svg{width:17cqw;height:17cqw}
 .play .nav{padding:14px 0 12px;max-width:1240px}
 .board{max-width:1190px;width:100%;margin:auto;color:var(--cream)}
@@ -224,7 +202,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .felt{display:flex;justify-content:center;align-items:center;gap:clamp(40px,6vw,100px);padding:clamp(23px,4vh,45px) 5px}
 .piles{display:flex;gap:clamp(20px,3.2vw,44px)}
 .stack{width:clamp(110px,15.8vh,160px);text-align:center}.pile{width:100%;display:block;position:relative}
-.topdeck{transform:rotate(-4deg);border-radius:10%;box-shadow:-1px 4px #fbefdb,-2px 6px var(--ink),-3px 9px #fbefdb,-4px 12px var(--ink)}
+.topdeck{transform:rotate(-4deg);border-radius:6% / 4.3%;box-shadow:-1px 4px #fbefdb,-2px 6px var(--ink),-3px 9px #fbefdb,-4px 12px var(--ink)}
 @media(hover:hover) and (pointer:fine){.topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}}
 .discarded{transform:translateZ(0) rotate(4deg);transition:none}
 .empty{align-items:center;justify-content:center;flex-direction:column;gap:10px;border:2px dashed #ffffff57;background:#07263940;color:#c2e2df9e;box-shadow:none}
@@ -333,20 +311,25 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 @media(min-width:820px){.options:is(.many,.targets){grid-template-columns:repeat(2,minmax(0,1fr))}.options.targets .option:only-child{grid-column:1/-1}}
 .option,.orderline{background:#fffdf2;border:2px solid var(--ink);padding:9px 11px;min-height:47px;border-radius:12px;box-shadow:0 2px var(--ink);font-size:1.04rem;line-height:1.12;min-width:0;overflow-wrap:normal}
 .option .pup{width:35px}.option.die{background:#ffcfbc;color:#882b23}
-.decision :is(.option,.orderline) .cardArt{width:38px;aspect-ratio:14/15;flex:none}
+.decision .option .cardArt{width:34px;flex:none}
+.decision .orderline .cardArt{width:clamp(40px,7dvh,66px);flex:none}
+.decision .order:has(>:nth-child(5)) .cardArt{width:clamp(34px,5.6dvh,52px)}
 .decision .option:has(.cardArt){justify-content:flex-start;text-align:left}
 .option.pickerSlot{
- --slot-ink:#fff9dc;--slot-ground:#093c50;--slot-ray:#0d5362;
+ --slot-ink:#fff9dc;--slot-ground:#11235d;--slot-ray:#193578;
  justify-content:flex-start;text-align:left;gap:10px;padding:6px 11px;color:var(--slot-ink);
  background:repeating-conic-gradient(from 5deg at 26px 50%,var(--slot-ground) 0 10deg,var(--slot-ray) 10deg 20deg)
 }
-.option.pickerSlot[data-back=god]{--slot-ground:#ffe18b;--slot-ray:#ffedb0;--slot-ink:#102346}
-.option.pickerSlot[data-back=devil]{--slot-ground:#4a103c;--slot-ray:#73213b}
-.pickerSlot .back{flex:none;width:36px;border-width:1px;box-shadow:0 1px 2px #071d3066}
+.option.pickerSlot[data-back=god],.option.pickerSlot[data-back=devil],.option.pickerSlot[data-back=duel]{
+ --slot-ground:#211b5a;--slot-ray:#105290;--slot-ink:#fff9dc
+}
+.pickerSlot[data-back=god]>svg{color:var(--gold)}
+.pickerSlot .back{flex:none;width:42px;border-width:1px;box-shadow:0 1px 2px #071d3066}
 .pickerSlot .slotLabel{flex:1;line-height:1.24}
 .pickerSlot .slotLabel small{display:flex;align-items:center;gap:4px;color:inherit;font-weight:800;margin:0 0 2px}
 .slotLabel svg{width:1.1em;height:1.1em}
 .pickerSlot>svg{flex:none}
+.pickerSlot[data-back=god]:disabled>svg{color:inherit}
 .pickerSlot:focus-visible{outline-offset:1px}
 .decision .pickerSlot:disabled{background:#dae0e4;color:#394856}
 .many .option{justify-content:flex-start;text-align:left;font-size:.96rem}
@@ -390,7 +373,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
   .face,.back{border-width:2px}
  .inhand.can .face,.inhand.comboOnly .face{outline-width:2px}.pairflag{top:-9px;right:-4px;padding:2px;border-width:1.5px}.pairflag svg{width:12px;height:12px}
  .modal{padding:19px 17px 24px;max-height:90dvh}.modalHead{margin-bottom:15px}.shade{padding:12px}
- .orderline{gap:6px;padding:8px;font-size:.93rem}.orderline .cardArt,.option .pup,.option .cardArt{width:31px}.journal:has(.cardArt){padding-block:6px}.move button{width:33px}
+ .orderline{gap:6px;padding:8px;font-size:.93rem}.option .pup,.option .cardArt{width:31px}.journal:has(.cardArt){padding-block:6px}.move button{width:33px}
  .focuscard{grid-template-columns:min(30vw,112px) 1fr;gap:13px}.focuscard p{font-size:.96rem}.option{padding:8px 7px}.many .option{font-size:.9rem;gap:5px}.results .pup{width:25px}.finish{padding:18px 14px 23px}
 }
 @media(max-width:370px){.navgroup{gap:4px}.glass{font-size:.82rem;padding:0 8px}.picker{margin:6px auto}.entry{padding:15px 16px 21px}.rack{gap:12px 8px}.inhand{width:calc((100% - 18px)/3)}.tableactions{width:102px}.playerRange{display:none}}
@@ -648,7 +631,7 @@ main:is(.play:has(.board),.lobby) .nav::before{
  :is(.play:has(.board),main.lobby) .nav .roomid{padding:0 5px;width:auto;letter-spacing:.03em}
 }
 @media(max-width:375px){
- .revealNotice .cardArt{display:none}
+ .revealNotice .cardArt{width:25px}
 }
 
 /* The first visible room frame uses the palette from the saved table. */
@@ -1029,7 +1012,7 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
  .board .draw{font-size:1rem}
  .modal{padding-inline:12px}
  .orderline{gap:4px;padding-inline:5px}
- .orderline .cardArt{width:26px}
+ .decision .orderline .cardArt{width:36px}
  .orderline strong{font-size:.84rem}
  .playedCards .cardArt:only-child{width:32px}
  .reactionTray .pill{flex-basis:90px}
@@ -1041,7 +1024,7 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 @keyframes enterModal{from{opacity:0;transform:translate3d(0,9px,0) scale(.985)}to{opacity:1;transform:none}}
 .artFallback{display:grid;place-items:center;color:var(--ink);background:#ffe4a1}
 .artFallback svg{width:65%;height:auto}
-.cardArt{overflow:hidden;border-radius:8%}
+.cardArt{overflow:hidden;border-radius:6% / 4.3%}
 .liveDiscard{display:flex;align-items:center;gap:8px;flex:none;font-size:.93rem;padding:6px 8px;background:#103e50;color:var(--paper);border-radius:12px;margin-bottom:8px}
 .liveDiscard .cardArt{width:30px}
 .liveDiscard strong{margin-left:auto;color:var(--aqua);white-space:nowrap}
@@ -1151,7 +1134,7 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 .playerchip{height:max(80px,5.3rem)}
 .playerchip strong{line-height:1.35;unicode-bidi:isolate;max-width:min(18em,55vw);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .turncopy h2,.declared h3{line-height:1.18}
-.valueBadge,.marked{white-space:nowrap;line-height:1.1}
+.marked{white-space:nowrap;line-height:1.1}
 .move button:disabled,.draw:disabled,.option:disabled,.decision button:disabled,.pill:disabled{
  opacity:1;background:#dae0e4;color:#394856;border-color:#65737e;box-shadow:none
 }
@@ -1183,11 +1166,10 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
  .results>div{overflow-wrap:anywhere}
 }
 @media(prefers-color-scheme:dark),(prefers-contrast:more){
- .valueBadge,.marked,.face[data-card=alterNow] .valueBadge{background:#071d30;color:#fff;border-color:#fff}
- .inhand:disabled .valueBadge{opacity:1}
+ .marked,.faceLabel{background:#071d30;color:#fff;border-color:#fff}
 }
 @media(forced-colors:active){
- .valueBadge,.marked,.face[data-card=alterNow] .valueBadge{background:Canvas;color:CanvasText;border:2px solid CanvasText}
+ .marked,.faceLabel{background:Canvas;color:CanvasText;border:2px solid CanvasText}
  button:disabled,.decision button:disabled,.draw:disabled{color:GrayText;border:2px dashed GrayText;opacity:1}
 }
 .pilecount{gap:.25em}

@@ -4,7 +4,7 @@ import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
 import {botPace,normalizeCode,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
-import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,Share,Paused,ExitOptions} from './ui'
+import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,CardSet,Back,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {soundChange} from './effects'
 import {Board,Spectator,Reveals,HistoryPanel,ReactionTray,Winner,outFor,type ReceivedView} from './play'
@@ -733,7 +733,7 @@ function Game(){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <main key={r?'room':'home'} ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+ return <CardSet match={r?.match} revive={r?.revive}><main key={r?'room':'home'} ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Recovery room={r}>
   {home&&!resume&&<Scene home={!r}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
@@ -758,7 +758,8 @@ function Game(){
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {r&&historyOpen&&<HistoryPanel r={r} section={modal} key={r.match}/>}
-   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins{p.god?' · God Dog':''}</small>
+   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins</small>
+    {p.god&&<small className="historyRow"><Back kind="god"/>God Dog</small>}
     {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
     {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left{p.dead?' · Inactive':''}</small>}
     {p.claim&&<small className="historyRow"><CardArt k="take"/>Next draw goes to {p.claim.by===r.me?'you':r.players.find(q=>q.id===p.claim?.by)?.name}</small>}
@@ -771,5 +772,5 @@ function Game(){
    {disconnected?'Offline. Waiting for a connection…':offline||waking?'Reconnecting…':error||serverNotice}
   </div>}
   </Recovery>
- </main>
+ </main></CardSet>
 }

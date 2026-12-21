@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
-import {inks,cardPrint,faceArt,backArt} from '../app/artwork.ts'
-test('All 45 illustrated card faces have different files, a color and a readable name',()=>{
+import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition} from '../app/artwork.ts'
+test('All 45 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
-  const bytes=readFileSync('public/cards/'+k+'.webp')
+  const bytes=readFileSync('public/'+faceArt(k))
   assert.equal(bytes.toString('ascii',8,12),'WEBP')
   assert(bytes.length>5000)
   hashes.add(createHash('sha256').update(bytes).digest('hex'))
@@ -20,7 +20,11 @@ test('All 45 illustrated card faces have different files, a color and a readable
    assert(heading.split('\n').length<=2)
   }
  }
- assert.equal(hashes.size,Object.keys(cards).length)
+ assert.equal(Object.keys(cards).length,45)
+ assert.equal(hashes.size,44) // 'up' is the same physical Imploding Puppy.
+ assert.equal(faceArt('up'),faceArt('implode'))
+ assert.equal(faceArt('zombie',false),faceArt('defuse'))
+ assert.notEqual(faceArt('zombie'),faceArt('defuse'))
  assert.equal(cardPrint('zombie',true).name,'Zombie Defuse')
  assert.equal(cardPrint('zombie',true).heading,'Zombie\nDefuse')
  assert.equal(cardPrint('zombie',false).name,'Defuse')
@@ -32,7 +36,7 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  const dealt=Object.keys(pool).filter(k=>pool[k]>0)
  assert.deepEqual([...dealt,'god','devil','up','defuse'].sort(),keys.sort())
  const expected=new Set(['dogs.webp','puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
-  ...Object.values(backArt),...keys.flatMap(k=>[faceArt(k),faceArt(k,true)])].map(f=>'public/'+f))
+  ...Object.values(backArt),...explosions,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
  assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in CARD_ART.md')
  const files=globSync(['public/**/*','assets/**/*'],{withFileTypes:true}).filter(e=>!e.isDirectory())
@@ -43,12 +47,26 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
   const bytes=readFileSync(file)
   assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,'unreviewed asset '+file)
   if(!/^public\/(cards|backs)\//.test(file))continue
-  assert.equal(bytes.toString('ascii',12,16),'VP8L',file)
-  const bits=bytes.readUInt32LE(21)
-  const size=file.includes('/backs/')?file.endsWith('/deck.webp')?[864,1152]:[500,658]:
-   /\/(arm|god|devil|heck)\.webp$/.test(file)?[84,68]:[84,90]
-  assert.deepEqual([(bits&16383)+1,((bits>>>14)&16383)+1],size,file)
+  assert.equal(bytes.toString('ascii',8,12),'WEBP',file)
+  assert.equal(bytes.toString('ascii',12,16),'VP8 ',file)
+  assert.equal(bytes.readUInt32LE(4)+8,bytes.length,file)
+  assert.deepEqual([bytes.readUInt16LE(26),bytes.readUInt16LE(28)],[500,700],file)
  }
+})
+
+test('46 different fronts and two backs, with three stable Exploding Puppy scenes',()=>{
+ const faces=new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions])
+ const backs=new Set(Object.values(backArt))
+ assert.equal(faces.size,46)
+ assert.equal(backs.size,2)
+ assert.equal(backArt.god,backArt.devil)
+ assert.equal(backArt.duel,backArt.god)
+ assert.notEqual(backArt.deck,backArt.duel)
+ const hashes=[...faces,...backs].map(file=>createHash('sha256').update(readFileSync('public/'+file)).digest('hex'))
+ assert.equal(new Set(hashes).size,48)
+ assert.deepEqual(explosions,['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'])
+ assert.deepEqual(new Set(['a','b','c'].map(id=>faceArt('boom',true,explosionEdition(id)))),new Set(explosions))
+ for(let i=0;i<3;i++)assert.equal(faceArt('boom',false,i+3),explosions[i])
 })
 
 test('Published text and asset names stay free of external marks and affiliation claims',()=>{
@@ -63,7 +81,7 @@ test('Published text and asset names stay free of external marks and affiliation
 test('Picker text contrasts with both rays of each card back',()=>{
  const css=readFileSync('app/globals.css','utf8')
  function colors(selector){
-  const rule=css.split(selector+'{')[1].split('}')[0]
+  const rule=css.split(selector)[1].split('{')[1].split('}')[0]
   return Object.fromEntries(Array.from(rule.matchAll(/--slot-(\w+):#([a-f0-9]{6})/gi),m=>[m[1],m[2]]))
  }
  function luminance(hex){

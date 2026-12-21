@@ -1,7 +1,6 @@
 import { type Key, label } from '../game/model.ts'
 
 // The same key is used for hand art, the draw/discard piles and every choice.
-// Zombie Defuse keeps its art when revivals are off.
 export const inks: Record<Key,string> = {
   attack:'#f57632', self:'#fca11f', haunt:'#a959d3', skip:'#32acd5', super:'#437ae0',
   reverse:'#16b5a5', nope:'#f34043', favor:'#e77faa', now:'#2bb675',
@@ -21,12 +20,24 @@ const lines:Partial<Record<Key,string>>={
   swap:'Swap Top\nand Bottom',bottom:'Draw from\nthe Bottom',
   dog4:'Dog-O-\nLantern',dog5:'Franken\nDog',dog6:'Electro\nDog',curse:'Curse of the\nDog Butt',dog7:'Vampire\nDog'
 }
-export const backArt={deck:'backs/deck.webp',god:'backs/god.webp',devil:'backs/devil.webp'} as const
+// The same image is used for both blind duel positions, including on error.
+const special='backs/duel.webp'
+export const backArt={deck:'backs/deck.webp',duel:special,god:special,devil:special} as const
 export type BackKind=keyof typeof backArt
 
-// The printed sheet has two Attack of the Dead panels for the same action.
-export function faceArt(k:Key,guide=false){
-  return 'cards/'+(guide&&k==='haunt'?'haunt-guide':k)+'.webp'
+export const explosions=['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'] as const
+// Pick a shared edition for this match, without tracking any hidden physical card.
+export function explosionEdition(match:string){
+ let seed=0
+ for(const c of match)seed=(seed*31+c.charCodeAt(0))>>>0
+ return seed%explosions.length
+}
+
+export function faceArt(k:Key,revive=true,edition=0){
+ if(k==='boom')return explosions[edition%explosions.length]
+ if(k==='up')k='implode'
+ if(k==='zombie'&&!revive)k='defuse'
+ return 'cards/'+k+'.webp'
 }
 
 export function cardPrint(k:Key,revive:boolean){
@@ -34,7 +45,7 @@ export function cardPrint(k:Key,revive:boolean){
   const badge=k==='alterNow'?'NOW 3×':name.match(/ \(([235]×)\)$/)?.[1] ?? (name.endsWith(' NOW')?'NOW':k==='up'?'FACE UP':'')
   const simple=name.replace(/ (?:\([235]×\)|NOW|↑)$/,'')
   const heading=lines[k]??(simple.length>9?simple.replace(' ','\n'):simple)
-  return {name,heading,badge}
+  return {name,heading,badge,caption:k==='alterNow'?simple.replace(/ NOW$/,''):simple}
 }
 
 // Use the printed multiplier and orientation in voice control labels.

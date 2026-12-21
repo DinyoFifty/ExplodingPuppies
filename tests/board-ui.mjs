@@ -5,8 +5,8 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces} from '../game/model.ts'
 
-const {Board,Reveals,HistoryPanel,ReactionTray}=await tsImport('../app/play.tsx',import.meta.url)
-const {Avatar,DeckList,Modal,Lobby}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Board,Reveals,HistoryPanel,ReactionTray,Spectator}=await tsImport('../app/play.tsx',import.meta.url)
+const {Avatar,DeckList,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
 const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
@@ -26,29 +26,73 @@ test('All picker positions share a back and keep public marks without identifyin
   const hidden=choices('steal',options)
   assert.equal(hidden.match(/class="option pickerSlot"/g).length,n)
   assert.equal(hidden.match(/backs\/deck\.webp/g).length,n)
-  assert(!/cards\/|backs\/(god|devil)|puppies\.webp|Marked/.test(hidden))
+  assert(!/cards\/|backs\/(god|devil|duel)|puppies\.webp|Marked/.test(hidden))
   if(n<2)continue
   options[n-1]={v:'gold',label:'God Dog',card:'god'}
   options[n-2]={v:'open',label:'Alter the Future NOW (3×)',card:'alterNow'}
   const mixed=choices('steal',options)
   assert.equal(mixed.match(/backs\/deck\.webp/g).length,n-1)
-  assert.match(mixed,/backs\/god\.webp.*God Dog/)
+  assert.match(mixed,/data-back="god".*backs\/duel\.webp.*God Dog/)
   assert.match(mixed,/cards\/alterNow\.webp.*Marked.*Alter the Future NOW \(3×\)/)
  }
  const duel=choices('duel',[{v:'keep',label:'Keep my card'},{v:'swap',label:'Swap cards'}])
- assert.equal(duel.match(/backs\/deck\.webp/g).length,2)
- assert.doesNotMatch(duel,/backs\/(god|devil)|cards\//)
+ assert.equal(duel.match(/backs\/duel\.webp/g).length,2)
+ assert.doesNotMatch(duel,/data-back="(god|devil)"|God Dog|Devil Dog|backs\/(god|devil|deck)|cards\//)
 })
 
-test('Only the dealer and guide show the pair of special backs, without assigning a position',()=>{
+test('Dealer and guide label both identical special backs without assigning a hidden position',()=>{
  const prompt={kind:'deal',title:'Deal',desc:'Choose',cards:['god','devil'],options:[]}
  const guide=render(DeckList,{r:{...table,phase:'lobby',players:Array(5)}})
- assert.match(guide,/cards\/haunt-guide\.webp/)
+ assert.match(guide,/cards\/haunt\.webp/)
  for(const html of [guide,board({active:'me',prompt})]){
-  assert.match(html,/duelBacks.*backs\/god\.webp.*<figcaption>God Dog<\/figcaption>.*backs\/devil\.webp.*<figcaption>Devil Dog<\/figcaption>/s)
+  assert.match(html,/duelBacks.*backs\/duel\.webp.*<figcaption>God Dog<\/figcaption>.*backs\/duel\.webp.*<figcaption>Devil Dog<\/figcaption>/s)
  }
 })
 
+test('The draw pile only shows a front when Imploding Puppy is face up',()=>{
+ const draw=up=>board({up}).split('data-spot="pile"')[1].split('</button>')[0]
+ assert.match(draw(false),/backs\/deck\.webp/)
+ assert.doesNotMatch(draw(false),/cards\//)
+ assert.match(draw(true),/cards\/implode\.webp.*Face up/)
+ assert.doesNotMatch(draw(true),/backs\//)
+})
+test('Only public God Dog holders have the labeled flame back on their seat',()=>{
+ const html=board({players:[human,{...bots[0],god:true},bots[1]]})
+ const seat=id=>html.split('data-spot="'+id+'"')[1].split('</button>')[0]
+ assert.match(seat('a'),/backs\/duel\.webp.*God Dog/)
+ assert.doesNotMatch(seat('b'),/backs\/|God Dog/)
+})
+test('Future views show one full front per slot for both preview and reorder',()=>{
+ for(const k of ['see','see5','share','alter','alter5','alterNow']){
+  const prompt={kind:k.startsWith('see')?'peek':'order',title:label(k,true),desc:'',options:[],
+   cards:['nope','boom','up','boom','boom'].slice(0,k.endsWith('5')?5:3)}
+  const html=board({prompt}).split('class="order"')[1].split('class="options')[0]
+  assert.equal(html.match(/<img/g).length,prompt.cards.length)
+  assert.match(html,/cards\/nope\.webp.*cards\/boom\.webp.*cards\/implode\.webp/)
+  if(prompt.cards.length===5)assert.match(html,/boom-house\.webp.*boom-car\.webp/)
+  assert.doesNotMatch(html,/backs\//)
+ }
+})
+
+test('Spectators see public piles and holder badges without a hand',()=>{
+ const r={...table,players:[human,{...bots[0],god:true},bots[1]],hand:[],spectator:true,me:''}
+ const html=render(Spectator,{r})
+ assert.match(html,/backs\/deck\.webp.*cards\/skip\.webp.*backs\/duel\.webp.*God Dog/)
+ assert.doesNotMatch(html,/data-card-id|cards\/god\.webp/)
+ assert.match(render(Spectator,{r:{...r,up:true}}),/cards\/implode\.webp.*Face up/)
+})
+test('The current rules select Defuse artwork even for nested thumbnails',()=>{
+ for(const revive of [true,false]){
+  const html=render(CardSet,{revive,children:createElement(CardArt,{k:'zombie'})})
+  assert.match(html,revive?/cards\/zombie\.webp/:/cards\/defuse\.webp/)
+ }
+})
+test('Cursed hands only render the public count of identical backs',()=>{
+ const html=board({players:[{...human,dead:false,cursed:true,count:8},...bots]})
+ const hidden=html.split('class="blindBacks"')[1].split('</section>')[0]
+ assert.equal(hidden.match(/backs\/deck\.webp/g)?.length,8)
+ assert.doesNotMatch(hidden,/backs\/duel|cards\/|data-card-id/)
+})
 test('Audio follows new public cues, prioritizes decisions and skips replay on reconnect',async t=>{
  const {soundChange,cueSound}=await tsImport('../app/effects.tsx',import.meta.url)
  for(const k of Object.keys(cards)){
@@ -141,7 +185,8 @@ test('Reading game history keeps one Nope dock and the original auto-pass deadli
   assert.equal(html.match(/class="reactionTray"/g)?.length,1)
   const dock=html.split('class="reactionTray"')[1]
   assert.match(dock,/0:04/)
-  assert.match(dock,/>Nope</)
+  assert.match(dock,/cards\/nope\.webp.*>Nope</)
+  assert.doesNotMatch(dock.split('data-cue="pass"')[1].split('</button>')[0],/<img/)
   assert.match(dock,/>Pass</)
  }
  assert.match(history,/class="historyScroll"/)

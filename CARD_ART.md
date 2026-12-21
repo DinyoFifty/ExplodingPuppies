@@ -1,23 +1,24 @@
 # Card inventory and artwork review
 
-Batch 3 reviewed the game at `f278b1deb912ae7c1cf12600b6bb6729f72d61ee`.
-Use `game/model.ts` for names and quantities, `game/engine.ts` for dealing and
-visibility, and `app/artwork.ts` for paths. The site linked below has no runtime role.
+Use `game/model.ts` for names and quantities, `game/engine.ts` for visibility
+and `app/artwork.ts` for printed faces and backs. The owner supplied the
+46 fronts and two backs in `Exploding-Puppies-Complete-46.zip` and requested
+publication in this game. The archive and reference photos stay outside Git.
+This inventory records the source of the artwork, without verifying rights.
 
 ## What can appear
 
 There are 45 registered IDs. A five-seat deal with all packs, revivals and the
 optional curse has 41 distinct deck IDs. The two mat cards, the face-up state
 and a compatibility ID account for the rest. Smaller rooms and switches change
-the pool. Neither extra copies nor the second illustration create another ID.
+the pool. The row and column numbers below refer to the earlier inventory.
 
-Positions below refer to the supplied sheet, from the top left. Each ID uses
-`public/cards/<id>.webp`. In play, `haunt` uses the group at the doghouse.
-The deck guide uses `haunt-guide.webp` from row 1, column 6 for the same action.
-The four matching Dog types have separate IDs even though they play alike.
-The three Alter cards, both See cards and both Attack multipliers follow the
-game registry. In particular Personal Attack is 3×. No sheet captions, jokes
-or bottom instructions were imported.
+The 45 game keys use 44 base faces. The face-up key `up` displays the same
+`implode.webp` as the first draw, with an orientation marker. The three
+Exploding Puppy prints are `boom.webp` (lab), `boom-house.webp` and
+`boom-car.webp`. A match selects its starting scene. Repeated hazards in
+a future preview cycle through the other scenes and keep them while moving
+rows. These are cosmetic variants. They do not encode hidden card IDs.
 
 | Row.column | Pool or family | ID | Name | Availability or shared use |
 | --- | --- | --- | --- | --- |
@@ -25,7 +26,7 @@ or bottom instructions were imported.
 | 1.2 | Base / Zombie | `defuse` | Defuse | Compatibility ID only, outside new deals |
 | 1.3 | Base / Zombie | `zombie` | Zombie Defuse | Same ID and scene when revivals are off, labeled Defuse |
 | 1.4 | Base / Zombie | `attack` | Attack (2×) |  |
-| 1.5 | Base / Zombie | `haunt` | Attack of the Dead | Requires revival and 3+ players. Column 6 is the guide variant |
+| 1.5 | Base / Zombie | `haunt` | Attack of the Dead | Requires revival and 3+ players |
 | 1.7 | Base / Zombie | `skip` | Skip |  |
 | 2.1 | Base / Zombie | `super` | Super Skip | Base and Streaking share this ID |
 | 2.2 | Base / Zombie | `nope` | Nope |  |
@@ -37,7 +38,7 @@ or bottom instructions were imported.
 | 3.1 | Base / Zombie | `feed` | Feed the Dead NOW | Requires revival and 3+ players |
 | 3.2 | Base / Zombie | `grave` | Grave Robber | Requires revival and 3+ players |
 | 3.3 | Base / Zombie | `watch` | Clairvoyance NOW |  |
-| 3.4 | Base / Zombie | `dog4` | Dog-O-Lantern |  |
+| 3.4 | Base / Zombie | `dog4` | Dog-O-Lantern | Printed as Pup-kin |
 | 3.5 | Base / Zombie | `dog5` | Franken Dog |  |
 | 3.6 | Base / Zombie | `dog6` | Electro Dog |  |
 | 3.7 | Base / Zombie | `dog7` | Vampire Dog |  |
@@ -70,37 +71,24 @@ or bottom instructions were imported.
 The original request mentioned regular Shuffle. There is no separate ID, art
 slot or enabled deal for it. The only shuffle card is `now`. Shuffle events in
 other effects do not add a card. Catomic Bomb, Bury and Reveal the Future have
-no active entries and no assets here. Turning off revivals changes the label of
-`zombie` to Defuse without swapping its illustration or dealing `defuse`.
+no active entries and no assets here. Turning off revivals displays
+the regular Defuse illustration and name for `zombie` without changing the deal.
 
-## Image sources and reproduction
+## Web exports and visibility
 
-The owner supplied three JPEGs in the Batch 3 request for exact use. Source
-fingerprints below identify the inputs without retaining their metadata or
-the surrounding screenshot text. Coordinates are pixels from the upper left.
+ImageMagick exported 500 × 700 WebP images at quality 89, method 6, with
+metadata stripped. Attack and Zombie Defuse had their outer black padding
+trimmed before scaling. Preserve all 48 distinct images in the hash list.
+The guide and game use the same prints. Small hand and discard cards add a
+readable caption. The image retry and offline recovery paths remain shared.
 
-| Input | SHA-256 | Region |
-| --- | --- | --- |
-| Face sheet | `96691f441584c4abd6991e8de87608d19215846472ef5af570e5cfce24fac172` | Columns at x = 37, 155, 273, 390, 507, 625, 742. Rows at y = 82, 227, 372, 542, 711, 879, 1046. Each scene is 84 × 90 except the four final scenes at 84 × 68. |
-| Deck | `a8a3767d46f24f63e5de20ff4ef2b477a9898d443660d88e6547771dc2d994d0` | Whole 864 × 1152 image |
-| Special backs | `ac43ad3a50e4c1d2ac2cff61193f21f9c379e5ae72ca9afefd13397b77743af6` | God Dog at (54, 153) and Devil Dog at (598, 153), both 500 × 658 |
+`public/backs/deck.webp` covers the hidden draw pile, cursed hands and hidden
+steal slots. `public/backs/duel.webp` is the identical flame back for both
+mat cards and both blind duel options. A steal picker identifies God Dog
+only when supplied by the server. A public mark shows its face and label.
+The player's own visible hand and authorized future prompts use fronts.
 
-The three back files are `public/backs/{deck,god,devil}.webp`. ImageMagick
-cropped and stripped the inputs and exported lossless WebP at quality 100.
-Decoded RGB comparisons matched all 49 regions. The scenes and backgrounds
-keep their original pixels, so enlarged thumbnails can look soft. No image
-generation, tracing, recoloring, commercial card scans or site downloads went
-into these exports. The interface adds a frame, a badge and a live title.
-
-The neutral teal back covers unknown cards, including both choices in a blind
-duel. The paired backs illustrate the duel mat and dealer prompt without
-describing the deal. A steal picker displays special art only for an identity
-already present in the server option. A revealed ordinary card shows an eye,
-a text label and a thumbnail. Unknown positions use only the public label.
-Missing images retry once, fall back inside the same box and can recover on
-reconnect or return to the tab.
-
-## Public repository audit
+## Historical Batch 3 public repository audit
 
 - Checked all 58 commits reachable before Batch 3, including the local batch
   branches. GitHub listed `main` at `940019ddf2cbb83e532c531cb0509916f7bfa293`
