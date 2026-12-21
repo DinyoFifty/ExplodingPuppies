@@ -7,6 +7,13 @@ import {tsImport} from 'tsx/esm/api'
 const {Reviews}=await tsImport('../app/reviews.tsx',import.meta.url)
 const {Landing}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
+test('The home emblem stays on Pick your pup and is absent from Join room',()=>{
+ const entry=initial=>render(Landing,{saved:[],name0:'',dog0:1,initial})
+ assert.match(entry(''),/class="logoArt".*Pick your pup/s)
+ const join=entry('TESTAAA')
+ assert.match(join,/Join room/)
+ assert.doesNotMatch(join,/logoArt|logoFallback|puppies\.webp|Exploding Puppies/i)
+})
 test('All six multiplayer reports appear at Eastern finish times and fill 30% progress',()=>{
  const tz=process.env.TZ
  try{

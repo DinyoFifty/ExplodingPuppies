@@ -21,6 +21,14 @@ const lines:Partial<Record<Key,string>>={
   swap:'Swap Top\nand Bottom',bottom:'Draw from\nthe Bottom',
   dog4:'Dog-O-\nLantern',dog5:'Franken\nDog',dog6:'Electro\nDog',curse:'Curse of the\nDog Butt',dog7:'Vampire\nDog'
 }
+export const backArt={deck:'backs/deck.webp',god:'backs/god.webp',devil:'backs/devil.webp'} as const
+export type BackKind=keyof typeof backArt
+
+// The printed sheet has two Attack of the Dead panels for the same action.
+export function faceArt(k:Key,guide=false){
+  return 'cards/'+(guide&&k==='haunt'?'haunt-guide':k)+'.webp'
+}
+
 export function cardPrint(k:Key,revive:boolean){
   const name=label(k,revive)
   const badge=k==='alterNow'?'NOW 3×':name.match(/ \(([235]×)\)$/)?.[1] ?? (name.endsWith(' NOW')?'NOW':k==='up'?'FACE UP':'')

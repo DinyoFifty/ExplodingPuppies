@@ -15,8 +15,46 @@ const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me
  packs:packList,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
 
+test('All picker positions share a back and keep public marks without identifying hidden cards',()=>{
+ function choices(kind,options){
+  const prompt={kind,title:'Choose',desc:'Select one',options}
+  const html=board({players:[{...human,dead:false},...bots],active:'me',prompt})
+  return html.split('class="options ')[1].split('</div>')[0]
+ }
+ for(const n of [1,5,8,10,13,21]){
+  const options=Array.from({length:n},(_,i)=>({label:'Position '+(i+1),v:String(i)}))
+  const hidden=choices('steal',options)
+  assert.equal(hidden.match(/class="option pickerSlot"/g).length,n)
+  assert.equal(hidden.match(/backs\/deck\.webp/g).length,n)
+  assert(!/cards\/|backs\/(god|devil)|puppies\.webp|Marked/.test(hidden))
+  if(n<2)continue
+  options[n-1]={v:'gold',label:'God Dog',card:'god'}
+  options[n-2]={v:'open',label:'Alter the Future NOW (3×)',card:'alterNow'}
+  const mixed=choices('steal',options)
+  assert.equal(mixed.match(/backs\/deck\.webp/g).length,n-1)
+  assert.match(mixed,/backs\/god\.webp.*God Dog/)
+  assert.match(mixed,/cards\/alterNow\.webp.*Marked.*Alter the Future NOW \(3×\)/)
+ }
+ const duel=choices('duel',[{v:'keep',label:'Keep my card'},{v:'swap',label:'Swap cards'}])
+ assert.equal(duel.match(/backs\/deck\.webp/g).length,2)
+ assert.doesNotMatch(duel,/backs\/(god|devil)|cards\//)
+})
+
+test('Only the dealer and guide show the pair of special backs, without assigning a position',()=>{
+ const prompt={kind:'deal',title:'Deal',desc:'Choose',cards:['god','devil'],options:[]}
+ const guide=render(DeckList,{r:{...table,phase:'lobby',players:Array(5)}})
+ assert.match(guide,/cards\/haunt-guide\.webp/)
+ for(const html of [guide,board({active:'me',prompt})]){
+  assert.match(html,/duelBacks.*backs\/god\.webp.*<figcaption>God Dog<\/figcaption>.*backs\/devil\.webp.*<figcaption>Devil Dog<\/figcaption>/s)
+ }
+})
+
 test('Audio follows new public cues, prioritizes decisions and skips replay on reconnect',async t=>{
  const {soundChange,cueSound}=await tsImport('../app/effects.tsx',import.meta.url)
+ for(const k of Object.keys(cards)){
+  const notes=cueSound({kind:'play',k})
+  assert(notes.length&&notes.every(hz=>Number.isFinite(hz)&&hz>0&&hz<20000),k)
+ }
  globalThis.document={hidden:false}
  t.after(()=>{delete globalThis.document})
  const heard=[]

@@ -3,7 +3,7 @@ import {memo,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'rea
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
 import {createPortal} from 'react-dom'
-import {Header,Avatar,Back,Face,CardArt,Modal,css,type Act} from './ui'
+import {Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
 import type {Steal} from '../game/model'
 import type {GameAudio} from './audio'
@@ -83,6 +83,19 @@ function TargetPicker({r,title,players,chosen,tower,pick}:Targets){
   </Modal>,document.querySelector('main')??document.body)}
  </>
 }
+// Only the server's public option can identify a slot. Never infer it from
+// a hand index, display text, manual sort order or the dealer's choices.
+function PickerSlot({option,kind,busy,choose}:{option:Prompt['options'][number];kind:string;busy:boolean;choose:(v:string)=>void}){
+ const card=kind==='steal'?option.card:undefined
+ const back=card==='god'||card==='devil'?card:'deck'
+ const marked=!!card&&back==='deck'
+ return <button className="option pickerSlot" data-back={back} disabled={busy} onClick={()=>choose(option.v)}>
+  <Back kind={back}/>
+  {marked&&<CardArt k={card}/>}
+  <span className="slotLabel">{marked&&<small><Eye aria-hidden="true"/>Marked</small>}{option.label}</span>
+  {back==='god'&&<Crown aria-hidden="true"/>}
+ </button>
+}
 function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  const [minimized,minimize]=useState(false)
  const [order,setOrder]=useState(m.cards?.map((_,i)=>i)||[])
@@ -106,7 +119,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   <TurnStrip r={r}/>
   <div className="row intro"><p>{m.desc}</p>{(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {reaction&&<Timebar key={m.until} end={deadline(r,m.until)}/>}
-  {m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive}/>)}</div>}
+  {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive}/>)}</div>}
   {(sort||m.kind==='peek')&&<div className="order">{order.map((o,i)=>{
    const k=m.cards![o]
    return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k}/><strong>{label(k,r.revive)}</strong>
@@ -124,7 +137,9 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   {asking&&<div className="findCard"><Search size={19}/><input type="search" aria-label="Search cards" placeholder="Search cards" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>}
   {asking&&!options.length&&<p role="status">No matching cards in this game.</p>}
   <div className={'options '+(targets?'targets':options.length>4?'many':'')}>
-  {options.map((o,i)=><button key={o.v} data-cue={o.v==='pass'?'pass':undefined} aria-label={o.dog===undefined?o.label:undefined} disabled={busy} onClick={()=>choose(o.v)} className={'option '+(o.v==='die'?'die':i===0&&m.options.length<=2?'gold':'')}>
+  {options.map((o,i)=>m.kind==='steal'||m.kind==='duel'?
+   <PickerSlot key={o.v} option={o} kind={m.kind} busy={busy} choose={choose}/>:
+   <button key={o.v} data-cue={o.v==='pass'?'pass':undefined} aria-label={o.dog===undefined?o.label:undefined} disabled={busy} onClick={()=>choose(o.v)} className={'option '+(o.v==='die'?'die':i===0&&m.options.length<=2?'gold':'')}>
    {o.dog!==undefined?<PlayerLabel r={r} id={o.v} who={o.label} dog={o.dog}/>:<>{o.card&&<CardArt k={o.card}/>}<span>{o.label}</span></>}
   </button>)}
   </div>
