@@ -468,7 +468,6 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .savedRow .pup{width:48px}.savedRow span+span{flex:1;min-width:0}
 .savedRow strong{font:400 1.42rem/1.1 var(--display);display:block}.savedRow small{font-weight:900;color:#12505b;margin-top:2px}
 .savedGames summary{text-align:center;color:var(--teal);font-weight:950;cursor:pointer;padding:15px 0 0}
-.savedGames details>div{display:grid;gap:12px;max-height:232px;overflow:auto;padding:12px 1px 6px}
 .savedGames details .savedRow{background:#fffbec;border-width:2px}.savedGames details .pup{width:38px}
 .savedRetry,.pauseDecision{width:100%;font-weight:900;text-decoration:underline;color:var(--teal);min-height:44px}
 .savedRetry{margin-bottom:8px}.pauseDecision{margin-top:14px;gap:7px}
@@ -681,7 +680,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    --menu-top:80px;--toolbar:min(180px,30svh);
    position:relative;overflow:hidden;scroll-snap-type:y mandatory
   }
-  html:has(.scene)::before{
+  /* Give Home its own snap target when the match's zero offset goes away. */
+  html:has(main .scene)::before,html:has(.scene.bright+main.home)::after{
    content:"";position:absolute;top:var(--menu-top);width:100%;height:1px;
    pointer-events:none;scroll-snap-align:start
   }
@@ -690,16 +690,17 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main .scene{position:absolute;min-height:0}
   /* Continue the dotted glass above the fixed controls under Safari's status bar. */
   main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
-  /* Only the artwork extends under the bars. Leave the last 8px of the
-     existing bottom padding outside the fixed box so Safari sees the dots. */
+  /* Keep the fixed controls clear of both edges so returning from a match
+     exposes the artwork instead of carrying over the HUD's toolbar tint. */
   .scene.bright:has(+main.home){
    position:absolute;min-height:calc(100lvh + var(--menu-top) + 180px)
   }
   .scene+main.home{
-   --home-edge:8px;overflow:visible;
-   height:calc(100svh - var(--home-edge));max-height:calc(100dvh - var(--home-edge));
+   --home-edge:8px;top:var(--home-edge);overflow:visible;
+   height:calc(100svh - 2 * var(--home-edge));max-height:calc(100dvh - 2 * var(--home-edge));
    padding-bottom:max(0px,var(--safe-bottom) - var(--home-edge))
   }
+  .scene+main.home>.nav>.navgroup{margin-top:calc(-1 * var(--home-edge))}
   :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
    height:calc(100dvh + var(--menu-top) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
@@ -772,9 +773,11 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   .savedRow{padding-block:4px}
   .savedRow .pup{width:36px}
   .savedGames summary{padding-top:8px}
+  .savedGames details[open]>div{max-height:342px}
  }
  @container (height < 555px){
   .landing .entry{padding-block:8px 13px;margin-bottom:8px}
+  .savedGames details[open]>div{max-height:276px}
   .entry .portrait{width:64px}
   .landing .entry .picker{margin-block:2px}
   .landing .entry label{margin-block:4px 2px}
@@ -795,6 +798,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   .savedEntry .savedRow .pup{display:none}
   .savedGames{padding-bottom:4px;margin-bottom:4px}
   .savedGames summary{padding-top:4px}
+  .savedGames details[open]>div{max-height:200px}
  }
 }
 @media(max-width:735px) and (max-height:750px){
@@ -850,7 +854,6 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .landing .savedRow strong{font-size:1rem}
  .landing .savedRow small{font-size:.75rem}
  .landing .savedGames summary{padding-top:6px}
- .landing .savedGames details[open]>div{top:auto;bottom:100%}
  .landing .entry .savedGames+.savedRetry{bottom:108px}
 }
 /* Join has no emblem column, including when opened directly from an invite. */
@@ -862,16 +865,40 @@ main.home .landing[data-join] .entry{width:min(100%,425px)}
 @media(orientation:landscape) and (max-height:500px) and (min-width:560px){
  main.home .landing[data-join] .entry{width:min(100%,540px)}
 }
-@media(max-width:735px),(any-pointer:coarse){
- /* Keep only the expanded room list scrollable. It opens over the picker. */
- .landing .savedGames details{position:relative}
- .landing .savedGames details[open]>div{
-  position:absolute;left:-6px;right:-6px;z-index:3;background:var(--paper);padding:10px 6px;
-  border-radius:14px;max-height:min(232px,35svh);overscroll-behavior:contain
+/* Reserve the form's exact footprint while Other rooms is open. Hidden
+   controls leave the tab order and retain the selected pup and nickname. */
+.entry:has(.savedGames details[open])>:is(.savedRetry,.pickTitle,.picker,.breedName,label,.inbox,.big){
+ visibility:hidden
+}
+main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
+.savedGames:has(details[open]){border-color:transparent}
+.savedGames details{position:relative}
+.savedGames details>div{
+ display:grid;gap:12px;position:absolute;inset:100% -6px auto;z-index:3;padding:10px 6px;
+ max-height:min(372px,100svh - 260px - var(--safe-top) - var(--safe-bottom));
+ overflow-x:hidden;overflow-y:auto;
+ overscroll-behavior:contain;touch-action:pan-y pinch-zoom
+}
+.entry:has(.warning) .savedGames details[open]>div{max-height:166px}
+@media(orientation:landscape) and (max-height:500px) and (min-width:560px){
+ /* Keep the toggle below the emblem and center the list in the 1.9fr column. */
+ .landing .entry .savedGames:has(details[open]){
+  top:6px;display:flex;flex-direction:column;justify-content:flex-end
  }
+ .savedGames details[open]{position:static}
+ .savedGames details[open]>div{
+  inset:50% auto auto calc(195% + 12px);transform:translate(-50%,-50%);
+  width:min(516px,190% - 24px);max-height:min(200px,100% - 24px)
+ }
+ .entry:has(.savedGames details[open]) .warning{grid-area:1/1/2/-1;margin:0;text-align:center}
+ .entry:has(.warning) .savedGames details[open]>div{
+  top:calc(50% + 22px);max-height:min(136px,100% - 68px)
+ }
+}
+@media(max-width:735px),(any-pointer:coarse){
  main.home .landing[data-editing]{
   display:flex;flex-direction:column;justify-content:flex-start;gap:0;margin-block:0;
-  padding-block:4px 10px;max-height:var(--entry-space,100%);container-type:size
+  padding-block:4px 10px;max-height:calc(var(--entry-space,100%) - var(--home-edge,0px));container-type:size
  }
  main.home .landing[data-editing] :is(.hero,.playerRange,.savedGames,.savedRetry){display:none}
  main.home .landing[data-editing] .entry{
