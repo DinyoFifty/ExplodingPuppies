@@ -41,6 +41,8 @@ test('Each saved room has a separate remove control and only one submit button c
 test('The initial server render never flashes the default form before identity hydration',async()=>{
  const {default:Home}=await tsImport('../app/page.tsx',import.meta.url)
  const initial=render(Home,{})
+ // The dotted surface must be a sibling, so the fixed controls cannot clip it.
+ assert.match(initial,/class="scene bright".*class="dots".*<\/div><main class="home/s)
  assert.match(initial,/Shuffling/)
  assert.doesNotMatch(initial,/Enter your name|Corgi|Return to lobby|My stats/)
 })

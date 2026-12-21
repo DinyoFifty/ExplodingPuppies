@@ -29,6 +29,9 @@ main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;disp
 .scene{position:fixed;inset:0;min-height:100lvh;overflow:hidden;z-index:-3;pointer-events:none;background:var(--table-gradient)}
 :root{--home-gradient:radial-gradient(ellipse at 35% 45%,#148993,#075468 43%,#0b364d 78%,#0a2b42)}
 .scene.bright{background:var(--home-gradient)}
+/* Home artwork belongs to the document, outside the fixed controls. */
+.scene.bright:has(+main.home){z-index:0}
+.scene.bright .dots{mask-image:none}
 .rays,.dots{position:absolute;inset:0}
 .rays{background:repeating-conic-gradient(from -4deg at 35% 48%,#ffffff08 0 7deg,transparent 7deg 16deg);opacity:.26}
 .bright .rays{opacity:.95}
@@ -648,12 +651,12 @@ html{scrollbar-gutter:stable}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
  /* Pin the controls independently of the decorative page behind them. */
- html:has(main.home .landing),body:has(main.home .landing){
+ html:has(.scene.bright+main.home),body:has(.scene.bright+main.home){
   overflow:hidden;overscroll-behavior-y:none
  }
- html:has(main.home .landing){background:var(--table-dots),var(--home-gradient) var(--table-edge)}
- body:has(main.home .landing){background:transparent}
- main.home:has(.landing){
+ html:has(.scene.bright+main.home){background:var(--table-dots),var(--home-gradient)}
+ body:has(.scene.bright+main.home){background:transparent}
+ .scene+main.home{
   position:fixed;inset:0;min-height:0;height:100svh;overflow:clip;
   padding-bottom:max(8px,var(--safe-bottom))
  }
@@ -673,25 +676,23 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
   /* Only the hidden outer canvas aligns the artwork behind Safari's bars. */
-  html:has(main .scene){
+  html:has(.scene){
    --menu-top:80px;--toolbar:min(180px,30svh);
    position:relative;overflow:hidden;scroll-snap-type:y mandatory
   }
-  html:has(main .scene)::before{
+  html:has(.scene)::before{
    content:"";position:absolute;top:var(--menu-top);width:100%;height:1px;
    pointer-events:none;scroll-snap-align:start
   }
-  body:has(main .scene){background:transparent}
+  body:has(.scene){background:transparent}
   main:has(.scene){position:static}
   main .scene{position:absolute;min-height:0}
-  main.home .dots{mask-image:none}
   /* Continue the dotted glass above the fixed controls under Safari's status bar. */
   main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
-  /* Give Safari real artwork above and below its bars, just like the lobby.
-     Only the hidden background uses the snap point. Home stays fixed. */
-  body:has(main.home .landing){min-height:calc(100lvh + var(--menu-top) + var(--toolbar))}
-  main.home:has(.landing) .scene{background:transparent;inset:-100px 0 calc(-1 * var(--toolbar))}
-  main.home:has(.landing) .dots{display:none}
+  /* One uninterrupted layer continues under the status and address bars.
+     The snap point moves only this canvas. The controls stay at inset 0. */
+  body:has(.scene.bright+main.home){min-height:calc(100lvh + var(--menu-top) + 180px)}
+  .scene.bright:has(+main.home){position:absolute}
   :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
    height:calc(100dvh + var(--menu-top) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;

@@ -733,9 +733,11 @@ function Game(){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <CardSet match={r?.match} revive={r?.revive}><main key={r?'room':'home'} ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+ return <CardSet match={r?.match} revive={r?.revive}>
+  {!r&&!resume&&<Scene home/>}
+ <main key={r?'room':'home'} ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Recovery room={r}>
-  {home&&!resume&&<Scene home={!r}/>}
+  {r&&home&&!resume&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
   {!r?home&&!resume?<Landing taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
