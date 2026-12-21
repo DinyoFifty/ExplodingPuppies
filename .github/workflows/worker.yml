@@ -39,16 +39,39 @@ jobs:
           const server=serverOrigin(process.env.VITE_BACKEND_URL?.trim(),false)
           if(!server)throw Error('Missing VITE_BACKEND_URL')
           const expected=releaseId()
+          const tag=value=>typeof value==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value)?value:null
+          const route=new URL(server).hostname.endsWith('.workers.dev')?'workers.dev':'custom'
+          let last
           for(let i=0;i<30;i++){
-            const res=await fetch(server+'/health',{headers:{Origin:origin},redirect:'error',signal:AbortSignal.timeout(4000)}).catch(()=>null)
-            if(res?.ok&&res.headers.get('access-control-allow-origin')===origin){
-              const {ready,build}=await res.json()
-              if(ready&&build===expected){
-                console.log('Worker ready',build)
+            last={expected,route,attempt:i+1,status:null,actual:null}
+            try{
+              const res=await fetch(server+'/health?verify='+expected+'-'+i,{
+                headers:{Origin:origin,'Cache-Control':'no-cache'},cache:'no-store',
+                redirect:'manual',signal:AbortSignal.timeout(4000)})
+              const h=res.headers,cors=h.get('access-control-allow-origin')
+              last.status=res.status
+              last.headers=Object.fromEntries(['cache-control','cf-cache-status','age','cf-ray','content-type','x-game-protocol']
+                .map(k=>[k,h.get(k)?.slice(0,80)]))
+              const header=tag(h.get('x-game-build'))
+              last.headers['x-game-build']=header
+              last.headers['access-control-allow-origin']=cors===origin?origin:(!cors?'missing':'unexpected')
+              const raw=await res.text()
+              let body
+              try{body=JSON.parse(raw)}catch{}
+              last.actual=tag(body?.build)
+              // Never echo proxy HTML, cookies, error strings or extra JSON fields.
+              last.snippet=body&&typeof body==='object'
+                ?JSON.stringify({build:last.actual,ready:typeof body.ready==='boolean'?body.ready:null}).slice(0,128)
+                :!raw?'[empty]':/^\s*</.test(raw)?'[HTML redacted]':'[non-JSON redacted]'
+              if(res.ok&&cors===origin&&body?.ready===true&&last.actual===expected&&(!h.has('x-game-build')||header===expected)){
+                console.log('Worker ready',expected)
                 process.exit(0)
               }
+            }catch(error){
+              last.error=error.name==='TimeoutError'?'timeout':'health request failed'
             }
-            await delay(5000)
+            if(i<29)await delay(5000)
           }
+          console.error('Worker health mismatch',JSON.stringify(last))
           throw Error('Cloudflare did not serve the expected Worker release')
           EOF
