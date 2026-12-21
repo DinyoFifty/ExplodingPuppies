@@ -1,9 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
-import {cards,label} from '../game/model.ts'
-import {inks,cardPrint} from '../app/artwork.ts'
+import {globSync,readFileSync} from 'node:fs'
+import {cards,label,counts,packList} from '../game/model.ts'
+import {inks,cardPrint,faceArt,backArt} from '../app/artwork.ts'
 test('All 45 illustrated card faces have different files, a color and a readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
@@ -24,4 +24,58 @@ test('All 45 illustrated card faces have different files, a color and a readable
  assert.equal(cardPrint('zombie',true).name,'Zombie Defuse')
  assert.equal(cardPrint('zombie',true).heading,'Zombie\nDefuse')
  assert.equal(cardPrint('zombie',false).name,'Defuse')
+})
+
+test('Every dealt, mat, orientation and saved-game ID has a reviewed illustration',()=>{
+ const keys=Object.keys(cards)
+ const pool=counts(packList,5,true,true,false,true)
+ const dealt=Object.keys(pool).filter(k=>pool[k]>0)
+ assert.deepEqual([...dealt,'god','devil','up','defuse'].sort(),keys.sort())
+ const expected=new Set(['dogs.webp','puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
+  ...Object.values(backArt),...keys.flatMap(k=>[faceArt(k),faceArt(k,true)])].map(f=>'public/'+f))
+ const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
+ assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in CARD_ART.md')
+ const files=globSync(['public/**/*','assets/**/*'],{withFileTypes:true}).filter(e=>!e.isDirectory())
+ assert.deepEqual(files.map(f=>f.parentPath+'/'+f.name).sort(),
+  [...expected,'public/fonts/Nunito-OFL.txt','public/fonts/Lilita-OFL.txt','public/licenses/lucide.txt'].sort(),'missing or orphan asset')
+ assert.deepEqual(readFileSync('public/licenses/lucide.txt'),readFileSync('node_modules/lucide-react/LICENSE'))
+ for(const [hash,file] of manifest){
+  const bytes=readFileSync(file)
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,'unreviewed asset '+file)
+  if(!/^public\/(cards|backs)\//.test(file))continue
+  assert.equal(bytes.toString('ascii',12,16),'VP8L',file)
+  const bits=bytes.readUInt32LE(21)
+  const size=file.includes('/backs/')?file.endsWith('/deck.webp')?[864,1152]:[500,658]:
+   /\/(arm|god|devil|heck)\.webp$/.test(file)?[84,68]:[84,90]
+  assert.deepEqual([(bits&16383)+1,((bits>>>14)&16383)+1],size,file)
+ }
+})
+
+test('Published text and asset names stay free of external marks and affiliation claims',()=>{
+ const banned=/exploding[\W_]*kittens?|here[\W_]*be[\W_]*kittens?|the[\W_]*oatmeal|explodi\.ng|\bofficial(?:ly)?\s+(?:game|app|edition|partner|licensed|endorsed|exploding)|\b(?:affiliated with|endorsed by|licensed by|in partnership with)\b/i
+ for(const sample of ['exploding-kittens.png','https://explodi.ng','officially licensed'])assert.match(sample,banned)
+ const sources=globSync(['{app,game,components,worker}/**/*.{ts,tsx,css,js,svg}','public/**/*.svg','index.html','pages.tsx','README.md'])
+ assert(sources.includes('app/ui.tsx'))
+ for(const file of sources)assert(!banned.test(readFileSync(file,'utf8')),'check marks in '+file)
+ for(const file of globSync('public/**/*'))assert.doesNotMatch(file,banned)
+})
+
+test('Picker text contrasts with both rays of each card back',()=>{
+ const css=readFileSync('app/globals.css','utf8')
+ function colors(selector){
+  const rule=css.split(selector+'{')[1].split('}')[0]
+  return Object.fromEntries(Array.from(rule.matchAll(/--slot-(\w+):#([a-f0-9]{6})/gi),m=>[m[1],m[2]]))
+ }
+ function luminance(hex){
+  const [r,g,b]=hex.match(/../g).map(s=>parseInt(s,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+  return .2126*r+.7152*g+.0722*b
+ }
+ const base=colors('.option.pickerSlot')
+ for(const back of Object.keys(backArt)){
+  const scheme=back==='deck'?base:{...base,...colors('.option.pickerSlot[data-back='+back+']')}
+  for(const bg of [scheme.ground,scheme.ray]){
+   const a=luminance(scheme.ink),b=luminance(bg)
+   assert((Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5,back)
+  }
+ }
 })

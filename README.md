@@ -1,6 +1,8 @@
 # Exploding Puppies
 
 A browser card game for 2 to 10 players with private rooms, bots and saved games.
+This independent project has no publisher affiliation or endorsement.
+See [card inventory, artwork sources and rights review](CARD_ART.md) before distributing assets.
 
 [Game address](https://dinyofifty.github.io/ExplodingPuppies/) · [Repository](https://github.com/DinyoFifty/ExplodingPuppies)
 
@@ -28,11 +30,11 @@ Each player gets a distinct breed. Drag on desktop or hold and drag on touch to 
 
 ## Curse of the Dog Butt
 
-In Game setup, the host can enable this independent switch before the deal. It starts off. The deck gets one copy for 2 to 5 players or two for 6 to 10. The other card counts stay the same. Curse targets one living, uncursed rival and can be Noped before it lands.
+The host can turn this option on before dealing. It starts off. Add one copy for 2 to 5 players or two copies for 6 to 10 without replacing other cards. Choose a living opponent who has no curse. Give them a chance to play Nope first.
 
-A cursed player may draw normally or risk one random play. The server hides their hand, discards illegal attempts and only permits valid effects. An off-turn attempt needs a legal NOW card. A blind Nope or Clairvoyance attempt can waste a card. God Dog allows a legal action or automatically saves a player if flipped during a blind save. Clone needs a legal discard.
+While cursed, choose between drawing and playing a random card face down. The server resolves a legal play and discards a failed attempt. On another player’s turn, only a valid NOW play works. Guessing wrong during a Nope or Clairvoyance window costs a card. A blind Clone needs a legal discard. A blind God Dog gives you an action choice or automatically saves you during a search for a save.
 
-Death and revival preserve the curse. Feed the Dead gives face-down cards. Grave Robber takes a random contribution. A safe draw, a successful blind save or returning a first-drawn Imploding Puppy face up restores sight. Drawing a face-up Imploding Puppy still eliminates the player.
+A curse lasts through death and revival. The recipient of Feed the Dead gets hidden cards. Grave Robber picks a random contribution. Regain sight by drawing safely, surviving a blind save or returning a face-down Imploding Puppy face up. A player who draws it face up still dies.
 
 The matching dog names are Dog-O-Lantern, Franken Dog, Electro Dog and Vampire Dog. Their existing card keys stay stable for saved games. Feral Dog is unchanged.
 
@@ -61,13 +63,13 @@ New rooms have this expansion on by default. The host can change it in Game setu
 | 8 | 2 | 1 | 3 | 4 | 2 | 2 |
 | 9 to 10 | 2 | 1 | 4 | 4 | 3 | 2 |
 
-When both Barking Puppies and Imploding Puppies are on, the regular Alter the Future (3×) count matches Personal Attack. The Tower reserves six hidden cards before dealing. Select either Barking Puppy when you have both to choose a target. Like Shuffle NOW, Alter the Future NOW can wait for an ongoing move to finish.
+Combining Barking and Imploding sets the number of Alter the Future (3×) cards to the Personal Attack count. Set aside six cards for the Tower before dealing. If you hold both Barking Puppies, tap either one to pick a target. Shuffle NOW and Alter the Future NOW can wait in line while another move resolves.
 
 ## Good vs Evil and draw rules
 
-Raising Heck comes with Good vs Evil. Peek at the bottom card and choose whether to take it or move it to the top. Both choices use one turn. If Imploding Puppies is on, it shares the existing Draw from the Bottom slots.
+With Good vs Evil enabled, Raising Heck lets you inspect the bottom card. Take it or send it to the top. You finish one turn either way. When Imploding Puppies is enabled, each copy replaces a Draw from the Bottom.
 
-I’ll Take That comes with Barking Puppies. Pick a living rival before the Nope window. Their next completed draw goes to you, including a hazard, a bottom draw or a second card from Dig Deeper. The Tower only protects the hand. Skips and moving the bottom card to the top leave the claim active. Each rival can have one claim. Either player dying clears it.
+Barking Puppies adds I’ll Take That. Choose a living opponent before players respond with Nope. You get their next completed draw, even a hazard, a bottom draw or the second card from Dig Deeper. The Tower protects cards already in hand. A skip or a move from bottom to top leaves the claim in place. A player can have one claim against them. If either participant dies, the claim expires.
 
 | Players | Raising Heck | I’ll Take That | Attack of the Dead with Zombie rules |
 | --- | --- | --- | --- |

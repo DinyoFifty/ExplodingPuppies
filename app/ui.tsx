@@ -2,10 +2,11 @@
 'use client'
 import {useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
-import {basePath} from '../game/build'
+import {basePath,gameBuild} from '../game/build'
 import {diagnostic} from './transport'
-import {inks,cardPrint} from './artwork'
-import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
+import {inks,cardPrint,backArt,faceArt,type BackKind} from './artwork'
+import {SlidersHorizontal,Pause,Save,House,Bomb,Ban,Heart,SkipForward,FastForward,Shovel,Ghost,Trash2,
+ Stamp,ArrowDown,Flame,Castle,Zap,Skull,RotateCcw,Hand,Utensils,ArrowUpDown,Moon,Sparkles,Sun} from 'lucide-react'
 import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
@@ -57,7 +58,17 @@ export function Logo(){
   <img src={basePath+'puppies.webp'} alt="Exploding Puppies" width={1040} height={1040} loading="eager" fetchPriority="high" decoding="sync" onError={()=>setFailed(true)}/>
  </picture>
 }
-export function Back(){return <div className="back"><div><PawPrint fill="currentColor"/><b>✦</b><b>✦</b></div></div>}
+// Only use the special illustrations on the mat or for an already visible card.
+export function Back({kind='deck'}:{kind?:BackKind}){
+ return <span className="back" aria-hidden="true" data-back={kind}>
+  <CardImage key={kind} file={backArt[kind]} back={kind}/>
+ </span>
+}
+export function DuelBacks(){
+ return <div className="duelBacks">{(['god','devil'] as const).map(k=>
+  <figure key={k}><Back kind={k}/><figcaption>{label(k,true)}</figcaption></figure>
+ )}</div>
+}
 export function Scene({home}:{home:boolean}){
  return <div className={'scene '+(home?'bright':'')} aria-hidden="true">
  <div className="rays"/><div className="dots"/>
@@ -179,10 +190,9 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   if(nickname!==name.trim())rename(nickname)
   setWarn('');send({action:join?'join':'create',name:nickname,dog,code:join?code:undefined})
  }
- return <section ref={landing} className="landing">
-  <div className="hero"><h1><Logo/></h1>
-   <div className="playerRange"><span/><UsersRound size={22}/>2–10 players<span/></div>
-  </div>
+ const capacityHint=<div className="playerRange"><span/><UsersRound size={22}/>2–10 players<span/></div>
+ return <section ref={landing} className="landing" data-join={join||undefined}>
+  {join?capacityHint:<div className="hero"><h1><Logo/></h1>{capacityHint}</div>}
   <form className="paper entry" onSubmit={e=>{e.preventDefault();go()}}>
    {!join&&saved.length>0&&<SavedGames saved={saved} send={send} busy={busy}/>}
    {!join&&retry&&<button type="button" className="savedRetry" onClick={retry}>Couldn’t load saved rooms. Retry</button>}
@@ -269,8 +279,8 @@ export function DeckList({r}:{r:View}){
  <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {r.quick?'Quick mode cuts about a third of the remaining safe cards. ':''}Tap a card to see its effect.</p>
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
- <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p></details>)}</div>
- {r.packs.includes('good')&&<p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p>}
+ <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} guide/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p></details>)}</div>
+ {r.packs.includes('good')&&<><p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p><DuelBacks/></>}
  <p className="fine">{r.phase!=='lobby'&&(r.deckVersion??9)<11?'This round keeps the deck it started with.':r.full&&n<4?'Full deck uses the five-player card pool with hazards adjusted for this table.':'Two and three players use smaller starter sets. Four players get the same card types as five, with fewer duplicates. Larger groups add copies in steps. Matching dogs come in sets of four.'}</p></>
 }
 function SetupSelect({id,value,disabled,saving,send,children}:{id:'reaction'|'first';value:number|string;disabled:boolean;saving:boolean;send:Act;children:ReactNode}){
@@ -332,10 +342,11 @@ export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:st
 const futureArt=import.meta.env?.PROD?import.meta.glob(
  ['../public/cards/see.webp','../public/cards/see5.webp'],{eager:true,query:'?inline',import:'default'}
 ):{}
-export function CardArt({k}:{k:Key}){
- return <CardImage key={k} k={k}/>
+export function CardArt({k,guide=false}:{k:Key;guide?:boolean}){
+ const file=faceArt(k,guide)
+ return <CardImage key={file} file={file}/>
 }
-function CardImage({k}:{k:Key}){
+function CardImage({file,back}:{file:string;back?:BackKind}){
  const [attempt,setAttempt]=useState(0)
  useEffect(()=>{
   if(attempt<2)return
@@ -347,22 +358,35 @@ function CardImage({k}:{k:Key}){
    document.removeEventListener('visibilitychange',retry)
   }
  },[attempt])
- if(attempt>=2)return <PawPrint aria-hidden="true" className="cardArt artFallback"/>
- const art=futureArt['../public/cards/'+k+'.webp']
- const src=basePath+'cards/'+k+'.webp'+(attempt?'?retry=1':'')
- return <picture className="cardArt">
+ const frame=back?'backArt':'cardArt'
+ if(attempt>=2)return <span aria-hidden="true" className={frame+' artFallback'}>
+  {back==='god'?<Star/>:back==='devil'?<X/>:<PawPrint/>}
+ </span>
+ const art=futureArt['../public/'+file]
+ const src=basePath+file+'?v='+gameBuild+(attempt?'&retry=1':'')
+ return <picture className={frame}>
   {!attempt&&typeof art==='string'&&<source type="image/webp" srcSet={art}/>}
-  <img onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} width={308} height={308} src={src}/>
+  <img onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} src={src}/>
  </picture>
+}
+const suitIcons:Partial<Record<Key,typeof PawPrint>>={
+ boom:Bomb,defuse:Bone,zombie:Bone,haunt:Skull,skip:SkipForward,super:FastForward,nope:Ban,
+ favor:Heart,clone:Copy,dig:Shovel,grave:Ghost,implode:RotateCcw,reverse:RotateCcw,bottom:ArrowDown,
+ swap:ArrowUpDown,garbage:Trash2,mark:Stamp,bark:Volume2,tower:Castle,potluck:Utensils,take:Hand,
+ arm:Sparkles,god:Sun,devil:Flame,heck:Flame,dog5:Skull,dog6:Zap,dog7:Moon
 }
 export function Face({k,revive,marked=false}:{k:Key;revive:boolean;marked?:boolean}){
  const {name,heading,badge}=cardPrint(k,revive)
  const hazard=k==='up'||k==='boom'||k==='devil'
  const family=k.startsWith('dog')?'matchPup':hazard?'hazard':'action'
+ const BadgeIcon=suitIcons[k]??PawPrint
  return <span className={'face '+family} data-card={k} role="img" aria-label={name+(marked?' · marked':'')} style={css({'--inkColor':inks[k]})}>
-  <span aria-hidden="true" className={'cardName '+(heading.includes('\n')?'twoLines':'oneLine')}>{heading}</span>
-  <span className="picture"><CardArt k={k}/></span>{' '}
-  {badge&&<span aria-hidden="true" className={'valueBadge '+(badge.length>2?'wordBadge':'')}>{badge}</span>}
+  <span className="faceHeader" aria-hidden="true">
+   {badge?<span className={'valueBadge '+(badge.length>2?'wordBadge':'')}>{badge}</span>:
+    <span className="suitBadge"><BadgeIcon/></span>}
+   <span className={'cardName '+(heading.includes('\n')?'twoLines':'oneLine')}>{heading}</span>
+  </span>
+  <span className="picture"><CardArt k={k}/></span>
   {marked&&<span className="marked"><Eye aria-label="Marked"/></span>}
  </span>
 }
@@ -374,44 +398,44 @@ export function StatsPanel({s,fail}:{s:Stats|null;fail:boolean}){
 export function Help({r}:{r:View|null}){
  const rev=r?.revive??true
  return <>
- <div className="helpintro"><Avatar dog={0}/><h3>Last pup standing wins.</h3></div>
+ <div className="helpintro"><Avatar dog={0}/><h3>Be the last player alive.</h3></div>
  <ol className="help">
- <li><strong>Get everyone in.</strong> Pick a pup and enter a nickname. Create a room, copy the invite link, then share it with your friends. The host starts once everyone joins.</li>
- <li><strong>Save a game.</strong> The host can tap Save, then Save &amp; exit to pause all turns and timers. Reopen the game in the same browser on this device and tap Resume game. The host taps Resume play when everyone is back. After everyone disconnects, lobbies last {roomHours.lobby} hours and matches pause for up to {roomHours.play} hours. Clearing site data removes access to your seat.</li>
- <li><strong>Play or pass.</strong> Tap a teal card to see its effect, then confirm the play. Gold outlines show matches. Tap again to deselect. Draw to end your turn.</li>
- <li><strong>Arrange your hand.</strong> Drag a card with your mouse or hold and drag on a phone. You can also focus a card and press Alt with the left or right arrow. Moving a card turns off automatic sorting. New cards go at the end. A pair lets a rival pick a slot in your manual order. Slots lock when the picker opens. Sorting only changes your view. Tap Sort hand to group cards, My order to switch back or Reset order to restore the deal.</li>
- <li><strong>Dodge the blast.</strong> Use a {label('zombie',rev)} and secretly choose where to put the Exploding Puppy back. {rev?'If anyone is dead, you must also revive one of them. While dead you can still use Nope and NOW cards.':'Zombie art stays on Defuses. Anyone who explodes is out for the round.'}</li>
- <li><strong>Make a match.</strong> Play two matching Dogs to pick a slot in a rival’s hand, or three to ask for a card by name. Feral Dog can stand in for any Dog. Turn on Special combos to match other eligible cards with the same title. You can’t spend a Defuse or Zombie Defuse in a pair or triple, even with Clone. Choose a target before you commit. A combo skips the printed actions.</li>
- <li><strong>Check a steal.</strong> You and the other player see which card changed hands or which request missed. Tap the notice or the discard pile to review your private card history for this round.</li>
- <li><strong>React fast.</strong> When someone plays a card, check who they targeted. You have up to {r?.reaction??10} seconds to play Nope or pass. A second Nope cancels the first. Use Match preferences to pick which plays ask you.</li>
+ <li><strong>Set up a room.</strong> Choose a pup and a nickname. Create a room and send your invite link to the other players. The host starts the round.</li>
+ <li><strong>Take a turn.</strong> Tap a teal card to read it. Confirm to play or tap it again to cancel. A gold outline shows a possible match. Draw when you’re done.</li>
+ <li><strong>Handle an explosion.</strong> Play {label('zombie',rev)} and pick a secret spot in the pile for the Exploding Puppy. {rev?'If anyone is dead, choose one of them to return. Dead players can still play Nope and NOW cards.':'Defuse keeps its zombie picture. An explosion without a save ends your round.'}</li>
+ <li><strong>Match cards.</strong> Two matching Dogs let you take a card by position. Three let you ask for a specific card. Pick your target before confirming. Feral Dog fills any Dog slot. Special combos allow other eligible cards with matching names. Neither Defuse counts, even with Clone. A combo replaces the cards’ usual effects.</li>
+ <li><strong>Respond to a play.</strong> Check the target. You have up to {r?.reaction??10} seconds to pass or play Nope. A Nope can cancel another Nope. Set which plays prompt you in Match preferences.</li>
+ <li><strong>Arrange your hand.</strong> Drag with a mouse, hold and drag on a phone, or focus a card and use Alt with the left or right arrow. Moving a card stops automatic sorting. New cards appear at the end. Sort hand groups cards on your screen. My order returns to your arrangement. Reset order restores deal order.</li>
+ <li><strong>Check a steal.</strong> A pair uses your manual order, even when your view is sorted. Positions freeze when the picker opens. Only the two players see the result, including a missed request. Tap the notice or discard pile to review your private history this round.</li>
+ <li><strong>Come back later.</strong> The host can pause play and timers with Save, then Save &amp; exit. On the same device and browser, choose Resume game. The host selects Resume play. Once everyone leaves, a lobby lasts {roomHours.lobby} hours and a paused match lasts up to {roomHours.play} hours. Clearing site data loses your seat.</li>
  </ol>
  <details className="more"><summary>Curse of the Dog Butt · {r?.curse?'On':'Optional'}</summary>
-  <div className="helpintro"><CardArt k="curse"/><strong>The host can turn this on in Game setup. One copy for 2 to 5 players, two for 6 to 10.</strong></div>
-  <p>Choose a living rival who isn’t cursed. They can Nope it first. If it lands, their hand gets shuffled and hidden. Attacking or skipping won’t lift it.</p>
-  <p><b>Play blind.</b> Draw normally or risk a random card. A legal play works as usual. You lose an invalid card. Outside your turn you can try a random NOW card. To react, try a blind Nope or Clairvoyance, or pass to keep your hand.</p>
-  <p><b>Break the curse.</b> Draw safely or save yourself. If you explode, flip one card at a time until you find a save or run out. Flipping a hidden bomb means you need another save. A face-down Imploding Puppy clears the curse when you put it back. A face-up one still kills you.</p>
-  <p><b>Zombie rules.</b> Death and revival leave you cursed. Play blind while out. Grave Robber takes a random card. Cards from Feed the Dead stay hidden. After revival you still need a successful draw.</p>
-  <p><b>Special cards.</b> A random Clone copies a legal top discard. God Dog lets you choose a legal action or saves you automatically on a blind save. You can’t select it yourself. Armageddon plays normally. Winning God Dog won’t cure you.</p>
-  <p><b>Passing cards.</b> Give and contribute at random. You can see a Favor or intercepted card briefly. Passing your own draw to I’ll Take That breaks the curse. Marks, God Dog, face-up Barking Puppies and the Tower stay visible to rivals.</p>
+  <div className="helpintro"><CardArt k="curse"/><strong>Enable this in Game setup to add one copy for 2 to 5 players or two for 6 to 10.</strong></div>
+  <p>Target a living opponent who has no curse. They can play Nope. Otherwise their cards shuffle and turn face down. Skip and Attack leave the curse in place.</p>
+  <p><b>While cursed.</b> Draw or try a random card. A legal card takes effect. An illegal one goes to the discard pile. On another turn, try a blind NOW play. During reactions, pass to keep your cards or risk a blind Nope or Clairvoyance.</p>
+  <p><b>Regain sight.</b> Draw safely or survive an explosion. For a save, turn over cards until one works or your hand runs out. Each hidden bomb you uncover needs its own save. Returning a face-down Imploding Puppy face up ends the curse. Drawing one already face up kills you.</p>
+  <p><b>After death.</b> Keep playing blind. Grave Robber takes a random card and Feed the Dead adds hidden cards. A revival leaves you cursed until you complete a successful draw.</p>
+  <p><b>Special cards.</b> A blind Clone needs a legal discard to copy. If you flip God Dog, choose a legal action, or use it automatically during a blind save. You cannot pick it out of your hand. Armageddon works as usual and winning God Dog leaves you cursed.</p>
+  <p><b>Transfers.</b> Give or contribute a random card. You get a brief look at cards you receive by Favor or interception. Passing your draw to I’ll Take That lifts your curse. Others can still see marks, God Dog, the Tower and face-up Barking Puppies.</p>
  </details>
  <details className="more"><summary>Expansions and timing</summary>
- {rev&&<p><b>While you’re dead.</b> Keep your hand and any marks. Skip Garbage Collection and Potluck. Grave Robber still takes a card. I’ll Take That expires when either player dies.</p>}
- <p><b>Imploding Puppies.</b> Hide the first one face up. Drawing it face up kills you even with a save.{rev&&' The player who revives you puts it back face up.'}</p>
- <p><b>Streaking Puppy.</b> Hide one Exploding Puppy you draw. A second one still explodes. If you lose Streaking Puppy or discard the hidden bomb, you must defuse or explode. Anyone who steals or receives the bomb from your hand must defuse it instead.{rev&&' You can’t give a bomb through Feed the Dead. If you lose Streaking Puppy while dead and still hold the bomb when revived, you die again immediately.'}</p>
- <p><b>Barking Puppies.</b> A living rival with the other puppy must defuse or explode. If no one has it, yours waits face up outside your hand. You can’t play it again by itself. Whoever plays the other one targets you.</p>
- <p><b>Playing both.</b> If you have both puppies, even with one face up, tap one in your hand and choose a living rival. Your turn continues. A save puts neither puppy in the draw pile. Both go to the discard pile at the end of your turn. A Bark can’t be Noped, Cloned or copied by God Dog.</p>
- {rev&&<p><b>Barking after revival.</b> A hidden puppy stays in your hand. A face-up one stays out but can’t target anyone while you’re dead. If both are face up and both players are alive, either can trigger the pair on their own turn. If the pair killed you, your rescuer hides both cards in the draw pile.</p>}
- <p><b>Tower of Power.</b> A hidden stash absorbs six steals, including Favors, pairs and triples. A revival restores whatever is left. You can’t copy the Tower.</p>
- <p><b>Personal Attack.</b> Take three turns yourself, including this one. Attack again to pass the turns you still owe.</p>
- <p><b>Share the Future.</b> Reorder the next three cards, then the next seat gets a private look. In Zombie mode that includes a dead seat.</p>
- <p><b>Alter the Future NOW.</b> Finish reordering before a queued Shuffle NOW gets its own Nope window. Shuffle, Alter and Feed the Dead can queue on anyone’s turn. You can cancel a queued play.</p>
- <p><b>Raising Heck.</b> Inspect the bottom card. Draw it or put it on top for the next draw. Either way, one turn ends. A card moved to the top keeps its orientation.</p>
- <p><b>I’ll Take That.</b> Pick another living player. They see their next draw and pass it to you, even if it’s a hazard. This bypasses the Tower. Skips, attacks and moving a card to the top with Raising Heck leave the claim in place. It expires if either player dies.</p>
- <p><b>Potluck.</b> Starting with you, each living player places one card on top in play order. No shuffle. God Dog stays out of the pile.</p>
- <p><b>Clone.</b> Copy the top discard on your turn if you can play it. With Special combos on, add Clone to one eligible card for a pair or two matching cards for a triple. If the top discard matches your dog, tap Clone first, then one or two matching dogs. Your dog stays on top. Tap the dog first to put Clone on top instead. The discard never counts toward the set. You can’t copy another Clone or play Clone while dead or off turn, even for NOW cards.</p>
- <p><b>Attacks.</b> Attacks stack. A Skip clears one owed turn. Super Skip clears them all.</p>
- <p><b>Armageddon.</b> God Dog and Devil Dog must both be on the mat, even when using Clone. The challenger deals two cards in secret. The opponent keeps or swaps. God Dog can copy an action or save, never a Nope. In Zombie mode a God Dog save must revive one dead player if possible. Devil Dog requires a save, but does not go in the pile.</p>
- <p>{r?.untimed?'There’s no turn timer in this room. Nope and Clairvoyance still have a time limit.':'After two minutes without a move the table draws or completes the pending choice.'} When everyone is away, the clock stops. Choose Leave with a bot to let others keep playing while you’re gone.</p></details>
+ {rev&&<p><b>While dead.</b> You keep your cards and marks. Sit out Garbage Collection and Potluck, but contribute to Grave Robber. Death cancels any I’ll Take That claim involving you.</p>}
+ <p><b>Imploding Puppy.</b> If you draw it face down, turn it over and hide it in the pile. If it’s already face up, no card can save you.{rev&&' Whoever revives you returns it face up.'}</p>
+ <p><b>Streaking Puppy.</b> Keep one Exploding Puppy you draw in your hand. A second one goes off. Losing Streaking Puppy or discarding the hidden bomb also triggers an explosion. If someone takes the bomb, they need the save instead.{rev&&' You cannot pass a bomb through Feed the Dead. If you lose Streaking Puppy while dead and still have the bomb at revival, you die again immediately.'}</p>
+ <p><b>Barking Puppies.</b> Play one to make the living holder of its partner defuse or explode. Without a match, leave yours face up outside your hand. It cannot act alone again. A player who plays its partner targets you.</p>
+ <p><b>Holding both.</b> Tap either card in your hand and choose a living opponent. This works with one puppy already face up. Continue your turn. A save returns neither card to the pile. Discard both at the end of your turn. Nope, Clone and God Dog cannot counter or copy this play.</p>
+ {rev&&<p><b>After a Bark.</b> A hidden puppy stays in your hand when you die. A face-up one waits outside it. Once both holders are alive and both cards are face up, either holder can activate the pair on their turn. If the pair killed you, the player reviving you hides both in the draw pile.</p>}
+ <p><b>Tower of Power.</b> The six cards in the Tower cover steals, including Favors, pairs and triples. You get any remaining cards in the Tower back on revival. The Tower cannot be copied.</p>
+ <p><b>Attacks.</b> Add new attacks to the turns already owed. Skip clears one turn. Super Skip clears the whole stack. Personal Attack gives you three turns including this one. Attack again to pass on your remaining turns.</p>
+ <p><b>Share the Future.</b> Put the next three cards in order. The next seat sees that order privately, even if that player is dead in Zombie mode.</p>
+ <p><b>Queued plays.</b> Queue Shuffle NOW, Alter the Future NOW or Feed the Dead NOW on any turn. You may cancel while waiting. Finish reordering before the table can Nope a waiting Shuffle NOW.</p>
+ <p><b>Raising Heck.</b> Look underneath the pile. Take that card or move it to the top the same way up. Both choices end one turn.</p>
+ <p><b>I’ll Take That.</b> Claim a living rival’s next draw. They see it first, then hand it to you, even through the Tower or if it explodes. Attacks, skips and moving a card to the top leave the claim active. It ends if either player dies.</p>
+ <p><b>Potluck.</b> Put a card on top, then have each other living player do the same in turn order. The last contribution comes up first. Leave God Dog out.</p>
+ <p><b>Clone.</b> On your turn, copy the top discard if you could legally play it. You cannot copy Clone or use it while dead or off turn, even for NOW cards. With Special combos, add Clone to one eligible card or two matching cards. The discard never counts. If it matches your Dog, select Clone first and your Dog last to leave the Dog on top. Selecting the Dog first leaves Clone on top.</p>
+ <p><b>Armageddon.</b> Both special cards must be on the mat, even for a Clone play. The challenger secretly assigns the cards. The opponent keeps or swaps. God Dog can copy an action or save you, but cannot play Nope. In Zombie mode a save must bring back a dead player if one is available. Devil Dog demands a save and stays out of the draw pile.</p>
+ <p>{r?.untimed?'Turns have no clock here. Nope and Clairvoyance still expire.':'After two minutes of inactivity the game draws for you or resolves your pending choice.'} The clock pauses when everyone disconnects. To keep the game going in your absence, choose Leave with a bot.</p></details>
  {r&&<details className="more"><summary>Cards in this room</summary><DeckList r={r}/></details>}
+ <p className="fine">Independent game. No publisher affiliation or endorsement.</p>
  </>
 }
