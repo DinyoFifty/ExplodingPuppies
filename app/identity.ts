@@ -55,9 +55,11 @@ export function rememberProfile({playerId,nickname,avatarId}:PlayerProfile){
  }catch{}
 }
 
-export function loadProfile(){
+export function loadProfile(recoverSeat?:()=>string|undefined){
  const local=read('guest'),cookie=backup()
- const known=validPlayerId(local)?local:cookie?.playerId
+ const existing=validPlayerId(local)?local:cookie?.playerId
+ const restored=existing?undefined:recoverSeat?.()
+ const known=existing??(validPlayerId(restored)?restored:undefined)
  const playerId=known||crypto.randomUUID()
  const raw=read(profileKey(playerId))
  const stored=parse(raw)
@@ -83,19 +85,20 @@ export function loadProfile(){
   if(settings)save('preferences.'+playerId,encodeLocal(settings))
  }
  if(local!==playerId||read('preferences.'+playerId))remove('preferences')
- if(!known||stored?.playerId===playerId||fallback||oldName||oldDog)rememberProfile(profile)
+ if(!known||restored||stored?.playerId===playerId||fallback||oldName||oldDog)rememberProfile(profile)
  const persistent=read('guest')===playerId||backup()?.playerId===playerId
  if(parse(read(profileKey(playerId)))?.playerId===playerId){remove('name');remove('dog')}
  return {profile,known:!!known,persistent,recovered}
 }
 
 // Returning browsers read synchronously. Serialize only first-time ID creation.
-export function openProfile(){
+export function openProfile(recoverSeat?:()=>string|undefined){
  if(validPlayerId(read('guest'))||backup())return loadProfile()
+ const load=()=>loadProfile(recoverSeat)
  try{
-  if(navigator.locks)return navigator.locks.request('ep.profile',loadProfile).catch(loadProfile)
+  if(navigator.locks)return navigator.locks.request('ep.profile',load).catch(load)
  }catch{}
- return loadProfile()
+ return load()
 }
 
 type Transport=(cmd:ProfileCommand)=>Promise<PlayerProfile|null>

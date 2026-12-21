@@ -1,6 +1,6 @@
 import {socketUrl,debug} from '../game/build.ts'
 import {cards,capacity,normalizeCode,packList,validRoomCode,type View} from '../game/model.ts'
-import {validAvatar} from '../game/profile.ts'
+import {validAvatar,validPlayerId} from '../game/profile.ts'
 import {supportedSchema} from './storage.ts'
 
 export function roomLink(search:string,hash:string){
@@ -37,7 +37,36 @@ export function diagnostics(write:(kind:string)=>void){
 }
 export const diagnostic=diagnostics(kind=>debug('Game fallback',kind))
 
-type Reply={status:number;data:unknown}
+// Compare Worker releases across transports, never against the independent
+// Pages fingerprint. Legacy protocol 1 Workers omit both metadata fields.
+export function handshake(previous:string,protocol:unknown,build:unknown){
+ if(protocol!=null&&protocol!=='1')return 'incompatible'
+ if(!validPlayerId(build))return 'legacy'
+ return previous&&previous!==build?'changed':'compatible'
+}
+// Safari can swap interfaces without sending offline or pagehide. Coalesce
+// its return signals even when the document never became hidden.
+export function onRoomWake(wake:()=>void){
+ let timer:ReturnType<typeof setTimeout>|undefined
+ const schedule=()=>{
+  if(timer!==undefined)return
+  timer=setTimeout(()=>{
+   timer=undefined
+   if(!document.hidden&&navigator.onLine)wake()
+  },30)
+ }
+ const events=['online','pageshow','ep-retry']
+ for(const event of events)window.addEventListener(event,schedule)
+ document.addEventListener('visibilitychange',schedule)
+ document.addEventListener('resume',schedule)
+ return ()=>{
+  clearTimeout(timer)
+  for(const event of events)window.removeEventListener(event,schedule)
+  document.removeEventListener('visibilitychange',schedule)
+  document.removeEventListener('resume',schedule)
+ }
+}
+type Reply={status:number;data:unknown;protocol?:string;build?:string}
 export class RoomSocket{
  private code:string
  constructor(code=''){this.code=code}
@@ -50,13 +79,14 @@ export class RoomSocket{
  private full=true
  needsSnapshot(){return this.full&&this.socket?.readyState===1}
  retry(){this.failed=0;this.next=0}
+ rebind(){this.stop();this.retry();this.connect()}
  private connect(){
   if(this.socket||this.failed>=retryLimit||Date.now()<this.next||typeof WebSocket==='undefined')return
   try{
    const url=socketUrl.startsWith('ws')?socketUrl:(location.protocol==='https:'?'wss://':'ws://')+location.host+socketUrl
    const ws=this.socket=new WebSocket(url+'&room='+encodeURIComponent(this.code))
    this.lastPong=Date.now()
-   ws.onopen=()=>{this.full=true;this.lastPong=Date.now()}
+   ws.onopen=()=>{if(this.socket===ws){this.full=true;this.lastPong=Date.now()}}
    ws.onmessage=event=>{
     if(this.socket!==ws)return
     this.lastPong=Date.now()
@@ -131,6 +161,8 @@ function validHand(hand:View['hand']){
 // deadline or a placement bound to make a damaged response render.
 export function validView(v:View){
  if(!supportedSchema(v)||typeof v.code!=='string'||!validRoomCode(v.code)||!['play','lobby','end'].includes(v.phase)||
+    v.resumeToken!=null&&!validPlayerId(v.resumeToken)||
+    v.spectator&&(v.me!==''||v.resumeToken!=null||v.leaseEpoch!=null||v.hand?.length!==0||v.prompt!=null)||
     ![v.match,v.me,v.host,v.first,v.active,v.focus,v.winner,v.waiting,v.risk].every(s=>typeof s==='string')||
     v.spectator!=null&&typeof v.spectator!=='boolean'||
     ![1,-1].includes(v.direction)||!count(v.reaction)||

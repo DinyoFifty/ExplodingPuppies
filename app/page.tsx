@@ -18,7 +18,7 @@ import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
 import {SavedRooms} from './saved-rooms'
 import {supportedSchema} from './storage'
-import {acceptSnapshot,validView,boundedView,diagnostic,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
+import {acceptSnapshot,validView,boundedView,diagnostic,handshake,onRoomWake,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
 const fastReadMs=1200
 function savedVolume(){
@@ -38,6 +38,7 @@ class RequestError extends Error{
  constructor(message:string,readonly status:number,readonly superseded=false){super(message)}
 }
 class InvalidSnapshot extends Error{}
+class ProtocolMismatch extends RequestError{}
 const titles:Record<string,string>={help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
 export default function Home(){
  if(!configured)return <main className="home"><Scene home/><section className="paper finish">
@@ -48,7 +49,14 @@ export default function Home(){
  return <Recovery><Game/></Recovery>
 }
 function Game(){
- const [outdated,updateRequired]=useState(false)
+ const [outdated,updateRequired]=useState<'client'|'protocol'|null>(null)
+ const workerBuild=useRef('')
+ const [serverNotice,setServerNotice]=useState('')
+ useEffect(()=>{
+  if(!serverNotice)return
+  const timer=setTimeout(()=>setServerNotice(''),5000)
+  return ()=>clearTimeout(timer)
+ },[serverNotice])
  const [prefs,setPrefs]=useState<Options>(()=>options())
  const preferences=useRef<PreferenceStore|null>(null)
  const [audio]=useState(()=>new GameAudio())
@@ -136,10 +144,13 @@ function Game(){
    if(prev?.phase!==next.phase)debug('phase',prev?.phase??'home',next.phase)
    if(prev?.active!==next.active||prev?.turn!==next.turn)debug('turn',next.turn,'active',next.active)
    const v={...boundedView(next),receivedAt:Date.now()}
+   delete v.resumeToken
    if(claim){revoked.current=false;setMirror(false);setExhausted(false)}
    // A successful claim supersedes a stale local marker, never a newer
    // claim from another tab that arrived while this request was pending.
    if(lost(v)&&(!claim||priorLease!==read(leaseKey(v.code)))){paint(v);supersede();return}
+   if(!v.spectator&&(claim||next.resumeToken||prev?.phase!==v.phase||prev?.pausedAt!==v.pausedAt))
+    rooms.current?.bind(next)
    if(v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match){
     totals.current=finishRound(playerId.current,totals.current,v)
     setStats(totals.current)
@@ -166,6 +177,7 @@ function Game(){
    if(location.search!==query||location.hash)replaceUrl(basePath+query)
  },[audio,leaseKey,lost,paint,supersede])
  const reset=useCallback(()=>{
+   if(current.current&&!current.current.spectator&&!revoked.current)rooms.current?.home(current.current.code)
    socket.current?.stop()
    lock.current=speedLock.current=null;setSpeedPending(false);setPendingAction('')
    stopReads()
@@ -185,8 +197,12 @@ function Game(){
    const claim=['create','join','rejoin'].includes(action)
    const bound='code' in cmd&&!!cmd.code&&action!=='pups'&&action!=='forget'&&action!=='spectate'
    if(room&&bound&&!claim&&lost(room))throw new RequestError('Another tab controls this seat.',409,true)
-   const lease=claim||bound?{tabId:tab.current,visibilitySeq:sequence.current,leaseEpoch:claim?undefined:room?.leaseEpoch}:{}
-   const body=JSON.stringify({...cmd,...lease,playerId:playerId.current})
+   if(room?.spectator&&bound)throw new RequestError('Watching is read-only.',403)
+   const lease=claim||bound?{tabId:tab.current,visibilitySeq:sequence.current,
+    leaseEpoch:claim?('leaseEpoch' in cmd?cmd.leaseEpoch:undefined):room?.leaseEpoch}:{}
+   const code='code' in cmd?cmd.code:undefined
+   const session=claim&&code?rooms.current?.credentials(code):undefined
+   const body=JSON.stringify({...cmd,...lease,...session,reclaim:claim||action==='view'||undefined,playerId:playerId.current})
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
@@ -197,19 +213,37 @@ function Game(){
    if(background)reads.current.add(ctl)
    try{
     let status:number,data:{reload?:boolean;error?:string;now?:number;offset?:number;superseded?:boolean}
+    let protocol=reply?.protocol,build=reply?.build
     if(reply){status=reply.status;data=reply.data as typeof data}
     else{
      start=Date.now()
      const res=await fetch(gameUrl,{method:'POST',headers:{'Content-Type':'application/json'},body,
       keepalive:!background,signal:ctl.signal,cache:'no-store'})
      status=res.status
+     protocol=res.headers.get('x-game-protocol')??undefined
+     build=res.headers.get('x-game-build')??undefined
      try{data=await res.json()}catch(e){
       if(e instanceof SyntaxError&&res.ok)throw new InvalidSnapshot()
       throw e
      }
     }
-    if(status===409&&data?.reload===true){socket.current?.stop();updateRequired(true)}
+    const compatibility=handshake(workerBuild.current,protocol,build)
+    if(status===409&&data?.reload===true||compatibility==='incompatible'){
+     socket.current?.stop();updateRequired('protocol')
+     throw new ProtocolMismatch('Game protocol changed. Reload to reconnect.',409)
+    }
     if(status>=400)throw new RequestError(typeof data?.error==='string'?data.error:'Could not connect.',status,!!data?.superseded)
+    if(compatibility==='legacy'){
+     if(claim&&basePath!=='/')setServerNotice('Server update pending. Keep this browser open.')
+    }else if(build){
+     workerBuild.current=build
+     if(compatibility==='changed'){
+      setServerNotice('Server updated. Refreshing the table…')
+      channel?.stop()
+      if(room)window.dispatchEvent(new Event('ep-retry'))
+      if(polling)throw Error('Worker changed')
+     }
+    }
     if(action==='saved'&&!supportedSchema(data))throw new InvalidSnapshot()
     if((bound||claim||action==='spectate')&&action!=='disconnect'&&action!=='leave'&&action!=='save'){
      const v=data as View&{same?:boolean;ignored?:boolean}
@@ -217,7 +251,7 @@ function Game(){
      const ack=v?.code==null&&supportedSchema(v)&&(
       polling&&v.same===true&&v.version===room?.version&&v.leaseEpoch===room?.leaseEpoch&&Number.isSafeInteger(v.now)||
       !claim&&v.ignored===true)
-     if(!ack&&(!validView(v)||expected&&v.code!==expected))throw new InvalidSnapshot()
+     if(!ack&&(!validView(v)||expected&&v.code!==expected||!!v.spectator!==(action==='spectate')))throw new InvalidSnapshot()
     }
     if(data?.now!=null&&Number.isSafeInteger(data.now))data.offset=clockOffset(data.now,start,Date.now())
     return data as T
@@ -284,7 +318,7 @@ function Game(){
     return
    }
    const code=c.code||prev?.code
-   if(code&&[403,404,410,422].includes(e.status)){
+   if(code&&[403,404,410,422].includes(e.status)&&!prev?.spectator&&c.action!=='spectate'){
     const leaving=c.action==='forget'||c.action==='leave'
     setSaved(rooms.current!.drop(code,leaving||e.status===410))
     if(prev)reset()
@@ -303,10 +337,11 @@ function Game(){
    let live=true
    let session:ProfileSession|undefined,store:PreferenceStore|undefined
    let retryTimer:ReturnType<typeof setTimeout>|undefined
+   let stopWake:(()=>void)|undefined
    const updated=(event:MessageEvent)=>{
     if(event.data?.type==='ep-build'&&event.data.build!==gameBuild){
      socket.current?.stop()
-     updateRequired(true)
+     updateRequired('client')
     }
    }
    if(gameBuild!=='local'){
@@ -336,7 +371,7 @@ function Game(){
     totals.current=readStats(profile.playerId)
     setStats(totals.current)
     const cache=rooms.current=new SavedRooms(profile.playerId)
-    const code=roomLink(location.search,location.hash)
+    const code=roomLink(location.search,location.hash)||(!location.search&&!location.hash?cache.active():'')
     const watching=new URLSearchParams(location.search).get('watch')==='1'
     const initial=code&&(!cache.dismissed(code)||watching)?code:''
     if(code&&!initial)replaceUrl(basePath)
@@ -371,42 +406,56 @@ function Game(){
      }
     }catch{} // Private webviews can disable both storage events and channels.
     if(!ready)showHome(session.profile)
-    if(initial){
-     setResume(true)
-     try{
-      const baseline=read(leaseKey(initial))
-      for(let attempt=0;live;attempt++){
-       try{
-        const v=await request({action:watching?'spectate':'rejoin',code:initial,prefs:watching?undefined:store.reactions})
-        if(live&&v.code)shownext(v,true,baseline)
-        break
-       }catch(e){
-        if(!live)return
-        if(attempt>=2||e instanceof RequestError&&e.status<500)throw e
-        await new Promise<void>(resolve=>{retryTimer=setTimeout(resolve,retryDelay(attempt))})
-        if(cache.dismissed(initial)||read(leaseKey(initial))!==baseline)break
-       }
-      }
-     }catch(e){
-      if(!live)return
-      if(e instanceof InvalidSnapshot){
-       reset()
-       setError('Couldn’t load this room. Try reopening it from your saved rooms.')
-      }else if(e instanceof RequestError&&[404,410,422].includes(e.status)){
-       cache.drop(initial,e.status===410)
-       reset()
-       if(e.status!==410)setError(e.message)
-      }else if(!(e instanceof RequestError&&e.status===403))setError('Could not reconnect. Try joining again.')
-     }finally{if(live)setResume(false)}
+    if(!initial)return
+    setResume(true)
+    const baseline=read(leaseKey(initial))
+    let attempt=0,reader:AbortController|undefined
+    const finish=()=>{
+     clearTimeout(retryTimer);stopWake?.();reader?.abort();reader=undefined
+     setResume(false);setExhausted(false)
     }
+    const cancel=()=>{finish();cache.home(initial);reset()}
+    const reconnect=async()=>{
+     clearTimeout(retryTimer)
+     if(!live||current.current||document.hidden||!navigator.onLine)return
+     if(!watching&&(cache.dismissed(initial)||read(leaseKey(initial))!==baseline)){finish();reset();return}
+     reader?.abort()
+     const ctl=reader=new AbortController()
+     setExhausted(false)
+     try{
+      const v=await request({action:watching?'spectate':'rejoin',code:initial,prefs:watching?undefined:store?.reactions},ctl)
+      if(!live||ctl!==reader)return
+      finish();shownext(v,true,baseline)
+     }catch(e){
+      if(!live||ctl!==reader)return
+      if(!(e instanceof RequestError)||e.status>=500||e.status===429){
+       // Keep the room link and membership through a blackout, including
+       // when Safari discards the page before it gets its first snapshot.
+       if(++attempt>=retryLimit)setExhausted(true)
+       else retryTimer=setTimeout(reconnect,retryDelay(attempt-1))
+       return
+      }
+      finish()
+      if(e instanceof ProtocolMismatch)return // Keep the invite URL for the reload.
+      if(e.status===403&&!watching)return // Invite without a seat. Offer Watch game.
+      if(!watching&&[404,410,422].includes(e.status))cache.drop(initial,e.status===410)
+      reset()
+      if(e.status!==410)setError(e.message)
+     }
+    }
+    const unbind=onRoomWake(()=>{attempt=0;void reconnect()})
+    window.addEventListener('ep-cancel-resume',cancel)
+    stopWake=()=>{unbind();window.removeEventListener('ep-cancel-resume',cancel)}
+    void reconnect()
    }
-   const local=openProfile()
+   const local=openProfile(SavedRooms.activePlayer)
    if(local instanceof Promise)void local.then(start)
    else void start(local)
    return()=>{
     live=false
     try{navigator.serviceWorker?.removeEventListener('message',updated)}catch{}
     clearTimeout(retryTimer)
+    stopWake?.()
     stopReads()
     lock.current=speedLock.current=null
     document.removeEventListener('visibilitychange',visibility)
@@ -496,10 +545,10 @@ function Game(){
     window.removeEventListener('pageshow',restored)
    }
  },[home,roomCode,resume,refresh,request])
- useEffect(()=>{
+ useLayoutEffect(()=>{
   if(!roomCode||mirror||outdated)return
   const channel=socket.current=new RoomSocket(roomCode)
-  let stop=false,timer:ReturnType<typeof setTimeout>,inFlight:AbortController|undefined,failures=0,hidden=false,full=true
+  let stop=false,timer:ReturnType<typeof setTimeout>,inFlight:AbortController|undefined,failures=0,hidden=false,full=true,recover=false
   const poll=async()=>{
    if(stop||hidden||inFlight||revoked.current)return
    clearTimeout(timer)
@@ -513,12 +562,15 @@ function Game(){
      // All fast-forward tiers use the same recovery budget for a stalled read.
      const fastPoll=!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier
      const pollTimeout=fastPoll?(failures?4500:fastReadMs):undefined
-     const data=await request({code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
-      action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,pollTimeout)
+     const rejoin=recover&&!old.spectator
+     const data=await request(rejoin?{action:'rejoin',code:old.code,leaseEpoch:old.leaseEpoch,prefs:preferences.current?.reactions}:
+      {code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
+       action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,pollTimeout)
      if(inFlight===read&&!stop&&!lock.current&&seq===sequence.current&&current.current===old&&!revoked.current){
       if(data.code){
-       shownext(data)
-       full=false
+       if(rejoin&&data.me!==old.me)throw new InvalidSnapshot()
+       shownext(data,rejoin)
+       full=false;recover=false
       }else if(data.same&&data.version===old.version&&data.leaseEpoch===old.leaseEpoch&&data.offset!=null){
        const previous=old
        if(Math.abs((previous.offset??0)-data.offset)>150){
@@ -580,38 +632,32 @@ function Game(){
    sequence.current++;cancelPoll();channel.stop();stopReads();cancelPaint();audio.cancel()
    hidden=true;full=true;setOffline(true)
   }
-  function wake(event?:Event){
+  function wake(){
    if(document.hidden||stop||revoked.current||!navigator.onLine)return
-   // A single return can emit resume, pageshow, online and visibilitychange.
-   if(!hidden&&event?.type!=='ep-retry')return
-   if(hidden)sequence.current++
-   hidden=false;full=true;failures=0;channel.retry();setExhausted(false);setWaking(true);void poll()
+   if(current.current&&lost(current.current)){supersede();return}
+   sequence.current++;cancelPoll();cancelPaint()
+   hidden=false;full=true;recover=true;failures=0;channel.rebind()
+   setDisconnected(false);setExhausted(false);setWaking(true);void poll()
   }
-  const visible=()=>document.hidden?hide():wake()
+  const unbind=onRoomWake(wake)
+  const visible=()=>{if(document.hidden)hide()}
   if(!navigator.onLine)drop()
   else if(document.hidden)hide()
   else timer=setTimeout(poll,current.current?.phase==='play'&&current.current.botTier&&!current.current.spectator?0:400)
   document.addEventListener('visibilitychange',visible)
   document.addEventListener('freeze',hide)
-  document.addEventListener('resume',wake)
   window.addEventListener('pagehide',hide)
-  window.addEventListener('pageshow',wake)
   window.addEventListener('offline',drop)
-  window.addEventListener('online',wake)
   window.addEventListener('ep-pace',paceChanged)
-  window.addEventListener('ep-retry',wake)
   return()=>{
    stop=true;cancelPoll();channel.stop()
    if(socket.current===channel)socket.current=null
    document.removeEventListener('visibilitychange',visible)
    document.removeEventListener('freeze',hide)
-   document.removeEventListener('resume',wake)
+   unbind()
    window.removeEventListener('pagehide',hide)
-   window.removeEventListener('pageshow',wake)
    window.removeEventListener('offline',drop)
-   window.removeEventListener('online',wake)
    window.removeEventListener('ep-pace',paceChanged)
-   window.removeEventListener('ep-retry',wake)
   }
  },[roomCode,mirror,outdated,audio,cancelPaint,stopReads,lost,paint,request,reset,shownext,supersede])
  const statsView=modal==='stats'||modal==='review'?modal:r?.phase==='end'&&!r.spectator?'end':''
@@ -645,7 +691,8 @@ function Game(){
  const historyOpen=['history','breakdown','discard'].includes(modal)
  const historyReaction=historyOpen&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&r.prompt?.kind==='block'
  if(outdated)return <main><section className="paper finish">
-  <h2>Game updated</h2><p>Reload to use the new version and reconnect.</p>
+  <h2>{outdated==='protocol'?'Game versions differ':'Game updated'}</h2>
+  <p>{outdated==='protocol'?'The server needs a different game protocol. Reload to reconnect to this room.':'Reload to use the new version and reconnect.'}</p>
   <button className="big gold" onClick={()=>location.reload()}>Reload room</button>
  </section></main>
  if(mirror)return <main {...input}><section className="paper finish paused">
@@ -695,9 +742,9 @@ function Game(){
     {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
     {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}
   </Modal>}
-  {r&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={reset}>Home</button></Modal>}
-  {(disconnected||r&&!exhausted&&(error||offline||waking))&&<div className="toast" role="status">
-   {disconnected?'Offline. Waiting for a connection…':offline||waking?'Reconnecting…':error}
+  {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
+  {(disconnected||r&&!exhausted&&(error||offline||waking||serverNotice))&&<div className="toast" role="status">
+   {disconnected?'Offline. Waiting for a connection…':offline||waking?'Reconnecting…':error||serverNotice}
   </div>}
   </Recovery>
  </main>

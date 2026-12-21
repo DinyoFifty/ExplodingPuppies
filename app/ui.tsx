@@ -96,9 +96,11 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
    <div>{saved.slice(1).map(row)}</div></details>}
  </div>
 }
-export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit}:{edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
+export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit}:{edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean;seated?:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
  const [name,setName]=useState(name0),[chosen,setChosen]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial),[warn,setWarn]=useState('')
- const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean}>()
+ const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean;seated?:boolean}>()
+ const playing=join&&availability?.code===code&&availability.playing
+ const watchOnly=playing&&availability?.seated===false
  const used=join&&availability?.code===code?availability.ids:[]
  // A temporarily occupied pup changes only the proposed seat, never the profile.
  const dog=used.includes(chosen)?Math.max(0,pups.findIndex((_,i)=>!used.includes(i))):chosen
@@ -148,9 +150,9 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  useEffect(()=>{
   if(!join||!validRoomCode(code))return
   const ctl=new AbortController()
-  lookup.current(code,ctl).then(({taken:ids,playing})=>{
+  lookup.current(code,ctl).then(({taken:ids,playing,seated})=>{
    if(ctl.signal.aborted||!Array.isArray(ids))return
-   setAvailability({code,ids,playing})
+   setAvailability({code,ids,playing,seated})
   }).catch(()=>{if(!ctl.signal.aborted)setAvailability(undefined)})
   return()=>ctl.abort()
  },[join,code])
@@ -161,7 +163,9 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   }
  }
  function go(){
-  if(full||busy)return
+  if(watchOnly||busy)return
+  if(playing){send({action:'rejoin',code});return}
+  if(full)return
   const nickname=limitName((nameBox.current?.value??name).trim())
   if(!nickname){setWarn('Enter a name or roll the dice.');nameBox.current?.focus();return}
   if(join&&!validRoomCode(code)){setWarn('Enter the 7-character room code. Codes skip I, O, 0 and 1.');return}
@@ -176,8 +180,8 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    {!join&&saved.length>0&&<SavedGames saved={saved} send={send} busy={busy}/>}
    {!join&&retry&&<button type="button" className="savedRetry" onClick={retry}>Couldn’t load saved rooms. Retry</button>}
    {join&&<button type="button" aria-label="Back" onClick={()=>{setJoin(false);setCode('');setWarn('');back()}} className="circle little goBack"><ArrowLeft/></button>}
-   <h2 className="pickTitle">{join?'Join room':'Pick your pup'}</h2>
-   <div className="picker">
+   <h2 className="pickTitle">{playing?'Game in progress':join?'Join room':'Pick your pup'}</h2>
+   {!playing&&<><div className="picker">
     <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(-1)} aria-label="Previous pup"><ChevronLeft/></button>
     <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog}/></div>
     <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(1)} aria-label="Next pup"><ChevronRight/></button>
@@ -188,10 +192,12 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    <div className="inbox">
    <input id="name" name="nickname" type="text" autoComplete="nickname" maxLength={100} placeholder="Enter your name" ref={nameBox} value={name} onChange={e=>rename(limitName(e.target.value))}/>
    <button className="roll" aria-label="Random nickname" type="button" onClick={()=>rename(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10))}><Dices/></button></div>
+   </>}
    {join&&<><label htmlFor="code">Room code</label><div className="inbox"><input id="code" className="codeInput" autoComplete="off" maxLength={24} placeholder="7 characters" value={code} onChange={e=>{setWarn('');setCode(normalizeCode(e.target.value).replace(/[^A-Z0-9]/g,'').slice(0,7))}}/></div></>}
    {(warn||error)&&<div role="alert" className="warning">{warn||error}</div>}
-   <button className="big gold" disabled={busy||full} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':join?'Join room':'Create room'}</button>
-   {join&&availability?.code===code&&availability.playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
+   {watchOnly?<p>This browser has no seat here. Reopen the original tab or watch until the next round.</p>:
+    <button className="big gold" disabled={busy||full&&!playing} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':playing?'Resume game':join?'Join room':'Create room'}</button>}
+   {playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
    {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><KeyRound/> Join room</button>}
   </form>
  </section>

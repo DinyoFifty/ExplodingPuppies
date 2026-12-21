@@ -12,6 +12,7 @@ const schema=z.object({
   'pause','resume','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','combos','full','quick','untimed',
   'botSpeed','arrange','shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','play','choose','draw','blind','bark']),
  playerId:short.optional(),token:short.optional(),code:short.optional(),tabId:z.string().uuid().optional(),
+ reclaim:z.boolean().optional(),resumeToken:z.string().uuid().optional(),resumeEpoch:number.optional(),
  version:number.optional(),actionSeq:number.positive().optional(),visibilitySeq:number.optional(),leaseEpoch:number.optional(),step:number.optional(),window:number.optional(),
  name:short.optional(),dog:number.optional(),nickname:short.optional(),avatarId:number.optional(),
  v:short.optional(),pack:short.optional(),target:short.optional(),match:short.optional(),cardId:short.optional(),

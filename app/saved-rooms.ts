@@ -1,6 +1,6 @@
 import {decodeLocal,encodeLocal} from './storage.ts'
 import {normalizeCode,validRoomCode,type SavedRoom,type View} from '../game/model.ts'
-import {savedRoom} from '../game/profile.ts'
+import {savedRoom,validPlayerId} from '../game/profile.ts'
 import {read,remove,save} from './identity.ts'
 
 function clean(rows:SavedRoom[]){
@@ -14,11 +14,15 @@ function clean(rows:SavedRoom[]){
 
 // Only cache banner metadata. The server owns seats, hands and room lifetime.
 export class SavedRooms{
+ private playerId:string
+ private activeKey:string
  private key:string
  private leftKey:string
  private left=new Set<string>()
  private rows:SavedRoom[]=[]
  constructor(playerId:string){
+  this.playerId=playerId
+  this.activeKey='active.'+playerId
   this.key='rooms.'+playerId
   this.leftKey='left.'+playerId+'.'
   try{
@@ -30,10 +34,53 @@ export class SavedRooms{
  }
  dismissed(code:string){code=normalizeCode(code);return this.left.has(code)||read(this.leftKey+code)==='1'}
  list(){return this.rows.filter(s=>!this.dismissed(s.code))}
+ private sessionKey(code:string){return 'resume.'+this.playerId+'.'+code}
+ credentials(code:string){
+  if(!validRoomCode(code)||this.dismissed(code))return
+  const key=this.sessionKey(code),raw=read(key)
+  if(!raw)return
+  try{
+   const s=decodeLocal(raw)
+   if(s?.roomCode===code&&s.playerId===this.playerId&&validPlayerId(s.resumeToken)&&
+      Number.isSafeInteger(s.leaseEpoch)&&s.leaseEpoch>0)
+    return {resumeToken:s.resumeToken,resumeEpoch:s.leaseEpoch as number}
+  }catch{}
+  remove(key)
+ }
+ active(){
+  const code=read(this.activeKey)
+  return this.credentials(code)?code:''
+ }
+ // Recover a lost profile pointer only from a complete local seat, never
+ // from an invite, nickname, arbitrary room summary or another profile.
+ static activePlayer(){
+  const id=read('activeGuest')
+  if(validPlayerId(id)&&new SavedRooms(id).active())return id
+ }
+ home(code:string){
+  if(read(this.activeKey)!==code)return
+  remove(this.activeKey)
+  if(read('activeGuest')===this.playerId)remove('activeGuest')
+ }
+ private clearSession(code:string){
+  this.home(code)
+  remove(this.sessionKey(code))
+ }
+ bind({code,leaseEpoch,resumeToken,phase,pausedAt,spectator}:View){
+  if(spectator||this.dismissed(code)||!validRoomCode(code))return
+  if(phase==='end'){this.clearSession(code);return}
+  const token=resumeToken??this.credentials(code)?.resumeToken
+  if(!validPlayerId(token)||!leaseEpoch)return
+  const session={roomCode:code,playerId:this.playerId,resumeToken:token,leaseEpoch}
+  if(!save(this.sessionKey(code),encodeLocal(session)))return
+  if(phase==='play'&&pausedAt==null){save(this.activeKey,code);save('activeGuest',this.playerId)}
+  else this.home(code)
+ }
  sync(rows:SavedRoom[]){
   if(!Array.isArray(rows))throw Error('Invalid saved rooms')
   const valid=clean(rows)
   if(rows.length&&!valid.length)throw Error('Invalid saved rooms')
+  for(const row of valid)if(row.phase==='end'&&row.leaseEpoch===this.credentials(row.code)?.resumeEpoch)this.clearSession(row.code)
   this.rows=valid.filter(s=>!this.dismissed(s.code))
   save(this.key,encodeLocal(this.rows))
   return this.rows
@@ -47,6 +94,7 @@ export class SavedRooms{
  }
  drop(code:string,dismiss=false){
   code=normalizeCode(code)
+  this.clearSession(code)
   if(dismiss){
    this.left.add(code)
    save(this.leftKey+code,'1')

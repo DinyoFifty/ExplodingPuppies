@@ -301,6 +301,39 @@ test('Repeated mounts, gestures and foreground notifications share one audio unl
  again()
  assert.equal(closes,2)
 })
+test('A visible network swap, pageshow or foreground event rebinds even without a prior hide',async t=>{
+ const {onRoomWake,handshake}=await import('../app/transport.ts')
+ const first=crypto.randomUUID()
+ assert.equal(handshake(first,undefined,undefined),'legacy')
+ assert.equal(handshake(first,'1',first),'compatible')
+ assert.equal(handshake(first,'1',crypto.randomUUID()),'changed')
+ assert.equal(handshake(first,'2',first),'incompatible')
+ const descriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator')
+ Object.defineProperty(globalThis,'navigator',{value:{onLine:true},configurable:true})
+ t.after(()=>descriptor?Object.defineProperty(globalThis,'navigator',descriptor):delete globalThis.navigator)
+ env()
+ t.mock.timers.enable({apis:['setTimeout']})
+ let count=0
+ const off=onRoomWake(()=>count++)
+ for(const event of ['online','pageshow','visibilitychange','resume']){
+  const target=['online','pageshow'].includes(event)?window:document
+  target.dispatchEvent(new Event(event))
+  t.mock.timers.tick(50)
+ }
+ assert.equal(count,4)
+ window.dispatchEvent(new Event('pageshow'))
+ window.dispatchEvent(new Event('online'))
+ document.dispatchEvent(new Event('visibilitychange'))
+ t.mock.timers.tick(50)
+ assert.equal(count,5)
+ document.hidden=true
+ document.dispatchEvent(new Event('visibilitychange'))
+ t.mock.timers.tick(50)
+ document.hidden=false
+ window.dispatchEvent(new Event('online'));off()
+ t.mock.timers.tick(50)
+ assert.equal(count,5)
+})
 test('Stopping a socket settles the pending read, detaches listeners and closes it exactly once',async()=>{
  globalThis.location={protocol:'https:',host:'test.local'}
  let closed=0
@@ -329,8 +362,13 @@ test('Stopping a socket settles the pending read, detaches listeners and closes 
  late({data:JSON.stringify({status:200,data:{version:1}})})
  sockets[2].onmessage({data:JSON.stringify({status:200,data:{version:2}})})
  assert.equal((await fresh).data.version,2)
- channel.stop()
+ channel.rebind()
  assert.equal(closed,3)
+ assert.equal(sockets.length,4)
+ assert(channel.needsSnapshot())
+ assert.equal(sockets[2].onmessage,null)
+ channel.stop()
+ assert.equal(closed,4)
 })
 test('Repeat guards stop held keys and double clicks, leaving other buttons available',()=>{
  const guard=guardClicks()
