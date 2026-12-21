@@ -1,71 +1,68 @@
-# Batch 3 status
+# Batch 4 status
 
-DinyoFifty/ExplodingPuppies on local `main`. No push or deployment.
-The handoff commit follows the implementation merge. Print the current tip separately.
+DinyoFifty/ExplodingPuppies on local `main`. Handoff follows the merge.
+Print the current tip separately. Earlier evidence is in the Batch 3 handoff.
 
 - Baseline `d51a287d5099f4a9e5ce5583d704aceb73fac874`
-- Target `247a27877b2a499f7bfa341f05e37410f5778952`
-- Batch 0 bootstrap `2fb703db99847b7fb822d21a19547d962b7dd267`
-- Batch 1 start `940019ddf2cbb83e532c531cb0509916f7bfa293`
-- Deployment fix `665175fb233f6473dc3a3ab1ba126686b14f3f33`
-- Seat recovery `f60f5611c7eaf3704f42e1b710c67fc367bee729`
-- Batch 1 merge `f64ce78b32ad56fd714777c62deb0a820d8c0e4d`
-- Batch 1 handoff and Batch 2 start `2dfa3470c2cec5de99dd092ec7cc93ffcabb878b`
-- Batch 2 implementation `664ca71e1d9ecfd7018b8c89facd23e46364d265`
-- Batch 2 merge `3c57f0cf5a0d3ae0f52e708179f9ac2b671188af`
-- Batch 2 handoff and Batch 3 start `f278b1deb912ae7c1cf12600b6bb6729f72d61ee`
-- Batch 3 implementation `88f680d0e4d6ca3180dbe51551f8aa2d8b5c041e`
+- Target Git commit `247a27877b2a499f7bfa341f05e37410f5778952`
+- Last checked GitHub main `940019ddf2cbb83e532c531cb0509916f7bfa293`
 - Batch 3 merge `78445430e5c34528ba1a5f5189e6520bea6c9f0d`
+- Batch 3 handoff and Batch 4 start `a577ce6f9693d48e110f8c56c8b9258f3660e20b`
+- Batch 4 implementation `907d69a58cc403f329b35edeabc6df505b0aaf0c`
+- Batch 4 merge `65ddc70411cb49d0cf9432acc7a843e3b8bfb2bc`
 
 ## Built
 
-- Merged `batch-3-card-art` into local `main`. Registry and rules stayed
-  unchanged. [CARD_ART.md](CARD_ART.md) maps all 45 IDs to the supplied sheet.
-  Across settings, 41 enter deals. Two start on the mat, one is a face-up
-  state and one is a compatibility ID. Only Shuffle NOW is in the registry.
-  Attack of the Dead uses the second scene in the deck guide.
-- `app/artwork.ts`, `app/ui.tsx`, `app/play.tsx` and `app/globals.css` use
-  46 lossless scene crops and three backs. Live titles and badges preserve
-  multipliers. Modal artwork has reserved space and offline fallbacks. All
-  steal and duel slots share a renderer. Hidden options stay anonymous.
-  Pick your pup keeps the emblem. Join room omits it per the later request.
-- Rewrote Help and README rules. Added provenance and IP notes, Lucide notices
-  and checks for reviewed hashes, missing and orphan files, marks, slot
-  contrast, hidden choices and logo placement.
+- Merged `batch-4-telemetry` locally. Pages hooks cover uncaught errors,
+  rejections, failed game fetches and fail-closed paths. Keep 15 allowed
+  steps, client and expected Worker versions and schema 1. Drop user text,
+  URLs, credentials, contact and AutoFill data before grouping. Room logs
+  omit codes. Added sampling, quotas, backoff and a circuit breaker.
+- Added Worker intake, bounded invariant warnings, a separate durable
+  counter store and a fenced ChatGPT triage prompt. Three observations
+  within an hour can reserve one issue. No automatic close, edit or merge.
+  All switches default off. See [TELEMETRY.md](TELEMETRY.md).
+- Pages receives one public switch and watches the schema. No Worker
+  verifier, auto-fix, auto-merge, lockfile or generated output changes.
 
-## Verified
+## Verified locally
 
-- TypeScript, lint, 265/265 app tests, 1/1 local Worker integration, Pages
-  build and release check, Worker dry run and whitespace passed. Pages used
-  the placeholder origin `https://batch3.invalid` for a local build only.
-  Pages `e8fd0924-a055-16d9-9129-139e368c5823`.
-  Worker `7cadf284-0328-057c-72b1-99dd5f522522`.
-- All 49 exports match the source RGB crops. All 54 fingerprinted files
-  matched the built site. Compared 42 applicable or requested reference
-  entries, including regular Shuffle. Recovered timed-out previews via their
-  linked artwork. Audited both public branches, 58 reachable commits and
-  54 historical public blobs. GitHub returned zero PRs across states.
-- Local Chromium fixtures passed at 320, 375, 393, 667 and 1024 px. Tested
-  reveal, reorder, contribution, placement, steal, duel, Dig Deeper and
-  entry views. Exercised 5, 8 and 13 slots, marked and God Dog options,
-  choices and image failure/recovery. Static rendering also covers 1, 10
-  and 21 slots. Fixed Clairvoyance NOW overflow and checked every integer
-  card width from 45 to 190 px. Web Audio produced a nonzero sample after
-  a tap. All 45 play cues resolve to finite, audible-range pitches.
+- Clean install, TypeScript, lint, 275/275 app tests, 3/3 Worker tests,
+  Wrangler dry run, both Pages builds, release checks and whitespace passed.
+  No skipped tests. The first mock POST exposed an unsupported redirect
+  mode. Manual redirects passed without forwarding credentials.
+- Three synthetic errors across a restart produced one mock issue.
+  The 61st browser report returned 429. A missing persisted room alarm
+  emitted one warning and kept the existing 404. Normal cold recovery,
+  leases, rejoin, hand privacy and lobby/match expiry checks passed.
+- Seven offline preflight checks passed for each mode. No known secret
+  patterns in 206 text files. No issue token binding in the browser build.
+  No workflow issue-write grant. The local proxy warning was nonfatal.
+- Local origin `https://batch4.invalid`. Pages off
+  `2000e0da-4c3e-e98e-a24a-5f9a0a9d0289`, on
+  `e584f112-cff1-cf7c-21ec-b9e935ce1e14`. Worker
+  `451112eb-be04-0bed-74cd-9b468861663e`.
+
+## Live release mismatch
+
+The live Worker remains on baseline `30aaa0a9-baa4-49e7-90b8-0b5161377b04`.
+The deployment check failed for Worker release `25b3365f-4d08-a806-65b0-cc8afa7d37df`
+at Git commit `247a27877b2a499f7bfa341f05e37410f5778952`.
+Live `/telemetry` returned 404 on GET. OPTIONS 204 alone proves no intake.
+The endpoint is pending live deployment. No live POST, routing repair,
+push or deployment. Remote secret scopes and real issue delivery are unverified.
+The last live health response was ready with matching body and header.
+Live Pages matched target `fcd82521-f4b4-4b12-d65a-eb2fbd7a3b3e`.
+Recomputed both historical release pairs from their Git trees.
 
 ## Open risks
 
-- Uploaded art and the legacy title and avatar files lack independent
-  rights verification. Check the name, emblem and similar Zombie Defuse
-  composition before redistribution. Small source crops can soften at scale.
-- The pre-batch Git pack was 3.47 MiB. Earlier art remains reachable.
-  No history rewrite or live check.
-- Physical iPhone playback, actual Wi-Fi to 5G, Private toolbar and BFCache
-  remain unverified. The home emblem may extend behind the nav
-  with a very short keyboard viewport.
-- Local only. The live Pages/Worker split and prior deferred advisories
-  and Actions Node 20 warnings remain open. Proxy configuration warnings
-  appeared locally. Earlier evidence is in STATUS.md at each batch tip.
-- No frozen sibling conflicts. Worker deploy verifier, HUD stepper layout,
-  telemetry sinks, build configuration, workflows and lockfile stayed
-  unchanged. Stop before Batch 4.
+CONFLICT (no-touch): app/ui.tsx/Landing owned by Batch 3; skipping.
+
+- Physical Safari testing is pending. Join room omits the emblem by design.
+  Validate full scale on Pick your pup after returning. See NEXT_BATCH.md.
+- Coarse event groups may combine distinct causes. An interrupted issue
+  reservation needs manual review. A stranded room still fails closed.
+- Prior art rights, older reachable assets, deferred advisories and Actions
+  Node 20 warnings remain open. The input Git pack was 5.36 MiB.
+  No history rewrite. Stop before Batch 5.
