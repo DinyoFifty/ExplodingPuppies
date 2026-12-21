@@ -650,12 +650,13 @@ main:is(.play:has(.board),.lobby) .nav::before{
 html{scrollbar-gutter:stable}
 main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
 @media(max-width:735px),(any-pointer:coarse){
- /* Pin the controls independently of the decorative page behind them. */
- html:has(.scene.bright+main.home),body:has(.scene.bright+main.home){
-  overflow:hidden;overscroll-behavior-y:none
+ /* Safari also uses the page color underneath the dotted artwork. */
+ :where(html,body,#game):has(.scene.bright+main.home){
+  margin:0;padding:0;width:100%;height:100dvh;min-height:100dvh;
+  overflow:hidden;overscroll-behavior-y:none;
+  background:var(--table-dots),var(--home-gradient) #0d3039
  }
- html:has(.scene.bright+main.home){background:var(--table-dots),var(--home-gradient)}
- body:has(.scene.bright+main.home){background:transparent}
+ #game:has(>.scene.bright+main.home){display:flex;flex-direction:column}
  .scene+main.home{
   position:fixed;inset:0;min-height:0;height:100svh;overflow:clip;
   padding-bottom:max(8px,var(--safe-bottom))
@@ -689,10 +690,16 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main .scene{position:absolute;min-height:0}
   /* Continue the dotted glass above the fixed controls under Safari's status bar. */
   main:is(.play:has(.board),.lobby) .nav::before{top:-80px}
-  /* One uninterrupted layer continues under the status and address bars.
-     The snap point moves only this canvas. The controls stay at inset 0. */
-  body:has(.scene.bright+main.home){min-height:calc(100lvh + var(--menu-top) + 180px)}
-  .scene.bright:has(+main.home){position:absolute}
+  /* Only the artwork extends under the bars. Leave the last 8px of the
+     existing bottom padding outside the fixed box so Safari sees the dots. */
+  .scene.bright:has(+main.home){
+   position:absolute;min-height:calc(100lvh + var(--menu-top) + 180px)
+  }
+  .scene+main.home{
+   --home-edge:8px;overflow:visible;
+   height:calc(100svh - var(--home-edge));max-height:calc(100dvh - var(--home-edge));
+   padding-bottom:max(0px,var(--safe-bottom) - var(--home-edge))
+  }
   :is(#game,body>main):has(.scene):has(.paused,.results,.spectating){
    height:calc(100dvh + var(--menu-top) + var(--toolbar));
    overflow-y:auto;overflow-anchor:none;-webkit-overflow-scrolling:touch;
@@ -806,7 +813,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.home .nav{flex:none;padding-block:6px}
  main.home .landing{
   flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(336px,1.9fr);
-  grid-template-rows:minmax(0,1fr);gap:12px;padding:6px 0 14px;container-type:normal
+  --bottom-gap:calc(14px - var(--home-edge,0px));
+  grid-template-rows:minmax(0,1fr);gap:12px;padding:6px 0 var(--bottom-gap);container-type:normal
  }
  main.home .landing .hero{display:block;width:min(100%,62dvh);max-width:min(100%,calc(100dvh - 100px - var(--safe-bottom)))}
  main.home .playerRange{display:none}
@@ -834,7 +842,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .landing:not([data-editing]) .entry:has(.savedGames,.savedRetry){position:static}
  main.home .landing:has(.savedGames,.savedRetry) .hero{align-self:start;width:min(100%,100svh - 182px)}
  .landing .entry :is(.savedGames,.savedRetry){
-  position:absolute;bottom:14px;left:0;width:calc((100% - 12px) / 2.9);
+  position:absolute;bottom:var(--bottom-gap);left:0;width:calc((100% - 12px) / 2.9);
   margin:0;padding:0;border:none
  }
  .landing .savedGames .savedRow{padding:6px;gap:2px}
