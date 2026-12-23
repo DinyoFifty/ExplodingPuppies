@@ -124,6 +124,25 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .switch:not(:disabled):hover strong{color:#0c7081}
 .more{margin:14px 0 0}.more summary,.decklist summary{font-weight:900;cursor:pointer;padding:7px 0}.more p{margin:8px 0}.more select{min-height:42px;font-size:1rem;padding:8px}
 .rules label:is([for="reaction"],[for="first"]){color:#e2fff6}
+.extraBadge{display:grid;place-items:center;flex:none;width:46px;aspect-ratio:5/7;background:var(--gold);color:var(--ink);border:var(--stroke);border-radius:8px;box-shadow:inset 0 0 0 2px var(--cream)}
+.extraSetup{margin:0;padding:6px 12px 12px;background:#072f33;border-radius:14px}
+.extraSetup summary{min-height:44px;color:var(--aqua);align-content:center}
+.extraTools{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.extraTools>span{flex:1;min-width:0}
+.extraTools .pill{min-height:44px;min-width:7rem}
+.extraTools small,.extraList b{color:var(--gold)}
+.extraSetup>small{color:#bce5da}
+.extraList{max-height:clamp(12rem,44dvh,26rem);overflow-y:auto;margin-top:10px;border-top:1px solid #458480;scrollbar-color:var(--aqua) transparent}
+.extraList .switch{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 9px;border-color:#458480;overflow-wrap:anywhere;padding-inline:3px}
+.extraList .switch>span:nth-last-child(2){display:contents}
+.extraList .switch i{grid-column:3;grid-row:1}
+.extraList .switch small{grid-column:1/-1;margin:0;line-height:1.35}
+.extraList .extraBadge{width:30px;background:var(--aqua);border-width:2px;border-radius:6px}
+.extraList svg{width:17px}
+.extraList .switch:last-child{border:0}
+.rules .extraList .switch:focus-visible{outline-offset:-3px}
+@media(max-width:960px){.extraBadge{width:40px}}
+@media(max-width:365px){.extraTools>span{flex-basis:100%}.extraTools .pill{width:100%}}
 .setupSelect{display:block;position:relative}
 .setupSelect select{display:block;-webkit-appearance:none;appearance:none;padding-right:36px;opacity:1;-webkit-text-fill-color:currentColor}
 .setupSelect::after{content:"";position:absolute;pointer-events:none;right:16px;top:50%;width:8px;height:8px;border:solid var(--ink);border-width:0 2px 2px 0;transform:translate3d(0,-70%,0) rotate(45deg)}

@@ -20,6 +20,12 @@ The risk meter starts off. The host can use the minus and plus buttons in the he
 
 Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW.
 
+## Extra Puppies preview
+
+Extra Puppies starts off. In Game setup, the host can turn it on below Curse of the Dog Butt. The first time, every eligible card is selected. Include All and Exclude All affect only eligible cards. Twins needs at least three players, including bots, even with Full deck on. If the room drops to two players, it remembers your Twins choice for the next time a third player joins.
+
+The room saves your picks across rematches, reconnects and host changes, even if you turn the preview off. The projected total estimates the deck with your picks. The count beside Game setup shows the actual deck. The seven previews use temporary icons and contribute zero playable cards. They cannot be drawn, copied with God Dog or Clone, requested by name or used in combos.
+
 ## Curse of the Dog Butt
 
 The host can turn this option on before dealing. It starts off. Add one copy for 2 to 5 players or two copies for 6 to 10 without replacing other cards. Choose a living opponent who has no curse. Give them a chance to play Nope first.

@@ -2,7 +2,7 @@ import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
-import {roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
+import {extraPreview,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 type Job={type:string;lift?:boolean;discardAt?:number; who:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
@@ -1090,6 +1090,29 @@ export function tick(r:Room,now:number){
  }
  drain(r,now);boundEvents(r);measure(r,now);r.time=now;r.step++;return true
 }
+// One host command per change, including bulk selection. Recompute eligibility
+// from the current seats. Never accept a list or copy counts from a client.
+function configureExtras(r:Room,c:Command){
+ check(c.step===r.step,'The table changed. Try again.')
+ check(c.v==='on'||c.v==='off','Choose on or off.')
+ const enabled=c.v==='on'
+ const current=r.extraPuppies??{enabled:false,excluded:[]}
+ if(c.target===undefined){
+  check(enabled!==current.enabled,'Extra Puppies is already set that way.')
+  r.extraPuppies={...current,enabled}
+  return
+ }
+ check(current.enabled,'Turn on Extra Puppies first.')
+ const cards=extraPreview(current,r.players.length)
+ const changes=cards.filter(card=>card.eligible&&(c.target==='all'||card.id===c.target)&&card.selected!==enabled)
+ check(changes.length,'No eligible cards to change.')
+ const excluded=new Set(current.excluded)
+ for(const {id} of changes){
+  if(enabled)excluded.delete(id)
+  else excluded.add(id)
+ }
+ r.extraPuppies={enabled:true,excluded:[...excluded]}
+}
 export function apply(r:Room,guest:string,c:Command,now:number){
  const p=r.players.find(q=>q.guest===guest)
  if(c.action==='join'||c.action==='rejoin'){
@@ -1232,6 +1255,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      r.packs=r.packs.includes(k)?r.packs.filter(x=>x!==k):[...r.packs,k]
      break
     }
+    case 'extraPuppies':configureExtras(r,c);break
     case 'curse':case 'meter':case 'combos':case 'revive':case 'quick':case 'full':case 'untimed':r[c.action]=!r[c.action];break
     case 'reaction':check([6,10,15,120].includes(Number(c.v)),'Choose a response time.');r.reaction=Number(c.v);break
     case 'first':check(c.target&&seat(r,c.target),'Select a player.');r.first=c.target;break
@@ -1252,6 +1276,7 @@ export function view(r:Room,guest:string|null,now:number):View{
   first:r.first,active:r.active,direction:r.direction,debt:r.debt,attacked:r.attacked,
   turn:r.turn,winner:r.winner,time:r.time,chain:r.chain,cues:r.cues,botTier:r.botTier,
   balanced:r.balanced,deckVersion:r.deckVersion,packs:r.packs,full:r.full,quick:r.quick,
+  extraPuppies:r.phase==='lobby'?r.extraPuppies:undefined,
   revive:r.revive,curse:r.curse,meter:r.meter,combos:r.combos,untimed:r.untimed,reaction:r.reaction
  }
  const j=queue[0]

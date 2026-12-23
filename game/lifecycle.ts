@@ -1,6 +1,6 @@
 import type {GameDatabase} from './database.ts'
 import {boundEvents,checkHandIds} from './integrity.ts'
-import {roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
+import {validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
 import {view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
@@ -43,7 +43,7 @@ function decode(value:string|null,code:string){
    r.palette??=paletteFor(code)
    r.queue??=[]
   }
-  if(r.schemaVersion!==roomSchema)return
+  if(r.schemaVersion!==roomSchema||!validExtras(r.extraPuppies))return
   if(normalizeCode(r.code)!==code||!Object.hasOwn(roomHours,r.phase)||!Number.isSafeInteger(r.step)||
     ![r.turn,r.round,r.debt,r.serial].every(Number.isSafeInteger)||!['lagoon','indigo','forest'].includes(r.palette??'lagoon')||
     (r.leaseCounter!=null&&!Number.isSafeInteger(r.leaseCounter))||(r.pausedAt!=null&&!Number.isFinite(r.pausedAt))||

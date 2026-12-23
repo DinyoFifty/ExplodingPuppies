@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {inventory} from '../game/integrity.ts'
 import {createRoom,apply,view,Invalid,tick} from '../game/engine.ts'
-import {cards,botPaces,counts,tableCounts,packList,match,label} from '../game/model.ts'
+import {cards,botPaces,counts,tableCounts,packList,match,label,extraPreview,extraIds,reactionTypes} from '../game/model.ts'
 
 const {move,response}=botPaces[0]
 const keys=Object.keys(cards)
@@ -30,6 +30,30 @@ function table(revive=true){
  const reject=fn=>{const before=structuredClone(r);assert.throws(fn,Invalid);assert.deepEqual(r,before)}
  return {r,p,s,act,play,choose,reject}
 }
+test('Extra Puppies scales previews only and leaves every actual deal, menu and reaction unchanged',()=>{
+ assert.deepEqual(extraIds,['reverse2','takeOver','archaeology','flip4','hipBat','plusPlus','twins'])
+ for(const id of extraIds)assert(!Object.hasOwn(cards,id)&&!reactionTypes.includes(id))
+ for(let n=2;n<=10;n++)for(const revive of [false,true]){
+  const r=createRoom('ABCDEFG','P0',{name:'Host'},0)
+  for(let i=1;i<n;i++)apply(r,'P0',{action:'bot'},i)
+  r.revive=revive
+  r.curse=revive
+  r.combos=true
+  const expected=counts(packList,n,false,revive,false,r.curse)
+  assert(extraPreview(r.extraPuppies,n).every(row=>row.quantity===0))
+  apply(r,'P0',{action:'extraPuppies',v:'on',step:r.step},15)
+  const rows=extraPreview(r.extraPuppies,n)
+  assert.deepEqual(rows.map(row=>row.quantity),[
+   n<4?1:n<6?2:n<9?3:4,1,n<5?1:n<8?2:3,n<4?1:n<6?2:n<9?3:4,
+   n<4?1:n<7?2:3,n<6?1:2,n<3?0:n<6?1:n<9?2:3])
+  assert.deepEqual(tableCounts(r,n),expected)
+  apply(r,'P0',{action:'start'},16)
+  assert.deepEqual(tableCounts(r,n),expected)
+  assert.deepEqual(inventory(r),Object.fromEntries(Object.entries(expected).filter(([,q])=>q>0)))
+  assert(extraIds.every(id=>!r.choices.includes(id)))
+  assert.equal(view(r,'P0',17).extraPuppies,undefined)
+ }
+})
 test('Each card in every player count and expansion mix respects Zombie settings',()=>{
  for(let n=2;n<=10;n++)for(const full of [true,false])for(let mask=0;mask<16;mask++){
   const packs=packList.filter((_,i)=>!i||mask&(1<<(i-1)))

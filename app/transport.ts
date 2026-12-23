@@ -1,5 +1,5 @@
 import {socketUrl,debug} from '../game/build.ts'
-import {cards,capacity,normalizeCode,packList,validRoomCode,type View} from '../game/model.ts'
+import {cards,capacity,normalizeCode,packList,validRoomCode,validExtras,type View} from '../game/model.ts'
 import {validAvatar,validPlayerId} from '../game/profile.ts'
 import {supportedSchema} from './storage.ts'
 import {telemetry} from './telemetry.ts'
@@ -182,7 +182,7 @@ export function validView(v:View){
     !v.spectator&&!rows.some(p=>p.id===v.me)||
     v.phase==='play'&&!rows.some(p=>p.id===v.active))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
-    !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||
+    !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||!validExtras(v.extraPuppies)||
     ![v.revive,v.meter,v.combos,v.quick,v.full,v.curse??false,v.untimed??false].every(b=>typeof b==='boolean')||
     !validHand(v.hand)||
     v.legal.length!==v.hand.length||!v.legal.every(flag=>typeof flag==='boolean')||

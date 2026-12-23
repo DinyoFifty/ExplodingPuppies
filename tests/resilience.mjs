@@ -443,6 +443,10 @@ test('Room reads reject malformed cards, counters, logs and placement bounds',as
  const r=createRoom('ABCDEFG','a',{name:'Test'},123)
  const get=()=>({...view(r,'a',123),version:1})
  assert(validView(get()))
+ assert(validView({...get(),extraPuppies:{enabled:true,excluded:['twins']}}))
+ for(const extraPuppies of [null,{}, {enabled:'yes',excluded:[]},{enabled:true,excluded:['god']},{enabled:false,excluded:['flip4','flip4']}]){
+  assert.equal(validView({...get(),extraPuppies}),false)
+ }
  apply(r,'a',{action:'bot'},123)
  apply(r,'a',{action:'start'},123)
  const v=get()
@@ -487,6 +491,11 @@ test('Room schema upgrades retain the original roster and reject unsupported sav
  assert.equal(load({...r,schemaVersion:99}).room,undefined)
  assert(load({...r,schemaVersion:99},JSON.stringify(migrated)).recovered)
  assert.equal(load({...r,queue:Array(65).fill({type:'end',who:r.host})}).room,undefined)
+ const extraPuppies={enabled:false,excluded:['hipBat','flip4']}
+ const backup=JSON.stringify({...migrated,extraPuppies})
+ const restored=load({...r,extraPuppies:{enabled:true,excluded:['unknown']}},backup)
+ assert(restored.recovered)
+ assert.deepEqual(restored.room.extraPuppies,extraPuppies)
 })
 test('A capped attack history keeps all unpaid turns and rejects duplicate card IDs',async()=>{
  const {boundEvents,checkHandIds}=await import('../game/integrity.ts')

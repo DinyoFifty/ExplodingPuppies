@@ -20,6 +20,40 @@ export const normalizeCode=(code:unknown)=>typeof code==='string'?code.trim().to
 export const validRoomCode=(code:string)=>/^[A-HJ-NP-Z2-9]{7}$/.test(code)
 export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normalizeCode(code)].reduce((n,c)=>n+c.charCodeAt(0),0)%3]
 export const capacity=()=>10
+// Setup previews stay outside Key, the playable inventory and saved deals.
+const fourCopies=(n:number)=>n<4?1:n<6?2:n<9?3:4
+export const extraCards={
+ reverse2:{name:'Reverse 2x',copies:fourCopies,
+  desc:'Reverse direction and end without drawing. The next player takes two turns plus any attack turns you owe.'},
+ takeOver:{name:'I’ll Take It From Here',copies:()=>1,
+  desc:'When another player uses either Defuse, take over before they put the Exploding Puppy back. Only you see and choose its position.'},
+ archaeology:{name:'Amateur Archaeology',copies:(n:number)=>n<5?1:n<8?2:3,
+  desc:'Choose an eligible discard, even a Defuse. Put it at a random spot in the draw pile and keep playing.'},
+ flip4:{name:'Flip 4',copies:fourCopies,
+  desc:'Flip each of the top four cards over. Face-up cards turn face down and vice versa. If fewer remain, flip them all. Keep playing.'},
+ hipBat:{name:'Hip Bat',copies:(n:number)=>n<4?1:n<7?2:3,
+  desc:'A living rival discards one card at the start of their next three turns. Consecutive attack turns count as one.'},
+ plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
+  desc:'Play with a compatible card to increase its effect by one. A Nope cancels both. You can’t boost Clone, pairs or triples.'},
+ twins:{name:'Twins',copies:(n:number)=>n<3?0:n<6?1:n<9?2:3,
+  desc:'Team up with another living solo player. Share one hand and take turns as a team. Clone can’t copy Twins.'}
+}
+export type ExtraId=keyof typeof extraCards
+export const extraIds=Object.keys(extraCards) as ExtraId[]
+// Missing means off. An empty exclusion list includes every eligible card.
+export type ExtraPuppies={enabled:boolean;excluded:ExtraId[]}
+export function validExtras(value:ExtraPuppies|undefined){
+ return value===undefined||!!value&&typeof value.enabled==='boolean'&&Array.isArray(value.excluded)&&
+  value.excluded.length<=extraIds.length&&value.excluded.every(k=>extraIds.includes(k))&&new Set(value.excluded).size===value.excluded.length
+}
+export function extraPreview(settings:ExtraPuppies|undefined,players:number){
+ const n=Math.max(2,players) // Same two-seat minimum as the lobby deck guide.
+ return extraIds.map(id=>{
+  const copies=extraCards[id].copies(n)
+  const selected=!!settings?.enabled&&copies>0&&!settings.excluded.includes(id)
+  return {id,eligible:copies>0,selected,quantity:selected?copies:0}
+ })
+}
 // Name, effect, card family, illustrated pup
 const entry=(name:string,desc:string,tone:number,dog:number)=>({name,desc,tone,dog})
 export const cards={
@@ -215,7 +249,7 @@ export function speedIndex(tier:number){
 export function stepSpeed(tier:number,change:'+'|'-'){
  return speedSteps[speedIndex(tier)+(change==='+'?1:-1)]??tier
 }
-export type Table={palette?:string;botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
+export type Table={extraPuppies?:ExtraPuppies;palette?:string;botTier?:number;curse?:boolean;chain?:Link[];cues?:Cue[];code:string;host:string;phase:'lobby'|'play'|'end';balanced?:boolean;deckVersion?:number;pausedAt?:number;reaction:number;packs:Pack[];meter:boolean;combos:boolean;quick:boolean;full:boolean;revive:boolean;untimed?:boolean;step:number;match:string;
  active:string;direction:number;debt:number;attacked:boolean;turn:number;winner:string;time:number;round:number;first:string}
 type SeatedTable=Table&{players:Player[]}
 export function botsRemaining(r:SeatedTable){

@@ -17,7 +17,7 @@ const reactions=z.object({
 })
 const schema=z.object({
  action:z.enum(['getPreferences','savePreferences','profile','saveProfile','stats','rate','report','saved','create','join','rejoin','view','spectate','disconnect','pups','leave','forget','save',
-  'pause','resume','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','combos','full','quick','untimed',
+  'pause','resume','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
   'botSpeed','arrange','shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','play','choose','draw','blind','bark']),
  playerId:text,token:text,code:text,tabId:identifier,
  reclaim:z.optional(z.boolean()),resumeToken:identifier,resumeEpoch:counter,

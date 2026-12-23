@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
-import {cards,label,packList,pups,colors,botPaces} from '../game/model.ts'
+import {cards,label,packList,pups,colors,botPaces,extraCards,tableCounts} from '../game/model.ts'
 
 const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await tsImport('../app/play.tsx',import.meta.url)
 const {Avatar,DeckList,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
@@ -370,16 +370,49 @@ test('Expansion and More settings switches share save, offline and non-host guar
  for(const [busy,savingSetup,me] of [[false,false,'me'],[true,true,'me'],[true,false,'me'],[false,false,'a']]){
   const html=render(Lobby,{r:{...table,me,phase:'lobby',combos:true,quick:true,meter:true,curse:true,full:true},busy,savingSetup})
   const buttons=html.match(/<button [^>]*role="switch"[^>]*>/g)
-  assert.equal(buttons.length,11)
-  for(const name of ['Risk meter','Special combos','Quick game','Untimed turns','Curse of the Dog Butt']){
+  assert.equal(buttons.length,12)
+  for(const name of ['Risk meter','Special combos','Quick game','Untimed turns','Curse of the Dog Butt','Extra Puppies']){
    assert(buttons.some(button=>button.includes('aria-label="'+name+'"')))
   }
   for(const button of buttons){
-   assert.match(button,/aria-checked="true"/)
+   assert.equal(button.includes('aria-checked="true"'),!button.includes('aria-label="Extra Puppies"'))
    assert.equal(button.includes('aria-disabled="true"'),busy||me!=='me')
    assert.equal(button.includes(' disabled'),!savingSetup&&(busy||me!=='me'))
   }
  }
+})
+
+test('Extra Puppies shows seven previews below Curse and keeps the playable guide separate',()=>{
+ const lobby=(r,busy=false)=>render(Lobby,{r,busy,savingSetup:busy})
+ const r={...table,phase:'lobby'}
+ const off=lobby(r)
+ assert(off.indexOf('Curse of the Dog Butt')<off.indexOf('Extra Puppies'))
+ assert(off.indexOf('Extra Puppies')<off.indexOf('More settings'))
+ assert.doesNotMatch(off,/extraList|Include All|Exclude All/)
+ r.extraPuppies={enabled:true,excluded:[]}
+ const on=lobby(r)
+ assert(on.indexOf('Extra Puppies')<on.indexOf('Exclude All')&&on.indexOf('Exclude All')<on.indexOf('Reverse 2x'))
+ assert.match(on,/7 of 7 selected/)
+ const live=Object.values(tableCounts(r,3)).reduce((sum,n)=>sum+n,0)
+ assert(on.includes(live+' cards')&&on.includes('Projected · '+(live+7)+' cards (+7)'))
+ const guide=render(DeckList,{r})
+ for(const card of Object.values(extraCards)){
+  assert(on.includes('aria-label="'+card.name+'" aria-checked="true"'))
+  assert(!guide.includes(card.name))
+ }
+ for(const [me,busy] of [['a',false],['me',true]]){
+  const preview=lobby({...r,me},busy).split('extraSetup')[1].split('</details>')[0]
+  const buttons=preview.match(/<button [^>]*>/g)
+  assert.equal(buttons.length,8)
+  for(const button of buttons)assert.match(button,/aria-disabled="true"/)
+ }
+ const two=lobby({...r,players:r.players.slice(0,2),full:true})
+ assert.match(two,/6 of 6 selected/)
+ assert.match(two,/aria-label="Twins" aria-checked="false" aria-disabled="true"/)
+ assert.match(two,/Needs 3\+ players/)
+ r.extraPuppies.excluded=['flip4']
+ assert.match(lobby(r),/Include All/)
+ assert(lobby(r).includes('Projected · '+(live+6)+' cards (+6)'))
 })
 
 test('Dead hand brightness follows legal plays, queue constraints and reaction choices',()=>{

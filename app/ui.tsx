@@ -1,12 +1,13 @@
 /// <reference types="vite/client" />
 'use client'
-import {createContext,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
+import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
-import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
+import {SlidersHorizontal,Pause,Save,House,Repeat2,Hand,Pickaxe,FlipVertical2,MinusCircle,ListPlus} from 'lucide-react'
+import {extraCards,extraPreview,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
@@ -238,9 +239,44 @@ export function Share({r}:{r:View}){
   {manual&&<input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/>}
  </div>
 }
-function Switch({name,hint,on,disabled,click,children,saving}:{saving:boolean;name:string;hint:string;on:boolean;disabled:boolean;click:()=>void;children?:ReactNode}){
- return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled} onClick={disabled?undefined:click} disabled={disabled&&!saving}>
- {children}<span><strong>{name}</strong><small>{hint}</small></span><i className={on?'on':''}></i></button>
+function Switch({name,hint,on,disabled,click,children,saving}:{saving:boolean;name:string;hint:ReactNode;on:boolean;disabled:boolean;click:()=>void;children?:ReactNode}){
+ const description=useId()
+ return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled} aria-describedby={description} onClick={disabled?undefined:click} disabled={disabled&&!saving}>
+ {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={on?'on':''}></i></button>
+}
+// Temporary symbols keep previews distinct from playable card fronts and backs.
+const extraIcons={reverse2:Repeat2,takeOver:Hand,archaeology:Pickaxe,flip4:FlipVertical2,hipBat:MinusCircle,plusPlus:ListPlus,twins:UsersRound}
+function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;locked:boolean;saving:boolean}){
+ const enabled=!!r.extraPuppies?.enabled
+ const rows=extraPreview(r.extraPuppies,r.players.length)
+ const eligible=rows.filter(row=>row.eligible)
+ const all=eligible.every(row=>row.selected)
+ const total=rows.reduce((sum,row)=>sum+row.quantity,0)
+ const set=(on:boolean,target?:ExtraId|'all')=>send({action:'extraPuppies',v:on?'on':'off',target})
+ return <>
+  <Switch name="Extra Puppies" hint="Save your picks for seven upcoming cards." on={enabled} disabled={locked} saving={saving} click={()=>set(!enabled)}>
+   <span className="extraBadge" aria-hidden="true"><PawPrint/></span>
+  </Switch>
+  {enabled&&<details className="more extraSetup" open>
+   <summary>Extra Puppies preview</summary>
+   <div className="extraTools">
+    <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
+     <small>Projected · {size+total} cards (+{total})</small>
+    </span>
+    <button className="pill" disabled={locked&&!saving} aria-disabled={locked} onClick={locked?undefined:()=>set(!all,'all')}>{all?'Exclude All':'Include All'}</button>
+   </div>
+   <small>Preview only. No extra cards dealt yet.</small>
+   <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}>
+    {rows.map(({id,eligible,selected,quantity})=>{
+     const Icon=extraIcons[id],card=extraCards[id]
+     return <Switch key={id} name={card.name} on={selected} disabled={locked||!eligible} saving={saving&&eligible}
+      click={()=>set(!selected,id)} hint={<><b>{eligible?quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
+      <span className="extraBadge" aria-hidden="true"><Icon/></span>
+     </Switch>
+    })}
+   </div>
+  </details>}
+ </>
 }
 export function DeckList({r}:{r:View}){
  const n=Math.max(2,r.players.length)
@@ -299,6 +335,7 @@ export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:st
    <div className="tag">Expansions</div>
    {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} disabled={locked} saving={savingSetup} click={()=>send({action:'pack',pack:k})}><CardArt k={k==='good'?'arm':k}/></Switch>)}
    <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} disabled={locked} saving={savingSetup} click={()=>send({action:'curse'})}><CardArt k="curse"/></Switch>
+   <ExtraSetup r={r} size={size} send={send} locked={locked} saving={savingSetup}/>
    <details className="more"><summary>More settings</summary>
      <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} click={()=>send({action:'meter'})} disabled={locked} saving={savingSetup}/>
      <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} click={()=>send({action:'combos'})} disabled={locked} saving={savingSetup}/>
