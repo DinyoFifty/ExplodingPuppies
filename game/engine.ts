@@ -11,7 +11,7 @@ import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactio
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 // One ordered queue for the table. The owner is an entity, an explicit
 // controller is an individual member of that entity.
-type Job={type:string;playedBy?:string;nopeBy?:string;draft?:Draft;boosts?:number;teamSize?:number;plusUsed?:number;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
+type Job={type:string;playedBy?:string;fromMember?:string;nopeBy?:string;draft?:Draft;boosts?:number;teamSize?:number;plusUsed?:number;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
 // Keep the original shuffles field so paused rooms can resume queued NOW plays.
 type NowRequest={plusIds?:string[];controller?:string;plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
 export type Room=Table&{teams?:Team[];teamTurnAt?:number;retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
@@ -30,6 +30,9 @@ function seat(r:Room,s:string,controller?:string){
  return team?actorFor(r,team,controller):r.players.find(p=>p.id===s)!
 }
 const acting=(r:Room,j:{who:string;controller?:string})=>seat(r,j.who,j.controller)
+// A handoff changes who decides next, never who already played or drew.
+const author=(r:Room,j:Job)=>seat(r,j.who,j.playedBy??j.controller)
+const fromSeat=(p?:Seat)=>({to:p?.id,...(p&&individual(p)!==p&&{fromMember:individual(p).id})})
 const declared=(p:Seat)=>individual(p)===p?{}:{controller:individual(p).id,playedBy:individual(p).id}
 const assigned=(p:Seat)=>individual(p)===p?{}:{controller:individual(p).id}
 // The picker shows the current controller at the team's turn position.
@@ -162,9 +165,9 @@ function advance(r:Room,all=false,reverse=false){
  payTurn(r)
  r.turn++;r.playedTurn=0
 }
-function attack(r:Room,to:string,n:number,k:Key){
+function attack(r:Room,to:string,n:number,k:Key,by?:string){
  discardBarks(r)
- stackAttack(r,to,n,k);passControl(r,to);r.turn++;r.playedTurn=0
+ stackAttack(r,to,n,k,by);passControl(r,to);r.turn++;r.playedTurn=0
  log(r,seat(r,to).name+' owes '+r.debt+' turns.',k)
 }
 // An interception lives on the table until a draw or an elimination.
@@ -255,7 +258,7 @@ function kill(r:Room,p:Seat,k:Key){
  else if(p.id===r.active)advance(r,true)
  if(balanced&&r.phase==='play'&&!hazardBalance(r))throw Error('Hazard shortage after elimination')
 }
-const hazards=(r:Room,p:Seat,interceptedFrom?:string,drawn=false)=>{
+const hazards=(r:Room,p:Seat,interceptedFrom?:Seat,drawn=false)=>{
  // A dead player can lose Streaking. Check their remaining cards on revival.
  if(r.revive&&p.dead)return
  while(p.hand.filter(c=>c.k==='boom').length>Number(has(p,'streak'))){
@@ -264,7 +267,7 @@ const hazards=(r:Room,p:Seat,interceptedFrom?:string,drawn=false)=>{
   if(p.dead){delete r.known;putAt(r,rand(r.deck.length+1),'boom');log(r,'An unprotected bomb returned to the pile.','boom')}
   // Bind the draw to its actual member before any reaction can intervene.
   // Other hand effects still default to the current defender.
-  else push(r,job('danger',p.id,{k:'boom',to:interceptedFrom,...(drawn&&assigned(p))}))
+  else push(r,job('danger',p.id,{k:'boom',...fromSeat(interceptedFrom),...(drawn&&assigned(p))}))
  }
 }
 function checkRevival(r:Room,p:Seat){
@@ -280,18 +283,18 @@ function liftCurse(r:Room,p:Seat){
  delete p.cursed;delete p.curseUntilDraw
  log(r,p.name+' broke the curse!','curse')
 }
-function get(r:Room,p:Seat,k:Key,draw=false,interceptedFrom?:string,silent=false){
- if(draw)p.draws++
+function get(r:Room,p:Seat,k:Key,{drawer,interceptedFrom,silent}:{drawer?:Seat;interceptedFrom?:Seat;silent?:boolean}={}){
+ const draw=!!drawer
  // Intercepted draws pay the drawing seat's turn. A private hand transfer
  // is not a draw and still follows its own card's rules.
  if(k==='twins'&&r.teams?.some(t=>t.id===p.id)){
    discard(r,k)
    if(draw)liftCurse(r,p)
-   log(r,p.name+' discarded Twins because the team is already formed.',k)
+   log(r,(drawer??p).name+' discarded Twins because the team is already formed.',k)
    return
  }
- if(k==='implode'){log(r,p.name+' found the Imploding Puppy.','implode');push(r,decision('insert',p,{k:'up',to:interceptedFrom,lift:draw&&p.cursed||undefined}));return}
- if(k==='up'){kill(r,p,k);return}
+ if(k==='implode'){log(r,(drawer??p).name+' found the Imploding Puppy.','implode');push(r,decision('insert',p,{k:'up',...fromSeat(interceptedFrom),lift:draw&&p.cursed||undefined}));return}
+ if(k==='up'){kill(r,drawer??p,k);return}
  p.hand.push({k})
  if(k==='boom'&&(!has(p,'streak')||p.hand.filter(c=>c.k==='boom').length>1)){
    hazards(r,p,interceptedFrom,draw||!!interceptedFrom);return
@@ -323,27 +326,27 @@ function refill(r:Room){
  log(r,'The empty draw pile was refilled from the discard pile.')
  return true
 }
-function draw(r:Room,p:Seat,i=0){
+function draw(r:Room,p:Seat,i=0,drawer=p){
  if(!refill(r))return
  if(i===-1)i=r.deck.length-1
  check(Number.isInteger(i)&&i>=0&&i<r.deck.length,'Invalid draw position.')
  const card=takeAt(r,i)
  remap(r,x=>x===i?-1:x>i?x-1:x)
- cue(r,'pile',individual(p).id)
+ drawer.draws++
+ cue(r,'pile',individual(drawer).id)
  const taker=releaseClaim(r,p,true)
  // The drawing seat pays the turn, even if a different player has to
  // defuse the draw. Receiving it never consumes another pending claim.
  push(r,job('end',p.id))
  if(taker&&!taker.dead&&taker.id!==p.id){
-   p.draws++
-   cue(r,individual(p).id,individual(taker).id)
+   cue(r,individual(drawer).id,individual(taker).id)
    liftCurse(r,p)
-   log(r,taker.name+' intercepted '+p.name+'’s draw.','take')
+   log(r,taker.name+' intercepted '+drawer.name+'’s draw.','take')
    log(r,'You passed '+label(card,r.revive)+' to '+taker.name+'.',card,p.id)
-   get(r,taker,card,false,p.id)
+   get(r,taker,card,{interceptedFrom:drawer})
  }else{
-   log(r,p.name+(i===0?' drew a card.':' drew from the pile.'))
-   get(r,p,card,true)
+   log(r,drawer.name+(i===0?' drew a card.':' drew from the pile.'))
+   get(r,p,card,{drawer})
  }
 }
 // A combo consumes at least two cards. Keep its result for the round even
@@ -376,7 +379,7 @@ function transfer(r:Room,source:Seat,to:Seat,k:Key,kind:Steal['kind']|'favor'|'f
  // Only a draw can fill a free Streaking slot. A bomb taken directly
  // from another hand goes straight to the recipient's save decision.
  if(k==='boom')push(r,decision('danger',to,{k}))
- else get(r,to,k,false,undefined,combo||kind==='feed'&&!!to.cursed)
+ else get(r,to,k,{silent:combo||kind==='feed'&&!!to.cursed})
 }
 const rivals=(r:Room,p:Seat)=>live(r).filter(q=>q.id!==p.id&&(q.hand.length||q.tower))
 function usable(r:Room,p:Seat,k?:Key):boolean{
@@ -558,7 +561,7 @@ function resolve(r:Room,j:Job){
  const kind=targetKind(k,j.enhanced?1:j.seq?.length||1)
  if(kind&&j.aim){
    const q=seat(r,j.aim)
-   if(validTarget(kind,p.id,q,q.hand.length))target(r,p,q,job('target',a,{v:kind,k,seq:j.seq,discardAt:j.discardAt,enhanced:j.enhanced,boosts:j.boosts}))
+   if(validTarget(kind,p.id,q,q.hand.length))target(r,p,q,{...j,type:'target',v:kind})
    else log(r,q.name+' has no cards left. The play ends.')
    return
  }
@@ -575,18 +578,18 @@ function resolve(r:Room,j:Job){
    break
   }
   case 'archaeology':push(r,decision('recover',p,{k,enhanced:j.enhanced,boosts:j.boosts,plusUsed:j.boosts?j.seq!.filter(x=>x==='plusPlus').length:undefined}));break
-  case 'reverse2':r.direction*=-1;attack(r,next(r),amount(j,2),k);break
+  case 'reverse2':r.direction*=-1;attack(r,next(r),amount(j,2),k,j.playedBy);break
   case 'super':advance(r,true);break
   case 'reverse': if(live(r).length>2)r.direction*=-1;advance(r,false,true);break
-  case 'attack':attack(r,next(r),amount(j,2),k);break
+  case 'attack':attack(r,next(r),amount(j,2),k,j.playedBy);break
   case 'personal':
-   stackAttack(r,p.id,amount(j,3),k)
+   stackAttack(r,p.id,amount(j,3),k,j.playedBy)
    log(r,p.name+' now owes '+r.debt+' turns, including this one.',k);break
   case 'tower':{
    const team=r.teams?.find(t=>t.id===p.id)
    if(team){team.protection=r.stash!;delete r.stash}
    else p.tower=r.stash!.length
-   log(r,p.name+' raised the Tower. The next six steals come from its stash.',k);break
+   log(r,author(r,j).name+' raised the Tower. The next six steals come from its stash.',k);break
   }
   case 'potluck':{
     const players=actors(r),start=players.findIndex(q=>q.id===p.id),n=players.length
@@ -594,10 +597,10 @@ function resolve(r:Room,j:Job){
     push(r,...order.filter(q=>!q.dead&&q.hand.some(c=>c.k!=='god')).map(q=>decision('give',q,{k,enhanced:j.enhanced,boosts:j.boosts})))
     break
   }
-  case 'haunt':attack(r,next(r),dead(r).length*amount(j,3),k);break
+  case 'haunt':attack(r,next(r),dead(r).length*amount(j,3),k,j.playedBy);break
   case 'now':shuffle(r);log(r,'The draw pile was shuffled.',k);break
   case 'swap':remap(r,i=>i===0?r.deck.length-1:i===r.deck.length-1?0:i);if(r.deck.length>1)reorder(r,r.deck.map((_,i)=>i===0?r.deck.length-1:i===r.deck.length-1?0:i));break
-  case 'bottom':draw(r,p,r.deck.length-1);break
+  case 'bottom':draw(r,p,r.deck.length-1,author(r,j));break
   case 'heck':push(r,decision('heck',p,{k}));break
   case 'dig':if(r.deck.length>1)push(r,decision('dig',p));else log(r,'One card left. Dig Deeper has no effect.');break
   case 'see':case 'see5':case 'alter':case 'alter5':case 'alterNow':case 'share':
@@ -625,6 +628,7 @@ function targets(r:Room,p:Seat,j:Job){
  return actors(r).filter(q=>validTarget(j.v!,p.id,q,q.hand.length))
 }
 function target(r:Room,p:Seat,to:Seat,j:Job){
+ const by=j.playedBy?author(r,j):p
  const team=r.teams?.find(t=>t.id===to.id)
  const stash=team?.protection??r.stash
  if(to.tower&&stash?.length&&['favor','two','three'].includes(j.v!)){
@@ -633,10 +637,10 @@ function target(r:Room,p:Seat,to:Seat,j:Job){
    for(let i=0;i<total;i++){
     const card=stash.splice(rand(stash.length),1)[0]
     if(!team)to.tower=stash.length
-    cue(r,individual(to).id,individual(p).id)
-    if(combo)recordSteal(r,p,to,kind,card,'tower')
-    else logTower(r,p,to)
-    get(r,p,card,false,undefined,combo)
+    cue(r,individual(to).id,individual(by).id)
+    if(combo)recordSteal(r,by,to,kind,card,'tower')
+    else logTower(r,by,to)
+    get(r,p,card,{silent:combo})
    }
    if(total<amount(j)&&to.hand.length){
      const left=amount(j)-total-1
@@ -654,7 +658,7 @@ function target(r:Room,p:Seat,to:Seat,j:Job){
    to.layout=[] // Do not restore a pre-curse browser layout when sight returns.
    mix(to.hand)
    r.shuffles=r.shuffles?.filter(x=>x.who!==to.id)
-   log(r,p.name+' cursed '+to.name+'. Their hand is face down.','curse')
+   log(r,by.name+' cursed '+to.name+'. Their hand is face down.','curse')
    break
   case 'take':{
     // Pull only the successful card from beneath any Nope chain. A
@@ -663,7 +667,7 @@ function target(r:Room,p:Seat,to:Seat,j:Job){
     if(j.discardAt!=null)removeDiscard(r,j.discardAt)
     to.claim=j.enhanced?{by:p.id,card,remaining:amount(j)}:{by:p.id,card}
     if((r.deckVersion??0)>=13)to.claim.playedAt=r.step
-    log(r,p.name+' claimed '+to.name+(j.enhanced?'’s next '+(amount(j)===2?'two':amount(j))+' draws.':'’s next draw.'),'take')
+    log(r,by.name+' claimed '+to.name+(j.enhanced?'’s next '+(amount(j)===2?'two':amount(j))+' draws.':'’s next draw.'),'take')
     break
   }
   case 'bark':playBark(r,p,to.id);break
@@ -677,7 +681,7 @@ function target(r:Room,p:Seat,to:Seat,j:Job){
     }
     break
   }
-  case 'self':attack(r,to.id,amount(j,2),'self');break
+  case 'self':attack(r,to.id,amount(j,2),'self',j.playedBy);break
   case 'feed':collect(r,live(r).filter(q=>p.id!==q.id),j,to.id);break
   case 'favor':push(r,decision('give',to,{to:p.id,k:'favor',enhanced:j.enhanced,boosts:j.boosts}));break
   case 'two':{
@@ -686,7 +690,7 @@ function target(r:Room,p:Seat,to:Seat,j:Job){
     push(r,decision('steal',p,{ids:seq.map(String),to:to.id}));break
   }
   case 'three':push(r,decision('request',p,{to:to.id}));break
-  case 'arm':log(r,p.name+' challenged '+to.name+'!','arm');push(r,decision('deal',p,{to:to.id}));break
+  case 'arm':log(r,by.name+' challenged '+to.name+'!','arm');push(r,decision('deal',p,{to:to.id}));break
  }
 }
 function saveEffect(r:Room,p:Seat,k:Key){
@@ -722,9 +726,9 @@ function saved(r:Room,p:Seat,j:Job,slot:number){
  else if(j.k!=='devil'){
    // Freeze the discard before the save covers it. All claimants compete
    // for this one decision, never for an unrelated revival placement.
-   actions.push(job('claim',p.id,{k:kind,pass:[],cloneOK,...assigned(p)}),job('insert',p.id,{k:'boom',...assigned(p)}))
+   actions.push(job('claim',p.id,{k:kind,pass:[],cloneOK,...declared(p)}),job('insert',p.id,{k:'boom',...assigned(p)}))
  }
- if(kind==='zombie'&&actions.length)actions.unshift(job('watch',p.id,{pass:[],seen:[],...assigned(p)}))
+ if(kind==='zombie'&&actions.length)actions.unshift(job('watch',p.id,{pass:[],seen:[],...declared(p)}))
  // A stolen bomb can trigger a save outside the normal end-of-turn draw.
  if(r.revive&&kind==='zombie'&&p.id===r.active&&!r.queue.some(t=>t.type==='end'&&t.who===p.id))
    r.queue.push(job('end',p.id))
@@ -860,15 +864,15 @@ function prompt(r:Room,p:Seat):Prompt|null{
   if(!responders(r,j).some(q=>q.id===p.id))return null
   if(j.type==='block'&&individual(p)!==p&&p.prefs?.rules[reactionKind(j)]==='never')return null
   const opts=[...reactionChoices(r,p,j),option('pass','Pass')]
-  if(j.type==='claim')return make('Take over placement?',acting(r,j).name+' used '+label(j.k!,r.revive)+'. You can take over the secret placement before they confirm.',opts)
-  if(j.type==='watch')return make('Watch the placement?',acting(r,j).name+' used a '+label('zombie',r.revive)+'.'+(p.cursed?' Try a random card. A miss costs that card.':''),opts)
+  if(j.type==='claim')return make('Take over placement?',author(r,j).name+' used '+label(j.k!,r.revive)+'. You can take over the secret placement before they confirm.',opts)
+  if(j.type==='watch')return make('Watch the placement?',author(r,j).name+' used a '+label('zombie',r.revive)+'.'+(p.cursed?' Try a random card. A miss costs that card.':''),opts)
   const n=j.n||0
   const names=j.twins?.map(id=>seat(r,id).name).join(' and ')??(j.aim?seat(r,j.aim).name:'')
-  const desc=seat(r,j.who,j.playedBy??j.controller).name+' played '+displayCards(j.v)+(names?' on '+names:'')+'.'+(n%2?' It’s currently blocked.':'')
+  const desc=author(r,j).name+' played '+displayCards(j.v)+(names?' on '+names:'')+'.'+(n%2?' It’s currently blocked.':'')
   return {...make(opts.length===1?'Pass this play?':n?'Nope the Nope?':'Play a Nope?',desc+(p.cursed?' A blind miss costs one card.':''),opts),passAt:j.auto?.[p.id]}
  }
  if(p.id!==j.who)return null
- const q=j.to?seat(r,j.to):null
+ const q=j.to?seat(r,j.to,j.fromMember):null
  const intercepted=q?'You intercepted the draw from '+q.name+'. ':''
  switch(j.type){
  case 'wild':return make('You flipped God Dog','Choose an available effect. You are still cursed.',godOptions(r,p).map(k=>option(k,label(k,r.revive),k)),['god'])
@@ -1049,7 +1053,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    const arranged=order.map(i=>j.seq![i])
    remember(r,p,arranged)
    reorder(r,order);log(r,p.name+' returned the cards.',j.k)
-   if(j.k==='share')push(r,decision('peek',shareWith(r,p),{to:p.id,k:'share',seq:r.deck.slice(0,n)}))
+   if(j.k==='share')push(r,decision('peek',shareWith(r,p),{...fromSeat(p),k:'share',seq:r.deck.slice(0,n)}))
    break
  }
  case 'heck':
@@ -1154,7 +1158,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    }
    break
  }
- case 'deal':push(r,decision('duel',q!,{to:p.id,v:v==='me'?p.id:q!.id}));break
+ case 'deal':push(r,decision('duel',q!,{...fromSeat(p),v:v==='me'?p.id:q!.id}));break
  case 'duel':{
   const winner=(j.v===p.id)===(v==='keep')?p:q!,loser=winner===p?q!:p
   winner.hand.push({k:'god'})
@@ -1722,7 +1726,10 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    if(c.action==='choose'&&pending?.until!=null){
     check(now<pending.until&&(c.window==null||pending.until===c.window),'That reaction window closed.')
    }
-   const sameWindow=c.action==='choose'&&pending?.until!==undefined&&pending.until===c.window&&(pending.type==='block'||pending.type==='watch')
+   // Another team's Pass advances the step without closing this window.
+   // A takeover still requires that team's controller, unlike a shared Nope.
+   const sameWindow=c.action==='choose'&&pending?.until!==undefined&&pending.until===c.window&&
+    (sharedResponse(pending)||r.teams&&pending.type==='claim')
    check(c.step===r.step||sameWindow,'The table changed. Try that move again.')
    if(r.queue.length) {
     check(c.action==='choose','Finish the current action first.')

@@ -257,6 +257,39 @@ test('The drawer owns the saved bomb through rotation, reload, revival and a dec
  }
 })
 
+test('One team passing does not invalidate a concurrent Clone takeover by another team',()=>{
+ const {r,id,show,deal,take,play,choose,act,reject,reload}=opponents()
+ deal(4,'zombie')
+ deal(0,'skip')
+ deal(1,'skip')
+ play(0)
+ play(1)
+ assert.equal(r.active,id(4))
+ deal(0,'clone')
+ deal(1,'clone')
+ r.discard.push(take('takeOver'))
+ r.deck.unshift(take('boom'))
+ act(4,'draw')
+ choose(4,show(4).prompt.options[0].v)
+ const {step,prompt}=show(2)
+ assert.equal(prompt.kind,'claim')
+ const response={step,v:'clone',window:prompt.until}
+ choose(3,'pass')
+ reload()
+ assert(r.step>step)
+ assert.equal(show(2).prompt.until,response.window)
+ reject(()=>act(3,'choose',response))
+ reject(()=>act(0,'choose',response))
+ reject(()=>act(2,'choose',{...response,window:response.window-1}))
+ act(2,'choose',response)
+ assert.equal(show(2).prompt.kind,'insert')
+ assert.equal(show(0).prompt.readOnly,true)
+ assert.equal(show(1).prompt,null)
+ reject(()=>act(2,'choose',response))
+ assert.equal(r.discard.filter(k=>k==='clone').length,1)
+ reload()
+})
+
 test('Three teams can draw, intercept the draw and intercept the placement with independent permissions',()=>{
  for(const intercept of [true,false]){
   const g=opponents(3),{r,owner,deal,play,id,act,take,choose,reject,show,reload}=g

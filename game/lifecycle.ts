@@ -85,13 +85,17 @@ function validBoost(r:Room,j:Job,players:Entity[]){
 }
 function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeof registered){
  if(!jobs.has(j.type)||!owners.has(j.who)||j.to&&!owners.has(j.to)||j.aim&&!owners.has(j.aim))return false
- if(j.draft!==undefined&&!validSavedDraft(r,j))return false
- if(j.playedBy!==undefined&&(j.type!=='block'||!r.teams?.some(t=>t.id===j.who&&t.members.includes(j.playedBy!))))return false
+ if(j.playedBy!==undefined&&(!['block','watch','claim'].includes(j.type)||!r.teams?.some(t=>t.id===j.who&&t.members.includes(j.playedBy!))))return false
+ if(j.fromMember!==undefined){
+  const source=j.type==='duel'||j.type==='peek'&&j.k==='share'||j.type==='danger'&&j.k==='boom'||j.type==='insert'&&j.k==='up'
+  if(!source||!r.teams?.some(t=>t.id===j.to&&t.members.includes(j.fromMember!)))return false
+ }
  if(j.nopeBy!==undefined&&(j.type!=='block'||!j.n||!r.teams?.some(t=>t.id===j.to&&t.members.includes(j.nopeBy!))))return false
  if(j.controller!==undefined){
   const owner=players.find(p=>p.id===j.who)
   if(!owner||!('members' in owner)||!owner.members.includes(j.controller))return false
  }
+ if(j.draft!==undefined&&!validSavedDraft(r,j))return false
  if((j.k!=null&&!card(j.k))||(j.seq!=null&&(!Array.isArray(j.seq)||!j.seq.every(card)))||
    (j.until!=null&&!Number.isFinite(j.until))||(j.v!=null&&typeof j.v!=='string')||
    [j.pass,j.eligible,j.seen,j.ids].some(list=>list!=null&&!strings(list))||

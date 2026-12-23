@@ -96,3 +96,82 @@ test('Private steal results and attack history retain the playing member after r
  assert.deepEqual(show(4).steals,[])
  assert.deepEqual(view(r,null,r.time).steals,[])
 })
+
+test('The original saver stays on both reaction prompts when a teammate takes over placement',()=>{
+ const {r,id,deal,act,show,take,choose,reload}=opponents(3)
+ deal(0,'zombie')
+ deal(1,'watch','takeOver')
+ r.deck.unshift(take('boom'))
+ act(0,'draw')
+ setTeamAvailability(r,p=>p.id!==id(0))
+ choose(2,show(2).prompt.options.find(o=>o.card==='zombie').v)
+ setTeamAvailability(r,p=>p.id!==id(0)&&p.id!==id(2))
+ for(const kind of ['watch','claim']){
+  reload()
+  assert.equal(show(1).prompt.kind,kind)
+  assert.match(show(1).prompt.desc,/^Pup 2 used /)
+  checkRecovery(r,b=>{b.queue[0].playedBy=id(3)})
+  choose(1,'pass')
+ }
+ assert.equal(show(4).prompt.kind,'insert')
+ assert.equal(show(4).prompt.readOnly,undefined)
+ assert.equal(show(2).prompt.readOnly,true)
+})
+
+test('Sharing, dealing and intercepted hazards keep the person who completed each action',()=>{
+ for(const k of ['share','arm','boom','implode']){
+  const {r,id,deal,act,show,take,choose,play,reload,owner}=opponents()
+  if(k==='share'||k==='arm'){
+   deal(0,k)
+   play(0,[0],k==='arm'?id(1):undefined)
+   setTeamAvailability(r,p=>p.id!==id(0))
+   if(k==='share')act(2,'choose',{v:'ok',order:[1,2,0]})
+   else choose(2,'me')
+  }else{
+   r.active=owner(1).id
+   deal(1,'take','zombie')
+   play(1,[0],id(0))
+   r.active=owner(0).id
+   r.deck.unshift(take(k))
+   act(0,'draw')
+  }
+  const before=show(1).prompt
+  assert.match(before.desc,k==='share'?/Pup 2 shared/:k==='arm'?/Pup 2 dealt/:/from Pup 0/)
+  setTeamAvailability(r,p=>p.id!==id(k==='share'||k==='arm'?2:0))
+  reload()
+  assert.deepEqual(show(1).prompt,before,k)
+  assert.equal(show(3).prompt.readOnly,true)
+  assert.equal(show(5).prompt,null)
+  checkRecovery(r,b=>{b.queue[0].fromMember=id(1)})
+ }
+})
+
+test('A handoff during a Nope window preserves the author of automatic effects and attack debt',()=>{
+ for(const k of ['attack','reverse2','self','personal','haunt','curse','arm','take','tower','bottom']){
+  const {r,id,deal,show,take,choose,play,reload,owner}=opponents(2,true,true)
+  if(k==='haunt')Object.assign(owner(8),{dead:true,cause:take('boom')})
+  if(k==='tower')r.stash=[take('dog4')]
+  if(k==='bottom'){
+   deal(0,'zombie')
+   r.deck.push(take('boom'))
+  }
+  deal(0,k)
+  deal(1,'nope')
+  play(0,[k==='bottom'?1:0],['self','take','arm','curse'].includes(k)?id(1):undefined)
+  assert.equal(show(1).prompt.kind,'block',k)
+  setTeamAvailability(r,p=>p.id!==id(0))
+  reload()
+  choose(1,'pass')
+  reload()
+  if(k==='bottom'){
+   assert.equal(r.players[0].draws,1)
+   assert.equal(r.players[2].draws,0)
+   assert.equal(show(2).prompt.kind,'danger')
+   assert.equal(show(2).prompt.readOnly,undefined)
+   assert.match(show(2).log[0].text,/Pup 0 drew/)
+  }else if(['curse','arm','take','tower'].includes(k)){
+   assert.match(show(1).log[0].text,/^Pup 0 /,k)
+   if(k==='arm')assert.equal(show(2).prompt.readOnly,undefined)
+  }else assert.equal(show(1).chain.at(-1).by,id(0),k)
+ }
+})

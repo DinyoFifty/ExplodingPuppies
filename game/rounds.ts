@@ -68,11 +68,11 @@ export function cue(r:Room,from:string,to:string,kind:Cue['kind']='move',k?:Key)
  a.push({seq:(a.at(-1)?.seq||0)+1,from,to,kind,k})
  if(a.length>8)a.shift()
 }
-export function stackAttack(r:Room,to:string,n:number,k:Key){
+export function stackAttack(r:Room,to:string,n:number,k:Key,by=displaySeat(r,r.active)){
  if(!r.attacked)r.chain=[]
  // Older saved games may already owe turns.
  r.chain??=[{to:r.active,added:r.debt,remaining:r.debt}]
- r.chain.push({by:displaySeat(r,r.active),to,k,added:n,remaining:n})
+ r.chain.push({by,to,k,added:n,remaining:n})
  r.debt=(r.attacked?r.debt:0)+n;r.attacked=true
 }
 export function payTurn(r:Room){
