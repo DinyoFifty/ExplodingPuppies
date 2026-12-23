@@ -124,7 +124,6 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .switch:not(:disabled):hover strong{color:#0c7081}
 .more{margin:14px 0 0}.more summary,.decklist summary{font-weight:900;cursor:pointer;padding:7px 0}.more p{margin:8px 0}.more select{min-height:42px;font-size:1rem;padding:8px}
 .rules label:is([for="reaction"],[for="first"]){color:#e2fff6}
-.extraBadge{display:grid;place-items:center;flex:none;width:46px;aspect-ratio:5/7;background:var(--gold);color:var(--ink);border:var(--stroke);border-radius:8px;box-shadow:inset 0 0 0 2px var(--cream)}
 .extraSetup{margin:0;padding:6px 12px 12px;background:#072f33;border-radius:14px}
 .extraSetup summary{min-height:44px;color:var(--aqua);align-content:center}
 .extraTools{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin:4px 0 8px;font-variant-numeric:tabular-nums}
@@ -137,11 +136,10 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .extraList .switch>span:nth-last-child(2){display:contents}
 .extraList .switch i{grid-column:3;grid-row:1}
 .extraList .switch small{grid-column:1/-1;margin:0;line-height:1.35}
-.extraList .extraBadge{width:30px;background:var(--aqua);border-width:2px;border-radius:6px}
+.extraList .extraBadge{display:grid;place-items:center;width:30px;aspect-ratio:5/7;background:var(--aqua);color:var(--ink);border:2px solid var(--ink);border-radius:6px;box-shadow:inset 0 0 0 2px var(--cream)}
 .extraList svg{width:17px}
 .extraList .switch:last-child{border:0}
 .rules .extraList .switch:focus-visible{outline-offset:-3px}
-@media(max-width:960px){.extraBadge{width:40px}}
 @media(max-width:365px){.extraTools>span{flex-basis:100%}.extraTools .pill{width:100%}}
 .setupSelect{display:block;position:relative}
 .setupSelect select{display:block;-webkit-appearance:none;appearance:none;padding-right:36px;opacity:1;-webkit-text-fill-color:currentColor}

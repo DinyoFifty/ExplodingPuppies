@@ -73,6 +73,8 @@ the regular Defuse illustration and name for `zombie` without changing the deal.
 
 ## Web exports and visibility
 
+The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 46 fronts, two backs and card guide.
+
 ImageMagick exported 500 × 700 WebP images at quality 89, method 6, with
 metadata stripped. Attack and Zombie Defuse had their outer black padding
 trimmed before scaling. Preserve all 48 distinct images in the hash list.

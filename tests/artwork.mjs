@@ -35,7 +35,7 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  const pool=counts(packList,5,true,true,false,true)
  const dealt=Object.keys(pool).filter(k=>pool[k]>0)
  assert.deepEqual([...dealt,'god','devil','up','defuse'].sort(),keys.sort())
- const expected=new Set(['dogs.webp','puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
+ const expected=new Set(['dogs.webp','puppies.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
   ...Object.values(backArt),...explosions,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
  assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in docs/cards.md')
@@ -46,7 +46,7 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  for(const [hash,file] of manifest){
   const bytes=readFileSync(file)
   assert.equal(createHash('sha256').update(bytes).digest('hex'),hash,'unreviewed asset '+file)
-  if(!/^public\/(cards|backs)\//.test(file))continue
+  if(!/^public\/(cards|backs|setup)\//.test(file))continue
   assert.equal(bytes.toString('ascii',8,12),'WEBP',file)
   assert.equal(bytes.toString('ascii',12,16),'VP8 ',file)
   assert.equal(bytes.readUInt32LE(4)+8,bytes.length,file)

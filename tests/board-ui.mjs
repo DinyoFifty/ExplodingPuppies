@@ -396,6 +396,13 @@ test('Extra Puppies shows seven previews below Curse and keeps the playable guid
  const live=Object.values(tableCounts(r,3)).reduce((sum,n)=>sum+n,0)
  assert(on.includes(live+' cards')&&on.includes('Projected · '+(live+7)+' cards (+7)'))
  const guide=render(DeckList,{r})
+ const cover='setup/extra-puppies.webp'
+ for(const html of [off,on]){
+  assert.equal(html.split(cover).length,2)
+  assert(html.split('aria-label="Extra Puppies"')[1].split('</button>')[0].includes(cover))
+ }
+ assert(!guide.includes(cover))
+ assert(!board({}).includes(cover))
  for(const card of Object.values(extraCards)){
   assert(on.includes('aria-label="'+card.name+'" aria-checked="true"'))
   assert(!guide.includes(card.name))

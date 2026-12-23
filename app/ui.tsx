@@ -255,7 +255,7 @@ function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;loc
  const set=(on:boolean,target?:ExtraId|'all')=>send({action:'extraPuppies',v:on?'on':'off',target})
  return <>
   <Switch name="Extra Puppies" hint="Save your picks for seven upcoming cards." on={enabled} disabled={locked} saving={saving} click={()=>set(!enabled)}>
-   <span className="extraBadge" aria-hidden="true"><PawPrint/></span>
+   <CardImage file="setup/extra-puppies.webp"/>
   </Switch>
   {enabled&&<details className="more extraSetup" open>
    <summary>Extra Puppies preview</summary>
