@@ -30,7 +30,7 @@ export const extraCards={
  archaeology:{name:'Amateur Archaeology',copies:(n:number)=>n<5?1:n<8?2:3,
   desc:'Choose an eligible discard, even a Defuse. Put it at a random spot in the draw pile and keep playing.'},
  flip4:{name:'Flip 4',copies:fourCopies,
-  desc:'Turn over the top four cards, or all that remain. Face-up cards are public. An Imploding Puppy arms face up and disarms face down. Keep playing.'},
+  desc:'Flip the top four cards as one stack, or all that remain. The last card in the stack comes to the top. Everyone sees face-up cards. An Imploding Puppy arms face up and disarms face down. Keep playing.'},
  hipBat:{name:'Hip Bat',copies:(n:number)=>n<4?1:n<7?2:3,
   desc:'A living rival discards one card at the start of their next three turn sequences. Consecutive turns count once. More bats extend the effect.'},
  plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
@@ -132,7 +132,7 @@ export const plusEffects:Partial<Record<Key,ReturnType<typeof boost>>>={
  garbage:boost(2,'Each living player returns up to two cards. Shuffle the pile.'),
  potluck:boost(2,'Each living player puts up to two cards on top, in turn order.'),
  archaeology:boost(2,'Recover up to two eligible discards, each at a random position.'),
- flip4:boost(5,'Turn over the top five cards, or all remaining cards.'),
+ flip4:boost(5,'Flip the top five cards as one stack, or all that remain. Reverse their order and turn each card over.'),
  hipBat:boost(4,'Require one discard for four continuous turn sequences.')
 }
 export function enhancedCard(keys:Key[]){
