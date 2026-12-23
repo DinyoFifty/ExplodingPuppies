@@ -55,7 +55,10 @@ test('all blockable actions and combos wait for every eligible response, includi
 test('a Nope negates, a second restores, expired passes do not spend a card',()=>{
  const {p,r,s,play,choose}=table()
  p[0].hand=hand('see','nope');p[1].hand=hand('nope')
- play(0);choose(1,'nope');assert.equal(s(0).prompt.kind,'block')
+ play(0)
+ assert.equal(s(1).prompt.desc,'Ally played '+label('see',true)+'.')
+ choose(1,'nope');assert.equal(s(0).prompt.kind,'block')
+ assert.equal(s(0).prompt.desc,'Ally played '+label('see',true)+'. It’s currently blocked.')
  choose(0,'nope');assert.equal(s(0).prompt.kind,'peek');assert.equal(s(2).prompt,null)
  choose(0,'ok')
  p[0].hand=hand('attack');p[2].hand=hand('nope')

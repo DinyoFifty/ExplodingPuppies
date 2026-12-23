@@ -709,7 +709,7 @@ function prompt(r:Room,p:Seat):Prompt|null{
   if(j.type==='claim')return make('Take over placement?',seat(r,j.who).name+' used '+label(j.k!,r.revive)+'. You can take over the secret placement before they confirm.',opts)
   if(j.type==='watch')return make('Watch the placement?',seat(r,j.who).name+' used a '+label('zombie',r.revive)+'.'+(p.cursed?' Try a random card. A miss costs that card.':''),opts)
   const n=j.n||0
-  const desc=seat(r,j.who).name+' played '+displayCards(j.v)+(j.aim?' on '+seat(r,j.aim).name:'')+'. '+(n%2?'It’s currently blocked.':'It’s about to happen.')
+  const desc=seat(r,j.who).name+' played '+displayCards(j.v)+(j.aim?' on '+seat(r,j.aim).name:'')+'.'+(n%2?' It’s currently blocked.':'')
   return {...make(opts.length===1?'Pass this play?':n?'Nope the Nope?':'Play a Nope?',desc+(p.cursed?' A blind miss costs one card.':''),opts),passAt:j.auto?.[p.id]}
  }
  if(p.id!==j.who)return null
