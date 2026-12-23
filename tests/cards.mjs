@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {inventory} from '../game/integrity.ts'
+import {hazardBalance} from '../game/twins.ts'
 import {createRoom,apply,view,Invalid,tick} from '../game/engine.ts'
 import {cards,plusEffects,enhancedCard,botPaces,counts,tableCounts,packList,match,label,extraPreview,extraIds,reactionTypes} from '../game/model.ts'
 
@@ -329,19 +330,85 @@ test('Feed the Dead never picks the bomb for a bot, a timed-out player or a blin
   assert.equal(r.queue.length,0)
  }
 })
+test('Grave Robber keeps the last threats available across donors, saved prompts and revival reserves',()=>{
+ // Reduced Stage 7 positions. A Devil death still needs a threat on revival.
+ for(const [seeds,cause,pile] of [
+  ['1627, 37338','boom',['boom']],
+  ['5091','devil',['boom','boom','arm']],
+  ['37420, 102536',null,['boom','boom']]
+ ]){
+  const {r,p,play,choose,s,reject}=table()
+  p[0].hand=hand('grave')
+  p[1].dead=true;p[1].cause='boom';p[1].hand=hand('streak','boom','skip')
+  if(cause){p[2].dead=true;p[2].cause=cause}
+  r.deck=pile
+  assert(hazardBalance(r),seeds)
+  play(0)
+  r.queue=structuredClone(r.queue)
+  assert.deepEqual(s(1).prompt.options.map(o=>o.v),['1','2'],seeds)
+  reject(()=>choose(1,'0'))
+  const before=inventory(r)
+  choose(1,'2')
+  if(cause)choose(2,'0')
+  assert.deepEqual(p[1].hand,hand('streak','boom'))
+  assert.deepEqual(inventory(r),before)
+  assert(hazardBalance(r),seeds)
+  assert.equal(r.queue.length,0)
+ }
+})
+test('Grave Robber can return both protected cards together but cannot strand the bomb with a boost',()=>{
+ for(const mode of ['manual','bot','timeout','blind']){
+  const {r,p,play,choose,s,reject}=extrasTable()
+  p[0].hand=hand('plusPlus','grave')
+  p[1].dead=true;p[1].cause='boom';p[1].hand=hand('streak','boom','skip')
+  p[1].bot=mode==='bot'
+  r.curse=p[1].cursed=mode==='blind'
+  r.deck=['boom','boom']
+  play(0,[0,1])
+  if(mode==='blind')choose(1,'pass')
+  const before=inventory(r)
+  if(mode==='manual'){
+   assert.equal(s(1).prompt.select,2)
+   reject(()=>choose(1,'0,2'))
+   choose(1,'1,0')
+   assert.deepEqual(p[1].hand,hand('skip'))
+  }else if(mode==='blind'){
+   assert.deepEqual(s(1).prompt.options.map(o=>o.v),['blind'])
+   assert(!JSON.stringify(s(1).prompt).includes('streak'))
+   choose(1,'blind')
+  }else assert(tick(r,r.time+121000))
+  assert.equal(p[1].hand.length,1)
+  assert.equal(r.queue.length,0)
+  assert.deepEqual(inventory(r),before)
+  assert(hazardBalance(r))
+ }
+})
+test('Grave Robber has a valid blind contribution even with only Streaking and its bomb',()=>{
+ const {p,r,play,choose,s}=table()
+ p[0].hand=hand('grave')
+ p[1].dead=true;p[1].cause='boom';p[1].hand=hand('streak','boom')
+ r.curse=p[1].cursed=true
+ r.deck=['boom','boom']
+ play(0);choose(1,'pass')
+ assert.deepEqual(s(1).prompt.options.map(o=>o.v),['blind'])
+ choose(1,'blind')
+ assert.deepEqual(p[1].hand,hand('streak'))
+ assert(hazardBalance(r))
+})
 test('Revival checks the bomb still in the dead player’s hand regardless of the Curse setting',()=>{
  for(const curse of [false,true])for(const gift of ['streak','boom','skip']){
   const {r,p,act,play,choose,s}=table()
   r.curse=curse
   p[0].hand=hand('streak','boom','skip','zombie')
   p[1].hand=hand('grave','zombie')
-  r.deck=['boom','boom','see']
+  // Leave enough hazards to make all three contributions legal.
+  r.deck=['boom','boom','boom','up','see']
   act(0,'draw');choose(0,'die')
   assert(p[0].dead)
   play(1)
   choose(0,s(0).prompt.options.find(o=>o.card===gift).v)
   assert.equal(p[0].hand.some(c=>c.k==='boom'),gift!=='boom')
-  assert.equal(r.deck.length,3)
+  assert.equal(r.deck.length,5)
   // Put the second draw first again after Grave Robber shuffled the pile.
   r.deck.unshift(r.deck.splice(r.deck.indexOf('boom'),1)[0])
   act(1,'draw');choose(1,'0-zombie');choose(1,p[0].id)
@@ -1226,6 +1293,7 @@ test('Raising Heck privately previews the bottom and a move costs one turn, even
  for(const bottom of ['boom','up','implode','skip'])for(const other of [[],['dog4','dog6']]){
   const {r,p,play,choose,reject,s}=table()
   r.deck=[...other,bottom];r.debt=2;r.attacked=true;p[0].hand=hand('heck','zombie')
+  if(bottom==='boom')r.exposed=[other.length]
   play(0)
   assert.deepEqual(s(0).prompt.cards,[bottom])
   assert.equal(s(1).prompt,null)
@@ -1234,6 +1302,7 @@ test('Raising Heck privately previews the bottom and a move costs one turn, even
   choose(0,'top')
   assert.deepEqual(r.deck,[bottom,...other])
   assert.equal(s(1).up,bottom==='up')
+  if(bottom==='boom')assert.deepEqual(s(1).revealed,[{at:0,k:'boom'}])
   assert.deepEqual(p[0].hand,hand('zombie'))
   assert.equal(p[0].draws,0);assert.equal(r.debt,1);assert.equal(r.active,p[0].id)
   assert(!s(1).log.some(l=>l.key===bottom))

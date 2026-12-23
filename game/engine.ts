@@ -609,12 +609,20 @@ function resolve(r:Room,j:Job){
   case 'grave':case 'garbage':collect(r,k==='grave'?dead(r):live(r),j);break
  }
 }
+// The held pair is neutral. Returning either the bomb or both is safe.
+// Check the current pile again for every donor, including resumed games.
+function graveNeedsBomb(r:Room,p:Seat,j:Job,slots?:number[]){
+ if(j.k!=='grave'||!has(p,'streak')||!has(p,'boom'))return false
+ if(slots&&(!slots.some(i=>p.hand[i].k==='streak')||slots.some(i=>p.hand[i].k==='boom')))return false
+ return !hazardBalance(r,0,'streak')
+}
 function giveSlots(r:Room,p:Seat,j:Job){
  // Recheck at the decision itself, including prompts from older saved games.
  if(p.dead!==(j.k==='grave'))return []
  return p.hand.flatMap(({k},i)=>{
    if(k==='god'&&(j.k==='potluck'||r.curse&&!j.to))return []
    if(k==='boom'&&j.k==='feed')return []
+   if(k==='streak'&&amount(j)===1&&graveNeedsBomb(r,p,j))return []
    return [i]
  })
 }
@@ -911,7 +919,8 @@ function prompt(r:Room,p:Seat):Prompt|null{
    if(p.cursed)return make(title(j.k!),'Contribute '+many+' random cards without looking.',[option('blind','Give '+many+' random cards')])
    const options=slots.map(i=>option(String(i),label(p.hand[i].k,r.revive),p.hand[i].k))
    const desc=q?'Choose '+many+' cards together for '+q.name+'.':j.k==='potluck'?'Choose '+many+' cards. The '+(select===2?'second':'last')+' goes on top.':'Choose '+many+' cards to shuffle back into the pile.'
-   return {...make('Plus Plus + '+title(j.k!),desc,options),select}
+   const rule=graveNeedsBomb(r,p,j)?' If you choose Streaking Puppy, include its Exploding Puppy.':''
+   return {...make('Plus Plus + '+title(j.k!),desc+rule,options),select}
   }
   if(p.cursed)return make(title(j.k!),q?'Give a random card to '+q.name+'.':'Contribute one random card without looking.',[option('blind',q?'Give a random card':'Place a random card')])
   const options=cardOpts(r,p.hand.map(c=>c.k)).filter((_,i)=>slots.includes(i))
@@ -1042,6 +1051,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    check(validOrder(order,n),'Use each card exactly once.')
  }
  if(j.type==='insert')check(v==='random'||(/^\d+$/.test(v)&&Number(v)<=r.deck.length),'Pick a valid position.')
+ if(j.type==='give'&&!p.cursed)check(!graveNeedsBomb(r,p,j,selections.map(Number)),'Return Streaking Puppy with its Exploding Puppy or choose another card.')
  r.queue.shift()
  const q=j.to?seat(r,j.to):null
  switch(j.type){
@@ -1061,7 +1071,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    else{
      remember(r,p,[r.deck.at(-1)!],r.deck.length-1)
      remap(r,i=>(i+1)%r.deck.length)
-     putAt(r,0,takeAt(r,r.deck.length-1))
+     reorder(r,r.deck.map((_,i)=>i?i-1:r.deck.length-1))
      log(r,p.name+' put the bottom card on top.','heck')
      advance(r)
    }
@@ -1101,8 +1111,10 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
   break
  }
  case 'give':{
-  // Remove both at once, then check Streaking against the final hand.
-  const slots=p.cursed?mix(giveSlots(r,p,j)).slice(0,amount(j)):selections.map(Number)
+  // A blind draw that would strand a bomb takes the next random slot instead.
+  const blind=p.cursed?mix(giveSlots(r,p,j)):null
+  const slots=blind?blind.slice(0,amount(j)):selections.map(Number)
+  if(blind&&graveNeedsBomb(r,p,j,slots))slots[slots.findIndex(i=>p.hand[i].k==='streak')]=blind[slots.length]
   const chosen=slots.map(i=>p.hand[i])
   slots.sort((a,b)=>b-a).forEach(i=>p.hand.splice(i,1))
   for(const c of chosen){
@@ -1175,6 +1187,8 @@ function nowSlot(p:Seat,cardId:string,kind:Key='now'){
 }
 const modifiers=(q:Pick<NowRequest,'plusId'|'plusIds'>)=>q.plusIds??(q.plusId===undefined?[]:[q.plusId])
 function nowSlots(r:Room,p:Seat,q:NowRequest){
+ // A Twins merger can change the owner's curse between filtering and play.
+ if(p.cursed||bot(p)||p.dead&&!r.revive)return
  const kind=q.kind??'now',base=nowSlot(p,q.cardId,kind)
  if(base<0)return
  if(q.plusIds&&(!twinsEnabled||!godBoostEnabled(r)||q.plusId!==undefined||!q.plusIds.length))return
@@ -1207,10 +1221,7 @@ function drain(r:Room,now:number){
  for(const note of r.log){
    if(note.revealUntil===0)note.revealUntil=now+revealMs+botPaces[0].poll
  }
- if(r.shuffles)r.shuffles=r.shuffles.filter(q=>{
-   const owner=acting(r,q)
-   return !owner.cursed&&!bot(owner)&&(!owner.dead||r.revive)&&!!nowSlots(r,owner,q)
- })
+ if(r.shuffles)r.shuffles=r.shuffles.filter(q=>nowSlots(r,acting(r,q),q))
  while(r.phase==='play'){
    const j=r.queue[0]
    if(!j){
@@ -1271,10 +1282,21 @@ function trapDepth(r:Room,span:number){
  return (laps>=2?rand(Math.ceil(laps*.75)):0)*(span+1)+rand(span)
 }
 // Use only the bot's hand, public state and its own knowledge of the pile.
+const permanentSave=(k:Key)=>k==='zombie'||k==='defuse'||k==='god'
 function keepValue(r:Room,p:Seat,k:Key){
- const threat=threatens(p,known(r,p))||r.deck.length<=live(r).length*2
+ const first=known(r,p)
+ const threat=threatens(p,first)||r.deck.length<=live(r).length*2
  if(k==='streak'&&has(p,'boom')||k==='boom')return 150
- if(k==='god'||k==='zombie'||k==='defuse')return has(p,'zombie')||has(p,'defuse')?76:110
+ if(permanentSave(k))return p.hand.filter(c=>permanentSave(c.k)).length>1?76:110
+ if(!p.claim&&r.queue[0].type==='batDiscard'){
+   // A Defuse cannot stop an armed Imploding Puppy. Keep a way around it.
+   if(first==='up'&&['skip','reverse','super','attack','self','reverse2','heck','flip4'].includes(k))return 120
+   if(k==='bottom'||k==='swap'||k==='dig'){
+     const alternate=known(r,p,k==='dig'?1:r.deck.length-1)
+     if(r.deck.length<2||threatens(p,alternate))return 25
+     if(first==='up')return 120
+   }
+ }
  if(k==='streak')return 80
  if(['attack','self','reverse2','super'].includes(k))return r.attacked?92:70
  if(['skip','reverse','alter5','alter','alterNow','share','bottom','now'].includes(k))return threat?82:50
@@ -1320,11 +1342,18 @@ function autoAnswer(r:Room,p:Seat,now:number){
    if(!p.cursed)ranked.sort((a,b)=>(recover?-1:1)*(keepValue(r,p,a.card!)-keepValue(r,p,b.card!)))
    const picked=draft?.v?draft.v.split(','):[]
    for(const v of picked)ranked.splice(ranked.findIndex(o=>o.v===v),1)
-   respond(r,p,[...picked,...ranked.map(o=>o.v)].slice(0,m.select??1).join(','),[],now)
+   const selected=[...picked,...ranked.map(o=>o.v)].slice(0,m.select??1)
+   if(graveNeedsBomb(r,p,r.queue[0],selected.map(Number)))selected[selected.length-1]=String(p.hand.findIndex(c=>c.k==='boom'))
+   respond(r,p,selected.join(','),[],now)
    return
  }
  let v=pick(opts).v
- if(m.kind==='dig')v=bot(p)?((p.claim?!hazard(m.cards![0]):threatens(p,m.cards![0]))?'second':'keep'):safeFirst(m.cards![0])?'second':'keep'
+ if(m.kind==='dig'){
+   const first=m.cards![0],second=known(r,p,1)
+   // If both draws are dangerous, prefer a defusable bomb over certain death.
+   const dig=p.claim?!hazard(first):threatens(p,first)&&(!threatens(p,second)||first==='up'&&second==='boom')
+   v=(bot(p)?dig:safeFirst(first))?'second':'keep'
+ }
  if(m.kind==='heck'){
    const danger=bot(p)?(p.claim?hazard(m.cards![0]):threatens(p,m.cards![0])):safeFirst(m.cards![0])>0
    v=(p.claim?!danger:danger)?'top':'keep'
@@ -1344,11 +1373,15 @@ function autoAnswer(r:Room,p:Seat,now:number){
  if(m.kind==='request'){
    const rival=seat(r,r.queue[0].to!)
    const exposed=rival.hand.filter(c=>c.mark||c.k==='god').map(c=>c.k)
-   const desired=['god','streak','zombie','super','attack','nope'].find(k=>exposed.includes(k as Key))||'zombie'
-   v=(opts.find(o=>o.card===desired)||opts[0]).v
+   const visible=opts.filter(o=>o.card!=='boom'&&exposed.includes(o.card!))
+   v=(preferredSteal(visible)||opts.find(o=>o.card==='zombie')||opts[0]).v
  }
- if(m.kind==='steal')v=(opts.find(o=>o.card==='god'||o.card==='zombie'||o.card==='streak')||pick(opts.filter(o=>o.card!=='boom'))||opts[0]).v
+ if(m.kind==='steal')v=(preferredSteal(opts)||pick(opts.filter(o=>!o.card))||opts[0]).v
  respond(r,p,v,[],now)
+}
+function preferredSteal(options:Option[]){
+ return options.find(o=>o.card&&(permanentSave(o.card)||o.card==='streak'))||
+  options.find(o=>o.card&&o.card!=='boom')
 }
 function shouldBlock(r:Room,p:Seat,j:Job){
  if(!reactionChoices(r,p,j).length)return false
@@ -1375,18 +1408,22 @@ function shouldBlock(r:Room,p:Seat,j:Job){
 }
 function botPlay(r:Room,p:Seat,i:number,target?:string){
  const k=p.hand[i].k
- if(twinsEnabled&&godBoostEnabled(r)&&plusEffects[k]){
+ // Only pay for additional cards that exist. Old rooms allow one boost.
+ const effect=plusEffects[k]
+ const limit=k==='skip'?r.debt-1:effect&&['see','see5','alter','alter5','alterNow','share','flip4'].includes(k)?
+  r.deck.length-(effect.amount-1):Infinity
+ if(twinsEnabled&&godBoostEnabled(r)&&effect){
    const slots=p.hand.flatMap((c,n)=>c.k==='plusPlus'?[n]:[])
    const god=p.hand.findIndex(c=>c.k==='god')
    if(god>=0)slots.push(god)
-   if(k==='skip')slots.splice(Math.max(0,r.debt-1))
+   if(slots.length>limit)slots.splice(Math.max(0,limit))
    const size=k==='twins'&&slots.length?twinsSizes(r,p.id,slots.length).at(-1):undefined
    if(k==='twins')slots.splice((size??2)-2)
    play(r,p,[...slots,i],undefined,target,[],size,slots.length>0)
    return
  }
  const plus=p.hand.findIndex(c=>c.k==='plusPlus')
- const boost=plus>=0&&!!plusEffects[k]&&(k!=='skip'||r.debt>1)&&k!=='twins'
+ const boost=plus>=0&&!!effect&&limit>0&&k!=='twins'
  play(r,p,boost?[plus,i]:[i],undefined,target)
 }
 function botTurn(r:Room,p:Seat){
@@ -1422,7 +1459,13 @@ function botTurn(r:Room,p:Seat){
  if(twins!==undefined)return send(twins)
  const counter=prefer('haunt','reverse2','attack','self')
  const dodge=prefer('skip','reverse','super')
- const change=prefer('alter5','alter','alterNow','share','dig','heck','bottom','swap','now','garbage','grave')
+ const second=known(r,p,1),last=known(r,p,r.deck.length-1)
+ const draws:Key[]=[]
+ // Do not commit to a forced bad draw when another move can cover the debt.
+ if(r.deck.length>1&&(p.claim||!danger||!threatens(p,second)))draws.push('dig')
+ draws.push('heck')
+ if(p.claim||!threatens(p,last))draws.push('bottom','swap')
+ const change=prefer('alter5','alter','alterNow','share',...draws,'now','garbage','grave')
  const shield=prefer('tower')
  const flip=prefer('flip4')
  if(first==='up'&&flip!==undefined)return send(flip)
@@ -1432,12 +1475,23 @@ function botTurn(r:Room,p:Seat){
  if(r.attacked||danger){
    if(counter!==undefined)return send(counter)
    if(r.debt>1&&prefer('super')!==undefined)return send(prefer('super')!)
-   if(danger&&r.debt===1&&dodge!==undefined)return send(dodge)
+   if(danger&&dodge!==undefined){
+     // Prefer covering the full debt to gambling on an unseen second or last card.
+     const skips=slots.filter(i=>as(i)==='skip'||as(i)==='reverse').length
+     const boosts=!has(p,'skip')?0:godBoostEnabled(r)?
+      p.hand.filter(c=>c.k==='plusPlus'||c.k==='god').length:Number(has(p,'plusPlus'))
+     if(r.debt===1||skips+boosts>=r.debt)return send(dodge)
+   }
    if(danger&&change!==undefined)return send(change)
    if(danger&&dodge!==undefined)return send(dodge)
    if(danger&&first==='up'&&prefer('god')!==undefined){
      const opts=godOptions(r,p),choice=opts.find(k=>['attack','super','skip','now'].includes(k))
      if(choice)return play(r,p,[prefer('god')!],choice)
+   }
+   // A known bomb with a save is preferable to an unsavable draw.
+   if(first==='up'&&p.hand.some(c=>permanentSave(c.k))){
+     const escape=(second==='boom'?prefer('dig'):undefined)??(last==='boom'?prefer('bottom','swap'):undefined)
+     if(escape!==undefined)return send(escape)
    }
    if(r.attacked&&first===undefined&&dodge!==undefined)return send(dodge)
  }
@@ -1456,8 +1510,15 @@ function botTurn(r:Room,p:Seat){
     if(group.length===3)break
    }
    if(group.length>1){
-    const choices=rivals(r,p),exposed=choices.filter(q=>!q.tower&&q.hand.some(c=>c.k==='god'||c.mark&&['zombie','streak'].includes(c.k)))
-    play(r,p,group,undefined,pick(exposed.length?exposed:choices).id)
+    const choices=rivals(r,p).filter(q=>q.tower||q.hand.some(c=>!c.mark||c.k!=='boom'))
+    if(!choices.length)break
+    const exposed=choices.filter(q=>!q.tower&&q.hand.some(c=>c.k==='god'||c.mark&&c.k!=='boom'))
+    const target=pick(exposed.length?exposed:choices)
+    // A pair can take a marked safe slot or a Tower card. If a marked
+    // bomb leaves just one other slot, take that slot without naming it.
+    const bombs=target.hand.filter(c=>c.mark&&c.k==='boom').length
+    if(exposed.length||target.tower||bombs&&target.hand.length-bombs===1)group.splice(2)
+    play(r,p,group,undefined,target.id)
     return
    }
   }
@@ -1496,6 +1557,12 @@ function botReady(r:Room,p:Seat,now:number,kind:'move'|'response',humanRespondin
  const pace=humanResponding?botPaces[0]:botPace(r)
  return botAge(r,p,now)>=pace[kind]
 }
+function botResponse(r:Room,p:Seat,j:Job){
+ if(j.type==='claim')return reactionChoices(r,p,j)[0].v
+ if(j.type==='watch')return !p.cursed?'watch':rand(5)===0?'blind':'pass'
+ if(!shouldBlock(r,p,j))return 'pass'
+ return p.cursed?'blind':'nope'
+}
 // The move clock drives bot pace and timed prompts. The team's turn clock
 // survives reactions and changes of controller within the same owed turn.
 function recordMove(r:Room,now:number){
@@ -1517,17 +1584,19 @@ export function tick(r:Room,now:number){
     const waits=responders(r,j)
     const due=waits.filter(q=>j.auto?.[q.id]&&j.auto[q.id]<=now)
     if(due.length)j.pass!.push(...due.map(q=>q.id))
-    else {
-      const q=waits.find(bot)
-      if(!q&&waits.length)return false
-      if(q){
-       if(!botReady(r,q,now,'response',waits.some(player=>!bot(player))))return false
-       const overdue=botAge(r,q,now)>=6000
-       const nope=!overdue&&j.type==='block'&&shouldBlock(r,q,j)
-       const v=j.type==='claim'?reactionChoices(r,q,j)[0].v:q.cursed?(nope||j.type==='watch'&&rand(5)===0?'blind':'pass'):j.type==='watch'?'watch':nope?'nope':'pass'
-       respond(r,q,overdue?'pass':v,[],now)
-      }
+    const humanResponding=waits.some(q=>!bot(q)&&!due.includes(q))
+    let changed=due.length>0
+    // Consecutive passes share one delay. A real play or even a missed
+    // blind attempt changes the table and must end this poll.
+    for(const q of waits){
+     if(!bot(q)||due.includes(q))continue
+     if(!botReady(r,q,now,'response',humanResponding))break
+     const v=botAge(r,q,now)>=6000?'pass':botResponse(r,q,j)
+     respond(r,q,v,[],now)
+     changed=true
+     if(v!=='pass')break
     }
+    if(!changed&&waits.length)return false
    }
  }else{
    const p=j?acting(r,j):seat(r,r.active)

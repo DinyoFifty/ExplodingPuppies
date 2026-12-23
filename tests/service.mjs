@@ -1434,6 +1434,29 @@ test('Concurrent draw, target, Nope and Clone retries acknowledge one move per l
  await api(0,'draw',{...keys[0],actionSeq:4,step:gift.step},409)
  assert.equal(state().deck.length,2)
 })
+test('A delayed speed tap cannot overwrite a newer decision and can be retried once',async t=>{
+ freshClock(t)
+ const tabId=crypto.randomUUID()
+ const host=await api(0,'create',{name:'Host',tabId})
+ code=host.code
+ const lease={tabId,leaseEpoch:host.leaseEpoch}
+ await api(0,'bot',lease)
+ const start=await api(0,'start',lease)
+ const r=state()
+ r.deck.unshift(r.deck.splice(r.deck.findIndex(k=>k!=='boom'&&k!=='implode'),1)[0])
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const speed={...lease,match:start.match,v:'+',botTier:0,actionSeq:1}
+ const drawn=await api(0,'draw',{...lease,step:start.step,actionSeq:2})
+ const late=await api(0,'botSpeed',speed)
+ assert(late.duplicate)
+ assert.equal(late.botTier??0,0)
+ const retry={...speed,actionSeq:3}
+ assert.equal((await api(0,'botSpeed',retry)).botTier,1)
+ assert((await api(0,'botSpeed',retry)).duplicate)
+ assert.equal(state().step,drawn.step)
+ assert.equal(state().deck.length,start.pile-1)
+ assert.equal(state().botTier,1)
+})
 test('A host change during a Nope preserves the open response and its original deadline',async t=>{
  const wait=freshClock(t)
  const a=await api(0,'create',{name:'A'});code=a.code

@@ -6,7 +6,7 @@ import {putAt,takeAt} from './pile.ts'
 
 // A first draw arms a face-down Imploding Puppy. It still supplies exactly
 // one elimination. Neither a held bomb nor a dead player's cause is drawable.
-export function hazardBalance(r:Room,remove=0,fatal?:Key){
+export function hazardBalance(r:Room,remove=0,pending?:Key){
  if(!Number.isSafeInteger(remove)||remove<0)return false
  let bombs=0,imploding=0,spare=0,atRisk=0
  for(const k of r.deck){
@@ -17,8 +17,10 @@ export function hazardBalance(r:Room,remove=0,fatal?:Key){
  // A pending save or revival owns the card until placement completes.
  // It can still supply a future elimination but cannot be retired by Twins.
  if(bombs<remove)return false
- if(fatal==='boom')bombs++
- if(fatal==='up')imploding++
+ if(pending==='boom')bombs++
+ if(pending==='up')imploding++
+ // Grave Robber can free a Streaking Puppy without freeing its bomb.
+ if(pending==='streak')spare++
  for(const j of r.queue){
   if((j.type==='danger'||j.type==='insert')&&j.k==='boom')bombs++
   if(j.type==='insert'&&(j.k==='up'||j.k==='implode'))imploding++

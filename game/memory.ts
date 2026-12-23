@@ -35,7 +35,7 @@ export function known(r:Room,p:Seat,i=0):Key|undefined{
 }
 export const hazard=(k?:Key)=>k==='up'||k==='boom'
 export function threatens(p:Seat,k?:Key){
- return k==='up'||(k==='boom'&&(!p.hand.some(c=>c.k==='streak')||p.hand.some(c=>c.k==='boom')))
+ return k==='up'||(k==='boom'&&(p.cursed||!p.hand.some(c=>c.k==='streak')||p.hand.some(c=>c.k==='boom')))
 }
 export function arrange(p:Seat,shown:Key[],owed:number){
  // Leave the first danger for the next player. A pending draw claim

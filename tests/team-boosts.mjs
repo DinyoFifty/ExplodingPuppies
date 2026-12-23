@@ -38,6 +38,29 @@ test('The scaling suite covers every compatible base other than the separately t
  assert.deepEqual([...effects,'twins'].sort(),Object.keys(plusEffects).sort())
 })
 
+test('Grave Robber rechecks a saved team draft before confirmation or timeout',()=>{
+ for(const timeout of [false,true]){
+  const {r,deal,dead,owner,commit,act,show,reload,reject}=stack('grave',[pp])
+  deal(1,'streak','boom','skip')
+  dead(1)
+  commit()
+  const preview=(v,revision)=>act(1,'preview',{match:r.match,v,revision})
+  preview('0,2',0)
+  reload()
+  assert.equal(show(3).prompt.draft.v,'0,2')
+  assert.equal(show(0).prompt,null)
+  reject(()=>act(1,'choose',{v:'0,2',revision:1}))
+  if(timeout)assert(tick(r,r.time+121000))
+  else{
+   preview('0,1',1)
+   act(1,'choose',{v:'0,1',revision:2})
+  }
+  assert.deepEqual(faces(owner(1)),['skip'])
+  assert.equal(r.queue.length,0)
+  reload()
+ }
+})
+
 test('Plus Plus pairs steal once from the shared hand, survive reloads and open one team Nope window',()=>{
  for(const other of [pp,'clone'])for(const order of [[0,1],[1,0]])for(const nope of [false,true]){
   const {r,deal,owner,play,show,choose,reload,reject}=opponents()

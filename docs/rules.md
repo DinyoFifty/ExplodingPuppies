@@ -56,6 +56,8 @@ With Special combos enabled, two Plus Plus cards or one Plus Plus and a Clone ca
 
 With one boost, Mark picks two distinct cards and I’ll Take That intercepts two actual draws unless the claimant dies. Favor, Grave Robber, Feed the Dead, Potluck and Garbage Collection take up to two eligible cards per contributor. Amateur Archaeology returns up to two cards independently, including duplicates when available. It cannot recover the Plus Plus cards used for that play.
 
+With or without a boost, Grave Robber cannot return Streaking Puppy by itself if that would leave too few hazards to finish the game. Give another card, including the bomb, or return both together when boosted.
+
 Boosts also increase compatible attacks, Future cards, Skip, Flip 4 and Hip Bat. For example, three boosts make Flip 4 flip seven cards, See the Future 5× show eight, and Attack of the Dead pass six turns per dead player or team.
 
 ### Twins
@@ -102,7 +104,7 @@ The host can turn this option on before dealing. It starts off. Add one copy for
 
 While cursed, choose between drawing and playing a random card face down. The server resolves a legal play and discards a failed attempt. On another player’s turn, only a valid NOW play works. Guessing wrong during a Nope or Clairvoyance window costs a card. A blind Clone needs a legal discard. A blind God Dog gives you an action choice or automatically saves you during a search for a save.
 
-A curse lasts through death and revival. The recipient of Feed the Dead gets hidden cards. Grave Robber picks a random contribution. Regain sight by drawing safely, surviving a blind save or returning a face-down Imploding Puppy face up. A player who draws it face up still dies.
+A curse lasts through death and revival. The recipient of Feed the Dead gets hidden cards. Grave Robber picks a random legal contribution. Regain sight by drawing safely, surviving a blind save or returning a face-down Imploding Puppy face up. A player who draws it face up still dies.
 
 With Zombie rules off, elimination discards the remaining hand. God Dog returns to the mat and a spare Exploding Puppy hidden by Streaking Puppy goes back into the draw pile.
 

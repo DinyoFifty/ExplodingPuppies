@@ -155,6 +155,79 @@ test('A cursed noncontroller can try a blind NOW but cannot play a regular card 
  }
 })
 
+test('Raising Heck keeps the flipped copy visible and moves team memory with the pile',()=>{
+ for(const key of ['boom','implode']){
+  const {r,play,choose,show,take,reload}=pair(['flip4','swap','heck'],5)
+  const team=r.teams[0].id
+  r.players[1].bot=true
+  const hidden=take('boom')
+  r.deck.splice(3,0,take(key))
+  r.deck.push(hidden) // Another copy stays hidden when the first one moves.
+  const face=key==='implode'?'up':key
+  play(0)
+  play(0)
+  assert.equal(r.deck[0],'boom')
+  assert.equal(r.deck.at(-1),face)
+  r.known={[team]:{0:'boom'}}
+  play(0)
+  reload()
+  assert.deepEqual(show(1).prompt.cards,[face])
+  assert.equal(show(2).prompt,null)
+  choose(0,'top')
+  reload()
+  assert.equal(r.turn,2)
+  assert.deepEqual(r.known[team],{0:face,1:'boom'})
+  for(let i=0;i<r.players.length;i++){
+   const {revealed,risk}=show(i)
+   assert.deepEqual(revealed.filter(c=>c.at<2),[{at:0,k:face}])
+   assert.equal(risk,'100%')
+  }
+ }
+})
+
+test('A curse inherited during Twins cancels named NOW plays without spending modifiers or blocking other players',()=>{
+ for(const key of ['now','alterNow']){
+  const {r,give,id,play,act,show,choose,reload}=game(8,true,true,true)
+  r.deck.push(...r.stash.splice(0))
+  give(0,'curse','twins',key,...(key==='now'?[]:['plusPlus','plusPlus']))
+  give(1,'dog4')
+  give(2,'now')
+  play(0,[0],id(1))
+  play(0,[0],id(1))
+  const {match}=r,[cardId,...plusIds]=show(0).hand.map(c=>c.id)
+  act(0,key==='now'?'shuffleNow':'alterNow',{match,cardId,...(plusIds.length?{plusIds}:{})})
+  act(2,'shuffleNow',{match,cardId:show(2).hand[0].id})
+  reload()
+  choose(1,'pass')
+  assert.equal(r.teams[0].cursed,true)
+  assert.deepEqual(r.teams[0].hand.slice(0,-1).map(c=>c.id),[cardId,...plusIds])
+  assert.deepEqual(r.shuffles,[])
+  assert.deepEqual(r.discard,['curse','twins','now'])
+  assert.equal(show(0).pending.who,id(2))
+  assert.deepEqual(show(1).hand,[])
+  choose(1,'pass')
+  reload()
+ }
+})
+
+test('An uncursed merger preserves a queued Alter NOW and its original controller',()=>{
+ const {r,give,id,play,act,show,choose,reload}=game(6,true,true)
+ r.deck.push(...r.stash.splice(0))
+ give(0,'twins')
+ give(1,'alterNow','plusPlus')
+ give(2,'nope')
+ play(0,[0],id(1))
+ const [cardId,plusId]=show(1).hand.map(c=>c.id)
+ act(1,'alterNow',{match:r.match,cardId,plusId})
+ reload()
+ choose(2,'pass')
+ choose(2,'pass')
+ reload()
+ assert.equal(show(1).prompt.cards.length,4)
+ assert.deepEqual(show(0).prompt,{...show(1).prompt,readOnly:true})
+ assert.equal(show(2).prompt,null)
+})
+
 test('A queued Alter NOW follows the human who reserved it, even behind a bot and through a Nope window',()=>{
  const {r,give,play,show,act,id,reject,choose,reload}=pair(['see','alterNow','plusPlus'],3,true)
  // Deal before the reveal so taking a Nope cannot change the shown pile.
