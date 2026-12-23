@@ -1,5 +1,6 @@
 import type {GameDatabase} from './database.ts'
 import {boundEvents,checkHandIds} from './integrity.ts'
+import {entities,type Entity,type Team} from './entities.ts'
 import {enhancedCard,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
 import {view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
@@ -14,8 +15,12 @@ export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|
 const jobs=new Set('batDiscard claim recover block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
 const card=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
 const strings=(list:unknown)=>Array.isArray(list)&&list.every(x=>typeof x==='string')
-function validPrompt(j:Room['queue'][number],players:Seat[],seats:Set<string>){
- if(!jobs.has(j.type)||!seats.has(j.who)||j.to&&!seats.has(j.to)||j.aim&&!seats.has(j.aim))return false
+function validPrompt(j:Room['queue'][number],players:Entity[],owners:Set<string>){
+ if(!jobs.has(j.type)||!owners.has(j.who)||j.to&&!owners.has(j.to)||j.aim&&!owners.has(j.aim))return false
+ if(j.controller!==undefined){
+  const owner=players.find(p=>p.id===j.who)
+  if(!owner||!('members' in owner)||!owner.members.includes(j.controller))return false
+ }
  if((j.k!=null&&!card(j.k))||(j.seq!=null&&(!Array.isArray(j.seq)||!j.seq.every(card)))||
    (j.until!=null&&!Number.isFinite(j.until))||(j.v!=null&&typeof j.v!=='string')||
    [j.pass,j.eligible,j.seen,j.ids].some(list=>list!=null&&!strings(list))||
@@ -40,6 +45,79 @@ function validPrompt(j:Room['queue'][number],players:Seat[],seats:Set<string>){
   default:return true
  }
 }
+// No guest credentials, profiles, connection leases or personal statistics
+// belong in a team's saved state.
+const teamFields=new Set<string>([
+ 'id','members','activeMember','rotationIndex','hand','layout','layoutVersion','protection',
+ 'dead','cause','outTurn','cursed','curseUntilDraw','barking','hipBat','claim'
+] satisfies (keyof Team)[])
+function validSharedHand(t:Team){
+ if(!Array.isArray(t.hand)||!t.hand.every(c=>typeof c.id==='string'&&c.id&&card(c.k)&&(c.mark===undefined||typeof c.mark==='boolean'))||
+   !Array.isArray(t.protection)||!t.protection.every(card)||!strings(t.layout)||
+   !Number.isSafeInteger(t.layoutVersion)||t.layoutVersion<0)return false
+ // An empty layout uses physical hand order. Otherwise require a permutation.
+ const held=new Set(t.hand.map(c=>c.id))
+ return !t.layout.length||t.layout.length===t.hand.length&&t.layout.every(id=>held.delete(id))
+}
+function validTeams(r:Room,seats:Set<string>){
+ const teams=r.teams
+ if(!Array.isArray(teams)||!teams.length||teams.length*2>seats.size||r.phase==='lobby'||!r.match)return false
+ const remaining=new Set(seats),ids=new Set<string>()
+ for(const t of teams){
+  if(Object.keys(t).some(key=>!teamFields.has(key))||typeof t.id!=='string'||!t.id||seats.has(t.id)||ids.has(t.id)||!Array.isArray(t.members)||
+    ![2,3].includes(t.members.length)||!t.members.every(id=>remaining.delete(id))||
+    !t.members.includes(t.activeMember)||!Number.isSafeInteger(t.rotationIndex)||
+    t.rotationIndex<0||t.rotationIndex>=t.members.length)return false
+  ids.add(t.id)
+  if(!validSharedHand(t)||typeof t.dead!=='boolean'||t.cause!==null&&!card(t.cause)||
+    [t.cursed,t.curseUntilDraw,t.barking].some(x=>x!==undefined&&typeof x!=='boolean')||
+    t.outTurn!==undefined&&(!Number.isSafeInteger(t.outTurn)||t.outTurn<0))return false
+ }
+ // Empty seat defaults must never turn into a second hand or status store.
+ return r.players.every(p=>!('members' in p)&&!('protection' in p)&&(remaining.has(p.id)||
+  !p.hand.length&&p.dead===false&&p.cause===null&&
+  [p.layout,p.tower,p.claim,p.cursed,p.curseUntilDraw,p.barking,p.hipBat,p.outTurn].every(x=>x===undefined)))
+}
+function validOwnership(r:Room){
+ const seats=new Set(r.players.map(p=>p.id))
+ if(seats.size!==r.players.length||new Set(r.players.map(p=>p.guest)).size!==r.players.length||
+   !seats.has(r.host)||!r.players.some(p=>p.id===r.host&&!p.bot&&!p.away))return false
+ if(r.teams!==undefined&&!validTeams(r,seats))return false
+ const players=entities(r)
+ const owners=r.teams?new Set(players.map(p=>p.id)):seats
+ if(r.phase==='play'&&!owners.has(r.active))return false
+ if(!players.every(p=>(p.hipBat==null||!p.dead&&Number.isSafeInteger(p.hipBat)&&p.hipBat>0)&&
+   (!p.claim||owners.has(p.claim.by)&&card(p.claim.card)&&(p.claim.remaining==null||[1,2].includes(p.claim.remaining)))))return false
+ if(!r.queue.every(j=>validPrompt(j,players,owners))||
+   (r.shuffles&&!r.shuffles.every(q=>owners.has(q.who)&&typeof q.cardId==='string'&&
+    (q.plusId==null||typeof q.plusId==='string'&&!!q.plusId&&!!plusEffects[q.kind??'now']))))return false
+ if(r.teams){
+  for(const j of r.queue){
+   for(const ids of [j.pass,j.eligible,j.seen,Object.keys(j.auto??{})])if(ids?.some(id=>!owners.has(id)))return false
+  }
+  // Only one queued play per entity. Stale IDs may expire in drain, but
+  // an ID still held by another entity must never authorize a queued play.
+  const queued=new Set<string>()
+  for(const q of r.shuffles??[]){
+   if(queued.has(q.who)||q.target!==undefined&&!owners.has(q.target)||
+     players.some(p=>p.id!==q.who&&p.hand.some(c=>c.id===q.cardId||q.plusId!==undefined&&c.id===q.plusId)))return false
+   queued.add(q.who)
+  }
+ }
+ return true
+}
+export function serializeRoom(r:Room){
+ if(r.teams!==undefined){
+  if(!validOwnership(r))throw Error('Invalid team ownership')
+  // JSON would silently duplicate aliased piles, including face-only cards
+  // that have no hand IDs to check.
+  const piles=r.teams.flatMap(t=>[t.hand,t.layout,t.protection])
+  if(r.stash)piles.push(r.stash)
+  if(new Set(piles).size!==piles.length)throw Error('Shared team storage')
+  checkHandIds(r)
+ }
+ return JSON.stringify(r)
+}
 function decode(value:string|null,code:string){
  if(!value)return
  try{
@@ -60,21 +138,12 @@ function decode(value:string|null,code:string){
      indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=pile.length)))return
   }
   if(r.archaeologyClones?.some(i=>r.discard[i]!=='clone')||r.exposed?.some(i=>['up','implode'].includes(r.deck[i])))return
-  const seats=new Set(r.players.map(p=>p.id))
-  if(r.queue.length>64||(r.shuffles?.length??0)>capacity()||
-    new Set(r.players.map(p=>p.guest)).size!==r.players.length)return
-  if(seats.size!==r.players.length||!seats.has(r.host)||r.phase==='play'&&!seats.has(r.active)||
-    !r.players.some(p=>p.id===r.host&&!p.bot&&!p.away))return
+  if(r.queue.length>64||(r.shuffles?.length??0)>capacity())return
   if(!r.players.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.guest==='string'&&typeof p.bot==='boolean'&&
-    Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout))&&
-    (p.hipBat==null||!p.dead&&Number.isSafeInteger(p.hipBat)&&p.hipBat>0)&&
-    (!p.claim||seats.has(p.claim.by)&&card(p.claim.card)&&(p.claim.remaining==null||[1,2].includes(p.claim.remaining))))||!r.packs.every(p=>packList.includes(p))||
+    Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout)))||!validOwnership(r)||!r.packs.every(p=>packList.includes(p))||
     !r.deck.every(card)||!r.discard.every(card)||!r.choices.every(card)||(r.stash&&!r.stash.every(card))||
     !r.log.every(n=>typeof n.text==='string'&&(!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil)))||
-    !r.queue.every(j=>validPrompt(j,r.players,seats))||
     (r.chain&&!r.chain.every(l=>Number.isFinite(l.remaining)&&Number.isFinite(l.added)&&(!l.k||card(l.k))))||
-    (r.shuffles&&!r.shuffles.every(q=>seats.has(q.who)&&typeof q.cardId==='string'&&
-      (q.plusId==null||typeof q.plusId==='string'&&!!q.plusId&&!!plusEffects[q.kind??'now'])))||
     (r.cues&&!r.cues.every(c=>Number.isFinite(c.seq)&&(!c.k||card(c.k))))||
     (r.steals&&!r.steals.every(s=>card(s.card)))||
     (r.invites&&!r.invites.every(p=>typeof p.guest==='string'))||

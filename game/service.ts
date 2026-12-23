@@ -1,13 +1,14 @@
 import type {GameDatabase} from './database.ts'
+import {entityFor} from './entities.ts'
 import {inventory,assertInventory,checkHandIds,boundEvents} from './integrity.ts'
 import {digest} from './limits.ts'
 import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
-import {createRoom,uniquePups,apply,tick,id,Invalid,check,shiftClocks} from './engine.ts'
+import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shiftClocks} from './engine.ts'
 import {report} from './rounds.ts'
 import {capacity,cards,tags,idleCapMs,validRoomCode,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
-import {connected,expiresAt,ownsLease,playerView,presence,quarantine,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
+import {connected,expiresAt,ownsLease,playerView,presence,quarantine,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
 type Entry={match:string;review:string;finished:number;feedback:string|null;votes:string}
 function stored(raw:string){
@@ -138,7 +139,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    check(assignedCode&&!c.code,'Choose Create room from the home screen.')
    const r=createRoom(assignedCode,guest,c,now),state=presence()
    touch(r,state,r.players[0],c,now)
-   const json=JSON.stringify(r)
+   const json=serializeRoom(r)
    const result=await db.prepare(`INSERT OR IGNORE INTO rooms(code,stamp,data,checkpoint,touched,expires_at,presence)
      VALUES(?,?,?,?,?,?,?)`).bind(r.code,id(),json,json,now,expiresAt(r.phase,now),JSON.stringify(state)).run()
    if(!result.meta.changes)return send({error:'Room code in use.'},409)
@@ -164,6 +165,9 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     if(await quarantine(db,row,now))return broken()
     continue
    }
+   // A disabled ruleset is a valid save. Do not roll it back, advance a
+   // timer, issue a lease or serve a partial view through a fast path.
+   checkRoomEnabled(r)
    const state=presence(row)
    if(recovered){
     const result=await db.prepare('UPDATE rooms SET data=checkpoint,version=version+1,stamp=? WHERE code=? AND stamp=?')
@@ -225,7 +229,8 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    const disconnect=c.action==='disconnect'
    if(disconnect&&(!peer||peer.hidden))return send({disconnected:true})
-   const legacy=member?.hand.some(card=>!card.id)
+   const owner=member&&entityFor(r,member)
+   const legacy=owner?.hand.some(card=>!card.id)
    const repaired=uniquePups(r)
    if(repaired)r.step++
    const before=r.phase,previousHost=r.host
@@ -260,7 +265,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(c.action==='view'&&!enrolling&&!advanced&&!waking&&!legacy&&!repaired&&!transferred&&
       peer&&!peer.hidden&&peer.seq===(c.visibilitySeq??0)&&now-peer.at<heartbeat&&
       state.absent===previousAbsence){
-    const queued=r.shuffles?.find(x=>x.who===member!.id)?.cardId
+    const queued=r.shuffles?.find(x=>x.who===owner!.id)?.cardId
     return send((c.version==null||c.version===row.version)&&c.step===r.step&&(c.botTier??0)===(r.botTier??0)&&c.queuedShuffle===queued?
      {same:true,now,version:row.version,leaseEpoch:peer.epoch}:playerView(r,guest,state,now,row.version))
    }
@@ -277,7 +282,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const stamp=id()
    const at=Math.max(now,row.touched)
    const heartbeatOnly=(c.action==='view'||disconnect)&&!advanced&&!freeze&&!repaired&&!legacy&&!transferred&&row.checkpoint!=null
-   const data=heartbeatOnly?'':JSON.stringify(r)
+   const data=heartbeatOnly?'':serializeRoom(r)
    const writes=[heartbeatOnly?
     db.prepare('UPDATE rooms SET version=version+1,stamp=?,touched=?,expires_at=?,presence=? WHERE code=? AND stamp=?')
      .bind(stamp,at,expiresAt(r.phase,at),JSON.stringify(state),r.code,row.stamp):

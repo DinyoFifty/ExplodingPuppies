@@ -1150,6 +1150,38 @@ test('A restart restores the latest committed checkpoint, rejects unusable rooms
  await api(0,'create',{code,name:'Wrong'},400)
  assert.equal(sqlite.prepare('SELECT count(*) n FROM rooms').get().n,2)
 })
+test('Disabled Twins preserves team saves and individual directory entries without serving or advancing play',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(1,'join',{name:'Partner'})
+ const lobby=await api(2,'join',{name:'Rival'})
+ const members=lobby.players.slice(0,2).map(p=>p.id)
+ const id=crypto.randomUUID()
+ await api(0,'start',{teams:[{id,members}],active:id,twinsEnabled:true})
+ const r=state(),[a,b]=r.players
+ assert.equal(r.teams,undefined)
+ assert.equal(r.active,a.id)
+ const row=()=>sqlite.prepare('SELECT * FROM rooms WHERE code=?').get(code)
+ const directory=directorySeats(row())
+ assert.deepEqual(directory.map(s=>s.summary.name),['Host','Partner','Rival'])
+ const hand=[...a.hand,...b.hand]
+ a.hand=[];b.hand=[]
+ r.teams=[{id,members,activeMember:a.id,rotationIndex:0,hand,layout:hand.map(c=>c.id),
+  layoutVersion:0,protection:[],dead:false,cause:null}]
+ r.active=id
+ r.time=0 // A view would advance this overdue turn if the gate ran after tick.
+ const data=JSON.stringify(r)
+ sqlite.prepare('UPDATE rooms SET data=?,checkpoint=? WHERE code=?').run(data,data,code)
+ const before=row()
+ assert.deepEqual(directorySeats(before),directory)
+ for(const [i,action,body] of [[0,'view',{}],[1,'view',{step:r.step,version:before.version}],
+  [0,'play',{step:r.step,slots:[0]}],[2,'draw',{step:r.step}],[3,'spectate',{}]]){
+  const result=await api(i,action,body,400)
+  assert.match(result.error,/Twins/)
+  assert.deepEqual(Object.keys(result),['error'])
+ }
+ assert.deepEqual(row(),before)
+})
 test('Spectators receive the public turn, chain, discard and pending play, never seat-only data',async t=>{
  freshClock(t)
  code=(await api(0,'create',{name:'Host'})).code

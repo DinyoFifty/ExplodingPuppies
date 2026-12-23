@@ -658,3 +658,141 @@ test('Lobby counts follow confirmed setup revisions across the 44, 31, 40, 43 ha
  assert(acceptSnapshot(current,updated,true))
  assert.equal(count(updated),43)
 })
+
+async function teamRoom(){
+ const {createRoom,apply}=await import('../game/engine.ts')
+ const r=createRoom('ABCDEFG','guest0',{name:'Pup0'},0)
+ for(let i=1;i<6;i++)apply(r,'guest'+i,{action:'join',name:'Pup'+i,dog:i},i)
+ const ids=r.players.map(p=>p.id)
+ r.players[0].wins=3
+ r.players[4].played=2
+ r.players[1].hand=[{k:'see',id:'solo'}]
+ const pair={id:'pair',members:[ids[0],ids[4]],activeMember:ids[4],rotationIndex:1,
+  hand:[{id:'a',k:'defuse'},{id:'b',k:'skip'}],layout:['b','a'],layoutVersion:3,
+  protection:['favor'],dead:false,cause:null}
+ const trio={id:'trio',members:[ids[2],ids[3],ids[5]],activeMember:ids[2],rotationIndex:0,
+  hand:[{id:'c',k:'nope'}],layout:['c'],layoutVersion:0,protection:['attack','skip'],hipBat:2,dead:false,cause:null}
+ r.teams=[trio,pair]
+ r.phase='play'
+ r.match='round1'
+ r.active=pair.id
+ r.queue=[{type:'insert',who:pair.id,k:'boom',controller:ids[0]},{type:'end',who:trio.id}]
+ return r
+}
+test('Teams own one ordered hand and protection pool each while host and control stay individual',async()=>{
+ const {accessFor,entities}=await import('../game/entities.ts')
+ const {inventory}=await import('../game/integrity.ts')
+ const r=await teamRoom(),[trio,pair]=r.teams
+ const [host,solo,other,observer,active,last]=r.players.map(p=>accessFor(r,p.guest))
+ assert.deepEqual(entities(r),[pair,r.players[1],trio])
+ assert.deepEqual(inventory(r),{see:1,defuse:1,skip:2,nope:1,favor:1,attack:1,boom:1})
+ assert.equal(host.entity,active.entity)
+ assert.equal(host.entity,pair)
+ assert.equal(solo.entity,r.players[1])
+ assert.deepEqual([host.isHost,active.isHost,host.player.wins,active.player.played],[true,false,3,2])
+ assert.equal(host.pending,r.queue[0])
+ assert.equal(host.controls,true)
+ assert.equal(active.controls,false)
+ const before=structuredClone(trio)
+ host.entity.layout.reverse()
+ host.entity.layoutVersion++
+ host.entity.protection.pop()
+ assert.deepEqual(active.entity.layout,['a','b'])
+ assert.deepEqual(trio,before)
+ for(const peer of [other,observer,last]){
+  assert.equal(peer.entity,trio)
+  assert.equal(peer.controls,false)
+  assert.equal(peer.pending,undefined)
+ }
+ assert.equal(solo.pending,undefined)
+ assert.equal(accessFor(r,pair.id),undefined)
+ for(const flag of ['bot','away','removed']){
+  const seat=r.players[3]
+  seat[flag]=true
+  assert.equal(accessFor(r,seat.guest),undefined)
+  seat[flag]=false
+ }
+ r.queue.shift()
+ assert.equal(accessFor(r,'guest2').controls,true)
+ assert.equal(accessFor(r,'guest0').pending,undefined)
+ r.queue.shift()
+ assert.equal(accessFor(r,'guest4').controls,true)
+ assert.equal(accessFor(r,'guest0').controls,false)
+})
+test('Team snapshots preserve identities and reject conflicting membership, ownership and private state',async()=>{
+ const {serializeRoom,snapshot}=await import('../game/lifecycle.ts')
+ const r=await teamRoom(),checkpoint=serializeRoom(r)
+ const restore=data=>snapshot({code:r.code,data,checkpoint})
+ const saved=restore(checkpoint)
+ assert.equal(saved.recovered,false)
+ assert.deepEqual(saved.room,r)
+ assert.equal(serializeRoom(saved.room),checkpoint)
+ const aliased=structuredClone(r)
+ aliased.teams[0].protection=aliased.teams[1].protection
+ assert.throws(()=>serializeRoom(aliased),/Shared team storage/)
+ for(const corrupt of [
+  (t,p)=>{t.members[1]=p.members[0]},
+  t=>{t.members[1]='missing'},
+  t=>{t.members[1]=t.members[2]},
+  t=>{t.members.push(t.members[0])},
+  (t,p)=>{t.id=p.id},
+  t=>{t.guest='duplicate'},
+  (t,p,bad)=>{bad.players[0].guest=bad.players[4].guest},
+  (t,p)=>{t.activeMember=p.activeMember},
+  t=>{t.rotationIndex=3},
+  (t,p,bad)=>{bad.active=p.activeMember},
+  (t,p,bad)=>{bad.host=p.id},
+  (t,p,bad)=>{bad.queue[0].controller=t.activeMember},
+  (t,p,bad)=>{bad.queue[1].who=t.activeMember},
+  (t,p,bad)=>{bad.queue[0].seen=[t.activeMember]},
+  (t,p,bad)=>{bad.players[0].cursed=true},
+  (t,p,bad)=>{bad.players[4].layout=p.layout},
+  (t,p,bad)=>{bad.players[4].hand.push({id:'extra',k:'attack'})},
+  (t,p)=>{t.hand[0].id=t.layout[0]=p.hand[0].id},
+  t=>{t.protection.push('invalid')},
+  t=>{t.layoutVersion=-1},
+  (t,p)=>{p.layout=['a','a']}
+ ]){
+  const bad=structuredClone(r)
+  corrupt(...bad.teams,bad)
+  assert.throws(()=>serializeRoom(bad),/ownership|duplicate/i,String(corrupt))
+  const recovered=restore(JSON.stringify(bad))
+  assert(recovered.recovered,String(corrupt))
+  assert.deepEqual(recovered.room,r)
+ }
+})
+test('Team queues bind current card IDs, targets and steal slots to independent owners',async()=>{
+ const {serializeRoom,snapshot}=await import('../game/lifecycle.ts')
+ const r=await teamRoom(),[trio,pair]=r.teams
+ trio.hand=[{id:'c',k:'feed'},{id:'d',k:'plusPlus'}]
+ trio.layout=['d','c']
+ const solo=r.players[1]
+ solo.dead=true
+ solo.cause='boom'
+ const play={who:trio.id,cardId:'c',kind:'feed',target:solo.id,plusId:'d'}
+ r.shuffles=[play]
+ r.queue.push({type:'steal',who:trio.id,to:pair.id,ids:['1']})
+ const load=()=>snapshot({code:r.code,data:JSON.stringify(r)}).room
+ assert.equal(serializeRoom(load()),serializeRoom(r))
+ for(const change of [{who:pair.id},{target:pair.activeMember},{target:'missing'},{cardId:'a'},{plusId:'solo'}]){
+  r.shuffles=[{...play,...change}]
+  assert.equal(load(),undefined)
+ }
+ r.shuffles=[play,play]
+ assert.equal(load(),undefined)
+ r.shuffles=[play]
+ r.queue.at(-1).ids=['2']
+ assert.equal(load(),undefined)
+})
+test('Ordinary saved rooms retain their exact payload and independent seat ownership',async()=>{
+ const {serializeRoom,snapshot}=await import('../game/lifecycle.ts')
+ const {accessFor,entities}=await import('../game/entities.ts')
+ const {createRoom,apply}=await import('../game/engine.ts')
+ const r=createRoom('ABCDEFG','guest',{name:'Host'},123)
+ apply(r,'guest',{action:'bot'},124)
+ apply(r,'guest',{action:'start'},125)
+ const data=JSON.stringify(r),{room}=snapshot({code:r.code,data})
+ assert.equal(serializeRoom(room),data)
+ assert.equal(entities(room)[0],room.players[0])
+ assert.equal(accessFor(room,'guest').entity,room.players[0])
+})

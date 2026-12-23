@@ -1,4 +1,5 @@
 import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts'
+import {accessFor,twinsEnabled,type Team} from './entities.ts'
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,recoverable,removeDiscard} from './pile.ts'
@@ -6,12 +7,17 @@ import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} fro
 import {extraIds,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
-type Job={type:string;enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
+// One ordered queue for the table. The owner is an entity, an explicit
+// controller is an individual member of that entity.
+type Job={type:string;enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
 // Keep the original shuffles field so paused rooms can resume queued NOW plays.
 type NowRequest={plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
-export type Room=Table&{exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
+export type Room=Table&{teams?:Team[];exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
 export class Invalid extends Error {}
 export function check(value:unknown, why:string): asserts value {if(!value) throw new Invalid(why)}
+export function checkRoomEnabled(r:Room){
+ check(r.teams===undefined||twinsEnabled,'Twins is disabled for this room.')
+}
 const rand=(n:number)=>Math.floor(crypto.getRandomValues(new Uint32Array(1))[0]/4294967296*n)
 const pick=<T,>(a:T[]):T=>a[rand(a.length)]
 export const id=()=>crypto.randomUUID()
@@ -1233,6 +1239,7 @@ function botReady(r:Room,now:number,kind:'move'|'response',humanResponding=false
 // Progress is clocked by room polls. A compare-and-swap in the storage layer
 // allows only one client to advance a bot or time out the same decision.
 export function tick(r:Room,now:number){
+ checkRoomEnabled(r)
  if(r.phase!=='play'||r.pausedAt!=null)return false
  const j=r.queue[0],age=now-r.time
  const overdue=age>=6000
@@ -1302,6 +1309,7 @@ function configureExtras(r:Room,c:Command){
  r.extraPuppies={enabled:true,excluded:[...excluded]}
 }
 export function apply(r:Room,guest:string,c:Command,now:number){
+ checkRoomEnabled(r)
  const p=r.players.find(q=>q.guest===guest)
  if(c.action==='join'||c.action==='rejoin'){
    if(c.action==='rejoin')check(p&&!p.bot&&!p.removed&&!p.away,'This browser has no saved seat in this room.')
@@ -1408,6 +1416,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      r.step++;r.time=now
      return
    }
+   if(r.teams)check(accessFor(r,guest)?.controls,'Another player controls this action.')
    const pending=r.queue[0]
    if(c.action==='choose'&&pending?.until!=null){
     check(now<pending.until&&(c.window==null||pending.until===c.window),'That reaction window closed.')
@@ -1460,6 +1469,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
  measure(r,now);r.step++;r.time=now
 }
 export function view(r:Room,guest:string|null,now:number):View{
+ checkRoomEnabled(r)
  const p=guest===null?{...r.players[0],id:'',hand:[],layout:undefined,cursed:false}:r.players.find(x=>x.guest===guest&&!x.away)
  check(p,'Join this room first.')
  // Only listed fields are public. Adding a private property to Room or Seat

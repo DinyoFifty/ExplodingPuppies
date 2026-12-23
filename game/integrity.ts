@@ -1,4 +1,5 @@
 import type {Room} from './engine.ts'
+import {entities} from './entities.ts'
 import {cards,type Key} from './model.ts'
 
 // Piles store faces, not public IDs. IDs identify a single stay in a hand.
@@ -13,8 +14,9 @@ export function inventory(r:Room){
  }
  for(const pile of [r.deck,r.discard,r.stash??[]])for(const k of pile)add(k)
  if(r.barkSpent)add('bark',2)
- for(const p of r.players){
+ for(const p of entities(r)){
   for(const c of p.hand)add(c.k)
+  if('protection' in p)for(const k of p.protection)add(k)
   if(p.barking)add('bark')
   if(p.claim&&!p.claim.remaining)add(p.claim.card)
   if(p.cause&&p.dead){
@@ -34,7 +36,7 @@ export function assertInventory(r:Room,expected:ReturnType<typeof inventory>){
 }
 export function checkHandIds(r:Room,assign=false){
  const seen=new Set<string>()
- for(const p of r.players)for(const card of p.hand){
+ for(const p of entities(r))for(const card of p.hand){
   if(assign)card.id??=crypto.randomUUID()
   if(card.id==null)continue
   if(typeof card.id!=='string'||!card.id||seen.has(card.id))throw Error('Invalid or duplicate card ID')
