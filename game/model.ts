@@ -363,7 +363,7 @@ export function won(v:Pick<View,'teams'|'winner'>,id:string){
 }
 export type View=Table&{teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   revealed?:{at:number;k:Key}[];hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
-  risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;turnSeats?:number[];choices:Key[];focus:string;history:Key[]}
+  pausedWatch?:Prompt;risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;turnSeats?:number[];choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}
 export type Review={placement?:number;won?:boolean;curse?:boolean;size:number;people:number;revive:boolean;quick:boolean;turns:number;ms:number;peak:number;waits:WaitStats;held:Key[];played:Key[];pool:Key[]}
 export const tags={strong:'Too strong',rare:'Hard to use',frustrating:'Frustrating'} as const

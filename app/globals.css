@@ -15,6 +15,7 @@
 html,body{min-height:100%;margin:0;background:var(--table-edge) var(--table-dots)}
 button,input,select{font:inherit;color:inherit;outline-offset:4px}
 input,summary,select,[role=button]{touch-action:manipulation}
+input[type=range]:enabled{touch-action:pinch-zoom}
 button{background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;font-weight:900;transition:transform .11s var(--motion-ease);user-select:none}
 button:disabled{cursor:default}
 button:focus-visible,summary:focus-visible{outline:3px solid #ff7744;outline-offset:3px}

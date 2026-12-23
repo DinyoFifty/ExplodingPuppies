@@ -123,6 +123,26 @@ test('An inactive teammate can play Clairvoyance NOW once and cannot take over p
  reload()
 })
 
+test('Both teammates keep one unanswered Clairvoyance through a saved Nope window',()=>{
+ const g=pair(['watch'],6),{r,show,give,act,choose,take,reload}=g
+ draw(g,0)
+ r.deck.unshift(take('boom'))
+ give(2,'zombie');give(3,'watch');give(4,'nope')
+ act(2,'draw')
+ choose(2,show(2).prompt.options.find(o=>o.card==='zombie').v)
+ choose(3,'watch')
+ reload()
+ assert.equal(show(0).pausedWatch.kind,'watch')
+ assert.deepEqual(show(1).pausedWatch,show(0).pausedWatch)
+ assert.equal(show(4).pausedWatch,undefined)
+ choose(4,'pass')
+ choose(1,'watch')
+ assert.equal(show(0).pausedWatch,undefined)
+ assert.equal(show(1).pausedWatch,undefined)
+ choose(4,'pass')
+ assert.equal(show(2).prompt.kind,'insert')
+ reload()
+})
 test('Feed the Dead NOW validates the recipient and allows a noncontroller to choose the target',()=>{
  const {r,id,play,give,act,show,reject,choose,reload}=pair(['feed','skip'])
  r.players[3].dead=true

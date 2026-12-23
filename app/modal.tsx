@@ -2,6 +2,7 @@
 import {useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
+import {containDialogScroll} from './input'
 
 type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
 const layers:Layer[]=[]
@@ -101,30 +102,16 @@ export function Modal({title,close,children,dock,wide=false,priority=1,tableShee
   const board=root.closest('main.play')
   const layer:Layer={root,priority,tableSheet,scroll:0,dismiss:()=>dismiss.current?.()}
   if(!tracking)lock()
-  // Short sheets and the backdrop have no scroll range to contain a gesture.
-  const contain=(e:WheelEvent|TouchEvent)=>{
-   if(!e.cancelable||e.ctrlKey||('touches' in e&&e.touches.length!==1))return
-   // A near-edge touch can be retargeted to the panel from the backdrop.
-   if('touches' in e){
-    const {clientX,clientY}=e.touches[0]
-    if(document.elementFromPoint(clientX,clientY)===root)return e.preventDefault()
-   }
-   for(const node of e.composedPath()){
-    if(node===root)break
-    if(node instanceof HTMLElement&&node.scrollHeight>node.clientHeight&&getComputedStyle(node).overflowY==='auto')return
-   }
-   e.preventDefault()
-  }
   if(board){
-   root.addEventListener('wheel',contain,{passive:false})
-   root.addEventListener('touchmove',contain,{passive:false})
+   root.addEventListener('wheel',containDialogScroll,{passive:false})
+   root.addEventListener('touchmove',containDialogScroll,{passive:false})
   }else if(!tableSheet&&!restoreScroll)lockScroll()
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
   return()=>{
-   root.removeEventListener('wheel',contain)
-   root.removeEventListener('touchmove',contain)
+   root.removeEventListener('wheel',containDialogScroll)
+   root.removeEventListener('touchmove',containDialogScroll)
    layers.splice(layers.indexOf(layer),1)
    sync()
    queueMicrotask(()=>{

@@ -227,7 +227,9 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  const [minimized,minimize]=useState(false)
  const {order,depth,picked,setOrder,setPos,setPicked,syncing}=useDecisionEdit(r,m,send,busy)
  const pos=Number.isSafeInteger(depth)?Math.min(r.pile,Math.max(0,depth)):0
- const locked=busy||!!m.readOnly
+ const paused=m.kind==='watch'&&!!r.pausedWatch
+ const nope=paused&&r.prompt?.kind==='block'?<ReactionTray r={r} send={send} busy={busy}/>:null
+ const locked=busy||!!m.readOnly||paused
  const [query,search]=useState('')
  const asking=m.kind==='request',recover=m.kind==='recover'
  const term=cardSearch(query)
@@ -248,16 +250,17 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  function move(i:number,d:number){const x=order.slice();[x[i],x[i+d]]=[x[i+d],x[i]];setOrder(x)}
  const targets=m.kind==='revive'||m.kind==='target'
  if(minimized){
+  if(nope)return nope
   if(!reaction&&(r.prompt?.kind==='block'||r.prompt?.kind==='watch'))return null
   return <ResumeDecision title={m.title} resume={()=>minimize(false)}/>
  }
- return <Modal title={m.title} priority={reaction?3:2} tableSheet={reaction||m.kind==='dig'} close={()=>minimize(true)} wide={targets||m.options.length>4}>
+ return <Modal title={m.title} priority={reaction?3:2} tableSheet={reaction||m.kind==='dig'} dock={nope} close={()=>minimize(true)} wide={targets||m.options.length>4}>
   <div className="decision">
   <TurnStrip r={r}/>
   {m.readOnly?<Watching r={r} m={m}/>:
    teamOf(r,r.me)&&r.focus===r.me&&!reaction&&<strong role="status">You decide for your team</strong>}
-  <div className="row intro"><p>{awaitingPlacement?'You’ll see the position once your teammate places the card.':m.desc}</p>{!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
-  {barUntil!=null&&<Timebar key={barUntil} end={deadline(r,barUntil)}/>}
+  <div className="row intro"><p>{awaitingPlacement?'You’ll see the position once your teammate places the card.':m.desc}</p>{paused?<span className="clock" role="status">Paused</span>:!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
+  {paused?<div className="timebar"/>:barUntil!=null&&<Timebar key={barUntil} end={deadline(r,barUntil)}/>}
   {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
   {(sort||m.kind==='peek')&&<div className={m.previewUntil?'order botPreview':'order'}>{order.map((o,i)=>{
    const k=m.cards![o]
@@ -279,7 +282,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   {!(m.previewUntil&&m.kind==='peek')&&options.map((o,i)=>m.kind==='steal'||m.kind==='duel'?
    <PickerSlot key={o.v} option={o} kind={m.kind} busy={locked} choose={choose}/>:
    <button key={o.v} data-cue={o.v==='pass'?'pass':undefined} aria-label={o.dog===undefined?o.label+(o.quantity?' · '+o.quantity+' available':''):undefined}
-    aria-pressed={m.select?picked.includes(o.v):undefined} disabled={locked||!!m.select&&picked.length>=m.select&&!picked.includes(o.v)} onClick={()=>pickOption(o)} className={'option '+(o.v==='die'?'die':i===0&&m.options.length<=2?'gold':'')}>
+    aria-pressed={m.select?picked.includes(o.v):undefined} disabled={locked||!!m.select&&picked.length>=m.select&&!picked.includes(o.v)} onClick={()=>pickOption(o)} className={'option '+(o.v==='die'?'die':!paused&&i===0&&m.options.length<=2?'gold':'')}>
    {o.dog!==undefined?<PlayerLabel r={r} id={o.v} who={o.label} dog={o.dog}/>:<>{o.card&&<CardArt k={o.card}/>}<span>{o.label}{o.quantity&&<small> ×{o.quantity}</small>}</span>{picked.includes(o.v)&&<b>✓{picked.filter(x=>x===o.v).length}</b>}</>}
   </button>)}
   </div>
@@ -923,7 +926,8 @@ const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
  const {rack,indices,enabled,dragging,custom,onKey,announcement,reset,displaySorted,sortHand}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect,teamSession)
- const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'||r.prompt?.kind==='claim'
+ const response=r.pausedWatch??r.prompt
+ const reaction=response?.kind==='block'||response?.kind==='watch'||response?.kind==='claim'
  const flags=!sel.length||me.dead?partnerFlags(r):[]
  const tiles=indices.map(i=>{
   const {id,k,mark}=r.hand[i]
@@ -944,7 +948,7 @@ const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort
  const [suspended,hold]=useState(choice)
  if(!reaction&&(suspended?.kind!==choice?.kind||suspended?.until!==choice?.until))hold(choice)
  const decision=choice??(reaction?suspended:null)
- const showReaction=reaction&&(!!decision||!inspect&&!historyReaction&&(covered||tip||r.prompt?.kind==='watch'||r.prompt?.kind==='claim'))
+ const showReaction=reaction&&(!!decision||!inspect&&!historyReaction&&(covered||tip||response.kind==='watch'||response.kind==='claim'))
  const claim=active.claim
  const transfer=claim&&!r.waiting?(claim.remaining&&(claim.remaining>2||current)&&claim.remaining>1?claim.remaining+' draws → '+receiver(r,claim.by):
    (mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(r,claim.by)+', even if it explodes.'):''
@@ -1025,7 +1029,7 @@ const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort
   </div>
   {inspect&&<CardPreview r={r} send={send} busy={busy} card={inspect} close={()=>setInspect(null)}/>}
   {decision&&<Decision r={r} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until+(decision.draft?':'+r.step+':'+r.focus+':'+teamSession:'')}/>}
-  {showReaction&&r.prompt&&<Decision r={r} send={send} busy={busy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
+  {showReaction&&<Decision r={r} send={send} busy={busy} m={response} hand={indices} key={'reaction:'+(response.kind==='watch'?'watch':response.until)}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. When the top card is visible, risk reflects that card. A face-up Exploding or Imploding Puppy counts as a hazard.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
 })

@@ -271,8 +271,10 @@ export function validView(v:View){
     v.chain!=null&&(!Array.isArray(v.chain)||!v.chain.every(l=>l&&count(l.added)&&count(l.remaining)&&(l.k==null||card(l.k))))||
     v.cues!=null&&(!Array.isArray(v.cues)||!v.cues.every(c=>c&&count(c.seq)&&
      typeof c.from==='string'&&typeof c.to==='string'&&(c.k==null||card(c.k)))))return false
- const m=v.prompt
- if(m&&(typeof m.kind!=='string'||typeof m.title!=='string'||typeof m.desc!=='string'||
+ const watch=v.pausedWatch
+ if(watch!==undefined&&(v.spectator||watch?.kind!=='watch'||!v.pending||watch.until!==v.pending.until||
+    v.prompt&&v.prompt.kind!=='block'||!['watch','clone'].includes(v.pending.cards?.[0])))return false
+ for(const m of [v.prompt,watch])if(m&&(typeof m.kind!=='string'||typeof m.title!=='string'||typeof m.desc!=='string'||
     m.select!=null&&![1,2,3,4].includes(m.select)||!count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
     !m.options.every(o=>o&&(o.quantity==null||count(o.quantity)&&o.quantity>0)&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
     m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))||
@@ -281,6 +283,7 @@ export function validView(v:View){
     m.draft!==undefined&&(!v.turnSeats||!validDraft(m,m.draft,v.pile))))return false
  // A stale view must never offer a merger by imitation or put a spent
  // Twins back into play. Requests for a physical card in a hand are fine.
+ const m=v.prompt
  if(v.choices.includes('twins')||v.top==='twins'&&v.hand.some((c,i)=>c.k==='clone'&&v.legal[i])||
     (m?.kind==='wild'||m?.kind==='recover')&&m.options.some(o=>o.card==='twins'||o.v==='twins'))return false
  if([v.twinsBoost,v.twinsDiscard,v.godBoost].some(x=>x!==undefined&&typeof x!=='boolean')||

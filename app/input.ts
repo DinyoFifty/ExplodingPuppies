@@ -49,3 +49,21 @@ export function guardClicks(){
   at=now
  }
 }
+
+// Short sheets and the backdrop have no scroll range to contain a gesture.
+export function containDialogScroll(e:WheelEvent|TouchEvent){
+ const root=e.currentTarget
+ if(!e.cancelable||e.ctrlKey||('touches' in e&&e.touches.length!==1))return
+ if('touches' in e){
+  // The native slider owns the whole drag, even if a finger leaves its track.
+  if(e.target instanceof HTMLInputElement&&e.target.type==='range'&&!e.target.disabled)return
+  // A near-edge touch can be retargeted to the panel from the backdrop.
+  const {clientX,clientY}=e.touches[0]
+  if(document.elementFromPoint(clientX,clientY)===root)return e.preventDefault()
+ }
+ for(const node of e.composedPath()){
+  if(node===root)break
+  if(node instanceof HTMLElement&&node.scrollHeight>node.clientHeight&&getComputedStyle(node).overflowY==='auto')return
+ }
+ e.preventDefault()
+}

@@ -186,6 +186,26 @@ test('The host can still respond to a Nope window at every speed',()=>{
   assert.match(html,/class="timebar"/)
  }
 })
+test('Another Clairvoyance keeps the watch sheet open and only the current Nope controls active',()=>{
+ const now=Date.now(),until=now+10000
+ const pending={who:'a',name:'Clairvoyance NOW',cards:['watch'],n:0,until}
+ const watch={kind:'watch',title:'Watch the placement?',desc:'Bean used a Zombie Defuse.',until,
+  options:[{v:'watch',label:'Play Clairvoyance',card:'watch'},{v:'pass',label:'Pass'}]}
+ const block={kind:'block',title:'Play a Nope?',desc:'Scout played Clairvoyance NOW.',until,
+  options:[{v:'nope',label:'Nope',card:'nope'},{v:'pass',label:'Pass'}]}
+ for(const prompt of [null,block]){
+  const html=board({now,receivedAt:now,pausedWatch:watch,pending,prompt})
+  assert.match(html,/class="declared".*Scout.*Clairvoyance NOW/)
+  assert.equal(html.match(/<dialog /g)?.length,1)
+  assert.match(html,/aria-label="Watch the placement\?"/)
+  assert.match(html,/aria-label="Play Clairvoyance" disabled=""/)
+  assert.match(html,/aria-label="Pass" disabled=""/)
+  assert.equal(html.match(/class="reactionTray"/g)?.length??0,prompt?1:0)
+  if(prompt)assert.match(html,/class="reactionTray".*>Nope<\/button>/)
+ }
+ assert.doesNotMatch(board({now,receivedAt:now,prompt:watch}),/aria-label="Play Clairvoyance" disabled/)
+ assert.doesNotMatch(board({now,receivedAt:now,pending,prompt:null}),/Watch the placement/)
+})
 test('Reading game history keeps one Nope dock and the original auto-pass deadline',()=>{
  const now=Date.now(),until=now+10000
  const pending={who:'a',name:'Skip',cards:['skip'],n:0,until}

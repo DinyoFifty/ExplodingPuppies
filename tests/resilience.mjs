@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
-import {guardClicks,stopRepeat} from '../app/input.ts'
+import {containDialogScroll,guardClicks,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard} from '../app/home-keyboard.ts'
 import {preserveRoomScroll} from '../app/room-scroll.ts'
@@ -12,6 +12,24 @@ function env(){
  globalThis.window=new EventTarget()
  return async type=>{window.dispatchEvent(new Event(type));await Promise.resolve()}
 }
+test('Touch drags stay with an enabled placement slider even across the backdrop',t=>{
+ env()
+ const root={}
+ globalThis.HTMLInputElement=class {}
+ t.after(()=>{delete globalThis.HTMLInputElement})
+ document.elementFromPoint=()=>root
+ const slider=Object.assign(new HTMLInputElement(),{type:'range',disabled:false})
+ function canceled(target){
+  let blocked=false
+  containDialogScroll({currentTarget:root,target,cancelable:true,touches:[{clientX:10,clientY:20}],
+   preventDefault(){blocked=true}})
+  return blocked
+ }
+ assert.equal(canceled(slider),false)
+ slider.disabled=true
+ assert.equal(canceled(slider),true)
+ assert.equal(canceled(root),true)
+})
 test('Home reserves keyboard space without following Safari pan or scrolling the form',async()=>{
  const fire=env()
  const viewport=Object.assign(new EventTarget(),{height:635,offsetTop:0,scale:1})
@@ -645,6 +663,12 @@ test('Room reads reject malformed cards, counters, logs and placement bounds',as
  assert(validView(v))
  assert(validView({...v,schemaVersion:1}))
  assert(validView({...view(r,null,123),version:1}))
+ const pending={name:'Clairvoyance NOW',cards:['watch'],who:v.active,n:0,until:500}
+ const pausedWatch={kind:'watch',title:'Watch?',desc:'',options:[{v:'pass',label:'Pass'}],until:500}
+ assert(validView({...v,pending,pausedWatch}))
+ assert(!validView({...v,pausedWatch}))
+ assert(!validView({...v,pending,pausedWatch:{...pausedWatch,options:[null]}}))
+ assert(!validView({...view(r,null,123),version:1,pending,pausedWatch}))
  for(const delta of [{pile:-1},{discard:NaN},{debt:Infinity},{botTier:4},{combos:1},{quick:'true'},{packs:['bark','bark']},{cues:[null]},{log:[{}]},
   {schemaVersion:99},{layout:{}},{legal:[]},{legal:v.hand.map(()=>1)},{players:[v.players[0],v.players[0]]},
   {packs:['unknown']},{direction:0},{pending:{n:1,cards:[],until:123}},

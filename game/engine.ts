@@ -860,8 +860,7 @@ function decrementBat(p:Seat){
  if(!p.hipBat||p.hipBat<=1)delete p.hipBat
  else p.hipBat--
 }
-function prompt(r:Room,p:Seat):Prompt|null{
- const j=r.queue[0]
+function prompt(r:Room,p:Seat,j=r.queue[0]):Prompt|null{
  if(!j||obsolete(r,j))return null
  const make=(name:string,desc:string,options:Option[]=[],list?:Key[]):Prompt=>({kind:j.type,title:name,desc,options,cards:list,until:j.until||r.time+turnMs})
  const people=(a:Seat[])=>a.map(q=>({v:q.id,label:q.id===p.id?'You':q.name,dog:q.dog}))
@@ -1907,6 +1906,11 @@ export function view(r:Room,guest:string|null,now:number):View{
  const pending=j?.type==='block'?{who:j.playedBy??focus,target:j.aim&&displaySeat(r,j.aim),
   ...(j.twins&&{targets:j.twins}),...(j.twins?.[1]&&{secondTarget:j.twins[1]}),name:displayCards(j.v),cards:j.seq||[],n:j.n||0,
   last:j.n&&j.to?j.nopeBy??displaySeat(r,j.to):undefined,until:j.until!}:undefined
+ // A Nope suspends the underlying watch choice. Only show it to players
+ // still eligible to answer. Commands always use the front of the queue.
+ const next=r.queue[1]
+ const pausedWatch=guest!==null&&r.pausedAt==null&&j?.type==='block'&&j.k==='watch'&&next?.type==='watch'
+  ?prompt(r,p,{...next,until:j.until}):null
  const showTwins=twinsEnabled&&controls&&!p.cursed&&has(p,'twins')&&legal(r,p,'twins')
  const order=r.teams?{
   teams:r.teams.map(({id,members,activeMember,rotationIndex})=>({id,members:[...members],activeMember,rotationIndex})),
@@ -1920,6 +1924,7 @@ export function view(r:Room,guest:string|null,now:number):View{
    barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:r.teams&&q.claim?{...q.claim,by:displaySeat(r,q.claim.by)}:q.claim,
    ...(r.teams&&{placement:q.placement,deaths:person.deaths}),barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
   }),
+  ...(pausedWatch&&{pausedWatch}),
   ...(twinsEnabled&&godBoostEnabled(r)&&!p.cursed&&has(p,'god')?{godBoost:true}:{}),
   ...(showTwins?{twinsBoost:twinsTargets(r,p.id,1).length>0,twinsSizes:twinsSizes(r,p.id,3),twinsDiscard:discardOnlyTwins(r,p)}:{}),
   ...('members' in owner&&!p.cursed?{layoutVersion:owner.layoutVersion}:{}),
