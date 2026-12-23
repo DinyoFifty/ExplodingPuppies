@@ -157,9 +157,11 @@ test('A cursed noncontroller can try a blind NOW but cannot play a regular card 
 
 test('A queued Alter NOW follows the human who reserved it, even behind a bot and through a Nope window',()=>{
  const {r,give,play,show,act,id,reject,choose,reload}=pair(['see','alterNow','plusPlus'],3,true)
- play(0)
- botLeader({r,id})
+ // Deal before the reveal so taking a Nope cannot change the shown pile.
  give(2,'nope')
+ play(0)
+ choose(2,'pass')
+ botLeader({r,id})
  const {match}=r,[cardId,plusId]=show(1).hand.map(c=>c.id)
  act(1,'alterNow',{match,cardId,plusId})
  assert.equal(show(0).queuedShuffle,undefined)

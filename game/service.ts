@@ -5,7 +5,7 @@ import {digest} from './limits.ts'
 import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
 import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shiftClocks} from './engine.ts'
-import {report} from './rounds.ts'
+import {report,roundOutcome} from './rounds.ts'
 import {capacity,cards,tags,idleCapMs,validRoomCode,type TeamUpdate,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
 import {connected,expiresAt,ownsLease,playerView,presence,quarantine,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
@@ -16,6 +16,13 @@ function stored(raw:string){
 }
 const count=(n:number)=>Number.isSafeInteger(n)&&n>=0
 const card=(k:unknown):k is Key=>typeof k==='string'&&Object.hasOwn(cards,k)
+// Keep optional results out of older reports and never echo unchecked JSON.
+function resultFields(size:number,won:unknown,placement:unknown){
+ if(typeof won!=='boolean')return
+ if(typeof placement==='number'&&count(placement)&&placement>0&&placement<=size&&(placement===1)===won)
+  return {won,placement}
+ return {won}
+}
 function readReview(raw:string):Review|undefined{
  const data=stored(raw)
  if(!data||typeof data!=='object'||data.summaryOnly||
@@ -26,7 +33,7 @@ function readReview(raw:string):Review|undefined{
     ![held,played,pool].every(items=>Array.isArray(items)&&items.every(card))||!waits)return
  const {count:n,revived,ms:waitMs,longest,turns:waitTurns,active,plays}=waits
  if(![n,revived,waitMs,longest,waitTurns,active,plays].every(count)||revived>n||active>n)return
- return {size,people,revive,quick,curse,ms,turns,peak,held,played,pool,
+ return {size,people,revive,quick,curse,ms,turns,peak,held,played,pool,...resultFields(size,data.won,data.placement),
   waits:{count:n,revived,ms:waitMs,longest,turns:waitTurns,active,plays}}
 }
 function readRating(raw:string|null,pool:Key[]):Rating|undefined{
@@ -134,10 +141,12 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // per-guest index, independent of how many newer games were played.
    const [friends,solo,history]=await Promise.all([recent(db,guest,false),recent(db,guest,true),
     db.prepare(`SELECT match,finished,json_extract(review,'$.people') AS people,
+     json_type(review,'$.won') AS outcome,json_extract(review,'$.placement') AS placement,
      json_extract(review,'$.size') AS size,json_extract(review,'$.summaryOnly') AS summaryOnly,json_extract(review,'$.revive') AS revive
      FROM results WHERE guest=? AND finished>=0 AND CASE WHEN json_valid(review) THEN ${validSummary} END
-     ORDER BY finished DESC,match DESC`).bind(guest).all<{revive:number}>()])
-   return send({...lifetimeStats,history:history.results.map(g=>({...g,revive:!!g.revive})),
+     ORDER BY finished DESC,match DESC`).bind(guest).all<{revive:number;size:number;outcome:string|null;placement:unknown}>()])
+   return send({...lifetimeStats,history:history.results.map(({outcome,placement,...g})=>({...g,revive:!!g.revive,
+     ...resultFields(g.size,outcome==='true'?true:outcome==='false'?false:undefined,placement)})),
      recent:[...friends,...solo].sort((a,b)=>b.finished-a.finished)})
   }
   if(c.action==='create'){
@@ -340,10 +349,10 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(before==='play'&&r.phase==='end'){
     // A losing concurrent request cannot record results for its own alternative outcome.
     for(const p of r.players.filter(q=>!q.bot)){
-     const review=report(r,p)??{summaryOnly:true,size:r.players.length,
+     const review=report(r,p)??{...roundOutcome(r,p),summaryOnly:true,size:r.players.length,
       people:r.players.filter(q=>!q.bot).length,revive:r.revive}
      writes.push(db.prepare('INSERT OR IGNORE INTO results(guest,match,win,score,draws,blasts,tricks,review,finished) SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM rooms WHERE code=? AND stamp=?)')
-      .bind(p.guest,r.match,Number(r.winner===p.id),p.saves,p.draws,p.deaths,p.played,JSON.stringify({...review,schemaVersion:1}),now,r.code,stamp))
+      .bind(p.guest,r.match,Number(review.won??r.winner===p.id),p.saves,p.draws,p.deaths,p.played,JSON.stringify({...review,schemaVersion:1}),now,r.code,stamp))
     }
    }
    const [out]=await db.batch(writes)

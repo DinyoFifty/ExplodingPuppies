@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useLayoutEffect,useRef} from 'react'
 import {ChevronRight,Flame} from 'lucide-react'
-import {type Cue,type View,type Key,label} from '../game/model'
+import {type Cue,type View,type Key,label,won} from '../game/model'
 import {Back,CardArt,Face} from './ui'
 import type {GameAudio} from './audio'
 
@@ -34,7 +34,7 @@ export function soundChange(audio:GameAudio,prev:View|null,v:View){
  const prompt=v.prompt&&(!continued||prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
  const event=fresh?.find(c=>['save','out','revive','nope','shuffle'].includes(c.kind))??fresh?.[0]
  if(v.phase==='end'&&continued){
-  const result=!v.winner||v.spectator?[392,523,392]:v.me===v.winner?[392,523,659,784]:[349,262,196]
+  const result=!v.winner||v.spectator?[392,523,392]:won(v,v.me)?[392,523,659,784]:[349,262,196]
   audio.chime(event?.kind==='out'?[147,98,...result]:result)
  }else if(prompt?.kind==='danger')audio.chime([240,170,110])
  else if(prompt?.kind==='block'||prompt?.kind==='watch'){

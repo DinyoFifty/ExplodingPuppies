@@ -1,4 +1,4 @@
-import type {Stats,View} from '../game/model'
+import {won,type Stats,type View} from '../game/model.ts'
 import {read,save} from './identity.ts'
 import {decodeLocal,encodeLocal} from './storage.ts'
 
@@ -41,9 +41,9 @@ export function finishRound(id:string,local:Stats|null,v:View){
  const stored=readStats(id)
  if(stored?.matches.includes(v.match))return stored
  const base=stored&&stored.games>=(local?.games??0)?stored:local
- const result={games:(base?.games??0)+1,wins:(base?.wins??0)+Number(v.winner===v.me),
+ const result={games:(base?.games??0)+1,wins:(base?.wins??0)+Number(won(v,v.me)),
   saves:(base?.saves??0)+me.saves,draws:(base?.draws??0)+me.draws,
-  tricks:(base?.tricks??0)+me.played,deaths:base?.deaths??0}
+  tricks:(base?.tricks??0)+me.played,deaths:(base?.deaths??0)+(me.deaths??0)}
  if(!valid(result))return local
  save(key(id),encodeLocal({...result,matches:[v.match,...(stored?.matches??[])].slice(0,64)}))
  return result

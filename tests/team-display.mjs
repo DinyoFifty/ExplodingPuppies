@@ -1,0 +1,104 @@
+import {game,opponents} from './team-fixture.mjs'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createElement} from 'react'
+import {renderToStaticMarkup} from 'react-dom/server'
+import {tsImport} from 'tsx/esm/api'
+
+const {view}=await import('../game/engine.ts')
+const {Board,TeamRoster,Winner,Spectator,HistoryPanel,ReactionTray}=await tsImport('../app/play.tsx',import.meta.url)
+const render=(component,r)=>renderToStaticMarkup(createElement(component,{r:{...r,receivedAt:Date.now()}}))
+const count=(html,part)=>html.split(part).length-1
+const strip=html=>html.split('class="tableplayers"')[1].split('class="turnSlot"')[0]
+const text=html=>html.replace(/<[^>]*>/g,'')
+
+test('Two through five teammates share one chip per team, one clock and one hand, keeping host and controller distinct',()=>{
+ for(const size of [2,3,4,5]){
+  const {r,owner,id,deal,show}=opponents(size)
+  const team=owner(0)
+  deal(0,'attack','skip','favor')
+  team.activeMember=id(2)
+  team.rotationIndex=1
+  r.debt=3
+  r.untimed=false
+  const host=render(Board,show(0)),control=render(Board,show(2)),chips=strip(host)
+  assert.equal(count(chips,'playerchip '),12-2*size)
+  assert.equal(count(chips,'teamChip '),2)
+  assert.equal(count(chips,'class="teammate"'),2*size)
+  assert.equal(count(chips,'aria-label="Controller"'),2)
+  assert.equal(count(chips,'aria-label="Host"'),1)
+  assert(chips.split('data-spot="'+id(0)+'"')[1].split('class="teammate"')[0].includes('aria-label="Host"'))
+  assert(chips.split('data-spot="'+id(2)+'"')[1].split('class="teammate"')[0].includes('aria-label="Controller"'))
+  assert.equal(count(host,'class="clock '),1)
+  assert.equal(count(host,'data-card-id='),3)
+  assert.match(text(host),/Watching Pup 2 · Next /)
+  assert.match(text(host),/Shared hand 3/)
+  assert.match(text(control),/You control · Next /)
+  assert.match(text(control),/3 turns left/)
+  assert.match(host,/data-spot="pile" disabled/)
+  assert.doesNotMatch(control,/data-spot="pile" disabled/)
+  assert.equal(strip(control).split('class="teammate"')[1].includes('Pup 0'),true)
+ }
+})
+
+test('Three independent teams have separate indicators, names, shared protection, effects and claims',()=>{
+ const {r,play,give,id,show}=game(10)
+ for(const i of [0,1,2]){
+  give(i,'twins')
+  r.active=id(i)
+  play(i,[0],id(i+3))
+ }
+ const [a,b]=r.teams
+ a.protection.push('skip','skip','attack')
+ a.hipBat=5
+ b.claim={by:a.id,card:'take',remaining:4}
+ const chips=strip(render(Board,show(1)))
+ assert.equal(count(chips,'teamChip '),3)
+ assert.equal(new Set([...chips.matchAll(/--team:(#[a-f0-9]+)/g)].map(m=>m[1])).size,3)
+ const roster=text(render(TeamRoster,show(1)))
+ assert.equal(count(roster,'Tower of Power · 3 left'),1)
+ assert.equal(count(roster,'Hip Bat · 5 sequences left'),1)
+ assert.equal(count(roster,'Next 4 draws go to Team A'),1)
+ assert.match(text(render(Board,show(1))),/Next 4 draws → Team A/)
+ const spectator=render(Spectator,view(r,null,r.time))
+ assert.equal(count(spectator,'class="teamRoster"'),7)
+ assert(!spectator.includes('data-card-id='))
+ assert.equal(count(spectator,'aria-label="Host"'),1)
+})
+
+test('A team prompt separates the assigned decision from watching, reaction and public target controls',()=>{
+ const {r,show,deal,owner,id}=opponents(3)
+ deal(1,'skip','attack')
+ const shared={...show(0),focus:id(2),prompt:{kind:'order',title:'Alter',desc:'Reorder',cards:['attack','skip'],options:[],until:r.time+3000}}
+ const watch=render(Board,{...shared,prompt:{...shared.prompt,readOnly:true}})
+ assert.match(text(watch),/Watching Pup 2 decide/)
+ assert.doesNotMatch(watch,/Confirm order/)
+ assert.match(text(render(Board,{...shared,me:id(2)})),/You decide for your team/)
+ const target={kind:'target',title:'Favor',desc:'Choose a rival',options:[{v:owner(1).id,label:'Pup 1',dog:1}]}
+ assert.match(text(render(Board,{...shared,prompt:target})),/Team A · Pup 1With Pup 3 · Pup 52 cards/)
+ const prompt={kind:'block',title:'Nope?',desc:'A move',until:123,options:[{label:'Pass',v:'pass'}]}
+ assert.match(render(ReactionTray,{...shared,prompt}),/First team response counts/)
+ const next=show(0)
+ next.players[2].connected=false
+ assert.match(text(render(Board,next)),/You control · Next Pup 4/)
+})
+
+test('Team wins and placement credit each member while private history names the individual actor',()=>{
+ const {r,show,id,owner}=opponents(2)
+ const seat=show(2)
+ const steal={kind:'two',seq:1,turn:2,card:'skip',by:id(0),from:id(1),mine:true,result:'hand'}
+ assert.match(text(render(HistoryPanel,{...seat,steals:[steal]})),/Pup 0 took Skip from Pup 1/)
+ assert.match(text(render(HistoryPanel,{...show(3),steals:[{...steal,mine:false}]})),/Pup 0 took your team’s Skip/)
+ r.phase='end'
+ r.winner=owner(0).id
+ owner(0).placement=1
+ owner(1).placement=2
+ const winner=render(Winner,show(2))
+ assert.match(text(winner),/Your team wins!/)
+ assert.equal(count(winner,'#1 · Team B'),2)
+ assert.equal(count(winner,'#2 · Team A'),2)
+ assert(!winner.includes('Back to lobby'))
+ assert(render(Winner,show(0)).includes('Back to lobby'))
+ assert.match(text(render(Winner,show(1))),/Team B wins!/)
+ assert.match(text(render(Spectator,view(r,null,r.time))),/Team B won/)
+})

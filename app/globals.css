@@ -976,6 +976,56 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}
 .tableplayers::-webkit-scrollbar,.links::-webkit-scrollbar{display:none}
 .playerchip{height:80px;transition:none}
+.teamAvatar{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:50%;background:var(--team);border:2px solid var(--ink);box-shadow:0 0 0 1px var(--team);padding:1px;line-height:0}
+.teamAvatar .pup{width:34px}
+.teamAvatar svg.teamHost,.teamAvatar svg.teamControl{position:absolute;width:16px;height:16px}
+.teamAvatar svg.teamHost{top:-7px;right:-4px;color:var(--gold);stroke:var(--ink);stroke-width:2.2px}
+.teamAvatar svg.teamControl{bottom:-3px;left:-4px;color:var(--ink);background:white;border:1px solid var(--ink);border-radius:50%;padding:2px}
+.teamChip{padding-inline:9px;gap:4px;justify-content:start;max-width:100%}
+.teamChip .teammate{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;justify-items:center;gap:3px;width:66px}
+.teamChip .teammate strong{max-width:100%;font-size:.85rem;white-space:nowrap}
+.teamSummary{display:grid;gap:3px;justify-items:start;margin-right:3px;flex:none}
+.teamSummary b,.teamStatus b{display:inline-block;background:var(--team);color:var(--ink);border-radius:7px;font:400 1rem/1 var(--display);padding:4px 7px;white-space:nowrap}
+.teamSummary small{font-size:.79rem;gap:2px}
+.teamSummary small:empty{display:none}
+.teamSummary small:last-child{max-width:70px;overflow:hidden}
+.teamSummary :is(.cardArt,.back){width:12px;border-width:1px;box-shadow:none}
+.teamStatus{width:100%;text-align:left;justify-content:start;border-radius:10px;background:var(--hud-fallback);padding:7px 10px;font-size:.91rem;margin-top:5px;overflow-wrap:anywhere}
+.teamStatus strong{color:var(--team)}
+.teamStatus small{display:block;color:var(--cream);font-weight:750}
+.teamStatus>svg{margin-left:auto;flex:none}
+.teamRoster{border-left:5px solid var(--team,#99afa6);padding:5px 0 5px 12px;margin:10px 0 15px;text-align:left;overflow-wrap:anywhere}
+.teamRoster .playerline>div{flex:1}
+.teamRoster .playerline small,.results strong small{display:block;color:var(--teal)}
+.teamRoster .playerline>b{font-size:.84rem}
+.teamRoster .playerline:last-child{border-bottom:none}
+.teamWin{display:flex;justify-content:center;gap:7px;margin:12px 0 16px}
+.teamWin .teamAvatar .pup{width:clamp(30px,10vw,64px)}
+.teamWin .teamAvatar svg.teamHost{width:24px;height:24px;top:-12px}
+.results .teamAvatar .pup{width:26px}
+.playerLabel .targetMembers{display:block;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:640px){
+ .teamChip .teammate{width:44px}
+ .teamChip .teammate strong{font-size:.77rem}
+ .teamChip .teamAvatar .pup{width:28px}
+ .teamSummary b,.teamStatus b{font-size:.89rem;padding:4px 5px}
+ .teamStatus{font-size:.85rem;padding:6px}
+ .teamStatus small{font-size:.78rem}
+ .teamRoster{padding-left:7px}
+ .teamRoster .playerline{gap:6px}
+ .stackPreview .selectedInfo{display:grid;grid-template-columns:1fr auto}
+ .stackPreview .explain{grid-column:1/-1;grid-row:2}
+ .stackPreview .explain h3{display:inline;margin-right:6px}
+ .stackPreview .explain p{display:inline}
+ .stackPreview .explain small{display:block}
+ .stackPreview .actrow :is(select,.big){font-size:1rem}
+}
+@media(max-width:360px){
+ .teamChip{gap:2px;padding-inline:6px}
+ .turnTeam{display:none}
+ .teamChip .teamAvatar .pup{width:25px}
+ .teamResults>div b,.teamResults strong small{font-size:.76rem}
+}
 .chipEffects{display:flex;align-items:center;gap:5px}
 .chipEffects .powers{margin-top:1px;white-space:nowrap}
 /* Keep the scroll range stable while the reaction and turn banners swap. */

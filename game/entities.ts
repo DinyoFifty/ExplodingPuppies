@@ -7,7 +7,7 @@ export {twinsEnabled} from './model.ts'
 // state. Membership, in rotation order, is the sole seat-to-team index.
 // The first member anchors table position even when another member controls
 // play. The rotation cursor survives a temporary change of controller.
-export type Team=Pick<Seat,'id'|'hand'|'dead'|'cause'|'outTurn'|'cursed'|'curseUntilDraw'|'hipBat'|'barking'|'claim'>&{
+export type Team=Pick<Seat,'id'|'hand'|'dead'|'cause'|'outTurn'|'placement'|'cursed'|'curseUntilDraw'|'hipBat'|'barking'|'claim'>&{
  members:[string,string,...string[]]
  activeMember:string
  rotationIndex:number
@@ -94,7 +94,7 @@ export function queuedFor(r:Room,member:Seat){
 // Existing rules operate on one seat per turn position. A team uses the
 // controlling player's identity and counters, but writes cards and status
 // directly to the team. No projected seat is serialized or sent to clients.
-const shared=new Set<PropertyKey>(['id','hand','layout','dead','cause','outTurn','cursed','curseUntilDraw','hipBat','barking','claim'])
+const shared=new Set<PropertyKey>(['id','hand','layout','dead','cause','outTurn','placement','cursed','curseUntilDraw','hipBat','barking','claim'])
 const projections=new WeakMap<Team,WeakMap<Seat,Seat>>()
 const identities=new WeakMap<Seat,Seat>()
 export const individual=(actor:Seat)=>identities.get(actor)??actor

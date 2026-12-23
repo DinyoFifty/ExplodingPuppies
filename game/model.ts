@@ -36,9 +36,9 @@ export const extraCards={
  hipBat:{name:'Hip Bat',copies:(n:number)=>n<4?1:n<7?2:3,
   desc:'A living rival discards one card at the start of their next three turn sequences. Consecutive turns count once. More bats extend the effect.'},
  plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
-  desc:'Play with a compatible card to increase its effect by one. A Nope cancels both. You can’t boost Clone, pairs or triples.'},
+  desc:twinsEnabled?'Stack up to two Plus Plus cards and God Dog with a compatible card. Each adds one. A Nope cancels the whole play. Clone, pairs and triples can’t be boosted.':'Play with a compatible card to increase its effect by one. A Nope cancels both. You can’t boost Clone, pairs or triples.'},
  twins:{name:'Twins',copies:(n:number)=>n<3?0:n<6?1:n<9?2:3,
-  desc:'Join a living solo player and share one hand. Plus Plus lets you choose two. Clone and God Dog can’t copy Twins. Discarded Twins stay out of play, even with Amateur Archaeology.'}
+  desc:twinsEnabled?'Join another living solo player and share one hand. Each boost lets you invite one more, up to five teammates including you. Only a real Twins can start a team. With Special combos, two Twins or Twins and Clone can steal instead. Discarded Twins stay out of play.':'Join a living solo player and share one hand. Plus Plus lets you choose two. Clone and God Dog can’t copy Twins. Discarded Twins stay out of play, even with Amateur Archaeology.'}
 }
 export type ExtraId=keyof typeof extraCards
 export const extraIds=Object.keys(extraCards) as ExtraId[]
@@ -96,7 +96,7 @@ export const cards={
  grave:entry('Grave Robber','Every dead player with cards puts one into the draw pile. Shuffle it. Requires a dead player.',1,7),
  watch:entry('Clairvoyance NOW','After someone plays a Zombie Defuse, watch their secret placements. Dead players can watch too.',3,5),
  arm:entry('Armageddon','Set God Dog and Devil Dog face down for a duel. Your rival keeps or swaps. Ends one turn without drawing.',0,3),
- god:entry('God Dog','Imitate an eligible card, except Nope or Twins. Can save you or complete a match. Returns to the mat after use. Its back is visible.',4,4),
+ god:entry('God Dog',twinsEnabled?'Imitate an eligible card, save yourself or complete a match. With Plus Plus enabled, add one boost. Can’t copy Nope or Twins. Returns to the mat after use. Its back is visible.':'Imitate an eligible card, except Nope or Twins. Can save you or complete a match. Returns to the mat after use. Its back is visible.',4,4),
  devil:entry('Devil Dog','The loser of Armageddon must use a save or die. Devil Dog returns to the mat, never the draw pile.',0,1),
  feral:entry('Feral Dog','Wild only for matching dog cards. Play with a dog card as a pair or a triple.',5,0),
  implode:entry('Imploding Puppy','First draw, secretly put it back face up. A face-up draw kills immediately. No Defuse, Nope or Streaking Puppy can prevent it.',2,1),
@@ -118,7 +118,7 @@ export type Key=keyof typeof cards
 // The amount is per contributor, per dead player, or per play as described.
 const boost=(amount:number,desc:string)=>({amount,desc})
 export const plusEffects:Partial<Record<Key,ReturnType<typeof boost>>>={
- ...(twinsEnabled?{twins:boost(2,'Choose two other living solo players to form a team of three.')}:{}),
+ ...(twinsEnabled?{twins:boost(2,'Invite up to one extra living solo player per boost. Choose a team of two to five, including you. All boosts are spent.')}:{}),
  attack:boost(3,'Pass three turns plus outstanding attack turns.'),
  self:boost(3,'Assign three turns plus outstanding attack turns.'),
  reverse2:boost(3,'Reverse play and pass three turns plus outstanding attack turns.'),
@@ -289,7 +289,7 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
 }
 export type Cue={seq:number;from:string;to:string;k?:Key;kind:'move'|'play'|'nope'|'save'|'out'|'revive'|'shuffle'}
 export type Link={by?:string;to:string;k?:Key;added:number;remaining:number}
-export type Player={connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;hipBat?:number;claim?:{by:string;card:Key;remaining?:number;playedAt?:number}}
+export type Player={placement?:number;deaths?:number;connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;hipBat?:number;claim?:{by:string;card:Key;remaining?:number;playedAt?:number}}
 // The room clock gates each bot decision. Polls only wake the clock.
 // Wire values 1 and 2 are the same Fast speed for saved rooms and older clients.
 // Keep Ultra on value 3 so older tabs still recognize its animation budget.
@@ -337,16 +337,23 @@ export type Draft={revision:number;order?:number[];v?:string}
 export type TeamUpdate={match:string;step:number;base:number;version:number;layout?:string[];layoutVersion?:number;draft?:Draft}
 export type Prompt={readOnly?:boolean;draft?:Draft;select?:number;kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
 export type Note={text:string;key?:Key;seq:number;revealUntil?:number;placement?:{slot:number;total:number;watch:boolean}}
-export type Steal={seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
-export type View=Table&{godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
+export type Steal={mine?:boolean;actor?:string;victim?:string;seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
+export type TeamView={id:string;members:string[];activeMember:string;rotationIndex:number}
+export function teamOf(v:Pick<View,'teams'>,id:string){
+ return v.teams?.find(t=>t.id===id||t.members.includes(id))
+}
+export function won(v:Pick<View,'teams'|'winner'>,id:string){
+ return !!id&&!!v.winner&&(id===v.winner||teamOf(v,v.winner)?.members.includes(id)===true)
+}
+export type View=Table&{teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   revealed?:{at:number;k:Key}[];hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
   risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;turnSeats?:number[];choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}
-export type Review={curse?:boolean;size:number;people:number;revive:boolean;quick:boolean;turns:number;ms:number;peak:number;waits:WaitStats;held:Key[];played:Key[];pool:Key[]}
+export type Review={placement?:number;won?:boolean;curse?:boolean;size:number;people:number;revive:boolean;quick:boolean;turns:number;ms:number;peak:number;waits:WaitStats;held:Key[];played:Key[];pool:Key[]}
 export const tags={strong:'Too strong',rare:'Hard to use',frustrating:'Frustrating'} as const
 export type Rating={card:Key;tag:keyof typeof tags}
 export type Recent=Review&{match:string;finished:number;mine?:Rating;ratings:Rating[]}
-export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{summaryOnly?:boolean}
+export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{placement?:number;won?:boolean;summaryOnly?:boolean}
 export type Stats={history?:RoundSummary[];recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
 export type SavedRoom={leaseEpoch?:number;sleeping?:boolean}&Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
 export type Command={teamSize?:number;boost?:boolean;plusIds?:string[];sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}

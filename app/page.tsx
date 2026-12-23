@@ -3,11 +3,11 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
-import {botPace,normalizeCode,twinsEnabled,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
-import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,CardSet,Back,Share,Paused,ExitOptions} from './ui'
+import {botPace,normalizeCode,twinsEnabled,type View,type Command,type Stats,type Recent,type SavedRoom} from '../game/model'
+import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,CardSet,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {soundChange} from './effects'
-import {Board,Spectator,Reveals,HistoryPanel,ReactionTray,Winner,outFor,type ReceivedView} from './play'
+import {Board,Spectator,Reveals,HistoryPanel,ReactionTray,Winner,TeamRoster,type ReceivedView} from './play'
 import {Preferences} from './preferences'
 import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
 import {PreferenceStore} from './preference-store'
@@ -776,15 +776,7 @@ function Game(){
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {r&&historyOpen&&<HistoryPanel r={r} section={modal} key={r.match}/>}
-   {r&&modal==='players'&&r.players.map(p=><div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins</small>
-    {p.god&&<small className="historyRow"><Back kind="god"/>God Dog</small>}
-    {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
-    {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left{p.dead?' · Inactive':''}</small>}
-    {!!p.hipBat&&<small className="historyRow"><CardArt k="hipBat"/>Hip Bat · {p.hipBat} sequences left</small>}
-    {p.claim&&<small className="historyRow"><CardArt k="take"/>{p.claim.remaining===2?'Next two draws go':'Next draw goes'} to {p.claim.by===r.me?'you':r.players.find(q=>q.id===p.claim?.by)?.name}</small>}
-    {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up{p.dead?' · Inactive':''}</small>}
-    {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
-    {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}
+   {r&&modal==='players'&&<TeamRoster r={r}/>}
   </Modal>}
   {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
   {(disconnected||r&&!exhausted&&(error||offline||waking||serverNotice))&&<div className="toast" role="status">

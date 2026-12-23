@@ -86,6 +86,8 @@ function validBoost(r:Room,j:Job,players:Entity[]){
 function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeof registered){
  if(!jobs.has(j.type)||!owners.has(j.who)||j.to&&!owners.has(j.to)||j.aim&&!owners.has(j.aim))return false
  if(j.draft!==undefined&&!validSavedDraft(r,j))return false
+ if(j.playedBy!==undefined&&(j.type!=='block'||!r.teams?.some(t=>t.id===j.who&&t.members.includes(j.playedBy!))))return false
+ if(j.nopeBy!==undefined&&(j.type!=='block'||!j.n||!r.teams?.some(t=>t.id===j.to&&t.members.includes(j.nopeBy!))))return false
  if(j.controller!==undefined){
   const owner=players.find(p=>p.id===j.who)
   if(!owner||!('members' in owner)||!owner.members.includes(j.controller))return false
@@ -108,12 +110,21 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
   case 'batDiscard':return j.k==='hipBat'
   case 'recover':return j.k==='archaeology'
   case 'block':case 'watch':return !!j.pass
-  case 'peek':case 'order':return !!j.k&&!!j.seq&&j.seq.length<=8&&(j.type!=='peek'||j.k!=='share'||!!j.to)
+  // Even before the first preview, a restored reveal must still describe
+  // this pile. Never let an old arrangement reorder a different set of cards.
+  case 'peek':case 'order':return !!j.k&&!!j.seq&&j.seq.length<=8&&(j.type!=='peek'||j.k!=='share'||!!j.to)&&
+   (!r.teams&&(r.deckVersion??0)<13||j.seq.length>0&&j.seq.every((k,i)=>k===r.deck[i]))
   case 'wild':return !!j.ids
   case 'request':case 'deal':case 'duel':return !!j.to
   case 'steal':{
    const target=players.find(p=>p.id===j.to)
-   return !!target&&!!j.ids&&j.ids.every(id=>!!target.hand[Number(id)])
+   if(!target||!j.ids)return false
+   // Legacy offers could contain a subset of the target's hand.
+   if((r.deckVersion??0)>=13){
+    const slots=new Set(target.hand.map((_,i)=>String(i)))
+    return j.ids.length===slots.size&&j.ids.every(id=>slots.delete(id))
+   }
+   return j.ids.every(id=>!!target.hand[Number(id)])
   }
   case 'give':return !!j.k&&(j.k!=='feed'||!!j.to)
   case 'insert':case 'danger':return !!j.k
@@ -124,7 +135,7 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
 // belong in a team's saved state.
 const teamFields=new Set<string>([
  'id','members','activeMember','rotationIndex','botSince','hand','layout','layoutVersion','protection',
- 'dead','cause','outTurn','cursed','curseUntilDraw','barking','extraBarking','hipBat','claim','inheritedClaims'
+ 'dead','cause','outTurn','placement','cursed','curseUntilDraw','barking','extraBarking','hipBat','claim','inheritedClaims'
 ] satisfies (keyof Team)[])
 function validSharedHand(t:Team,card:typeof registered){
  if(!Array.isArray(t.hand)||!t.hand.every(c=>typeof c.id==='string'&&c.id&&card(c.k)&&(c.mark===undefined||typeof c.mark==='boolean'))||
@@ -152,7 +163,7 @@ function validTeams(r:Room,seats:Set<string>,card:typeof registered){
  // Empty seat defaults must never turn into a second hand or status store.
  return r.players.every(p=>!('members' in p)&&!('protection' in p)&&!('inheritedClaims' in p)&&!('extraBarking' in p)&&(remaining.has(p.id)||
   !p.hand.length&&p.dead===false&&p.cause===null&&
-  [p.layout,p.tower,p.claim,p.cursed,p.curseUntilDraw,p.barking,p.hipBat,p.outTurn].every(x=>x===undefined)))
+  [p.layout,p.tower,p.claim,p.cursed,p.curseUntilDraw,p.barking,p.hipBat,p.outTurn,p.placement].every(x=>x===undefined)))
 }
 function validReservations(r:Room,players:Entity[],owners:Set<string>){
  // A merge can preserve one reservation per original member. A card ID
@@ -165,6 +176,7 @@ function validReservations(r:Room,players:Entity[],owners:Set<string>){
     q.controller!==undefined&&(!('members' in owner)||!owner.members.includes(q.controller))||
     !q.controller&&requests.some(other=>other.who===q.who&&other.controller!==undefined))return false
   queued.add(controller)
+  if((r.deckVersion??0)>=13&&!owner.hand.some(c=>c.id===q.cardId&&c.k===base))return false
   if(q.plusId!==undefined&&(q.plusIds!==undefined||typeof q.plusId!=='string'||!q.plusId||!plusEffects[base]))return false
   if(q.plusIds!==undefined&&(!strings(q.plusIds)||!q.plusIds.length||q.plusIds.length>3||!godBoostEnabled(r)))return false
   const ids=[...(q.plusIds??(q.plusId?[q.plusId]:[])),q.cardId]
@@ -179,6 +191,22 @@ function validReservations(r:Room,players:Entity[],owners:Set<string>){
  }
  return true
 }
+function validPlacements(r:Room,players:Entity[]){
+ const final=!!r.teams&&r.phase==='end'&&!!r.winner
+ if(final&&!players.some(p=>p.id===r.winner&&!p.dead))return false
+ const assigned=new Set<number>()
+ for(const p of players){
+  const rank=p.placement
+  if(rank===undefined)continue // Older saves predate recorded placement.
+  // During play a revival can repeat an elimination rank and a later
+  // merger can reduce the number of remaining positions.
+  if(r.phase==='lobby'||!Number.isSafeInteger(rank)||rank>(final?players.length:r.players.length))return false
+  if(p.dead?rank<2:!final||p.id!==r.winner||rank!==1)return false
+  if(final&&assigned.has(rank))return false
+  if(final)assigned.add(rank)
+ }
+ return !assigned.size||assigned.size===players.length
+}
 function validOwnership(r:Room){
  const card=cardCheck(r)
  const seats=new Set(r.players.map(p=>p.id))
@@ -188,6 +216,7 @@ function validOwnership(r:Room){
  if(r.teamTurnAt!==undefined&&(!Number.isFinite(r.teamTurnAt)||r.teamTurnAt>r.time||
     !r.teams?.some(t=>t.id===r.active)))return false
  const players=entities(r)
+ if(!validPlacements(r,players))return false
  const owners=r.teams?new Set(players.map(p=>p.id)):seats
  if((r.retiredBoom!==undefined||r.teams&&(r.deckVersion??0)>=13)&&r.retiredBoom!==seats.size-owners.size)return false
  if((r.deckVersion??0)>=13&&r.phase!=='lobby'){

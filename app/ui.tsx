@@ -7,7 +7,7 @@ import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
-import {extraCards,extraPreview,plusEffects,type ExtraId} from '../game/model'
+import {extraCards,extraPreview,plusAmount,plusEffects,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
@@ -282,12 +282,20 @@ export function DeckList({r}:{r:View}){
  const keys=(Object.keys(pool) as Key[]).filter(k=>pool[k]!>0)
  const total=Object.values(pool).reduce((s,q)=>s+q,0)
  const reserve=pool.tower?towerSize:0
+ const boosts=twinsEnabled&&(r.phase==='lobby'||(r.deckVersion??0)>=13)&&pool.plusPlus?Math.min(2,pool.plusPlus)+Number(r.packs.includes('good')):0
+ const maxTeam=Math.min(n-1,boosts+2)
  return <><div className="subtitle">{n} players · {total} cards · {total-8*n-reserve} in the draw pile{r.quick?' before the quick cut':''}</div>
  <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {r.quick?'Quick mode cuts about a third of the remaining safe cards. ':''}Tap a card to see its effect.</p>
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
  <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p>
-  {k==='plusPlus'&&<ul className="compatible">{keys.filter(key=>plusEffects[key]).map(key=><li key={key}><b>{label(key,r.revive)}</b> · {plusEffects[key]!.desc}</li>)}</ul>}
+  {k==='plusPlus'&&<>
+   {boosts>1&&<p>This deck supports up to {boosts} boosts. Each adds one to the effect.</p>}
+   <ul className="compatible">{keys.filter(key=>plusEffects[key]).map(key=><li key={key}><b>{label(key,r.revive)}</b> · {
+    key==='twins'&&boosts>0?maxTeam<3?'Boosts need at least four players.':'Choose 2 to '+maxTeam+' teammates including yourself. A smaller team still spends every boost.':
+    plusEffects[key]!.desc+(boosts>1?' Up to '+plusAmount(key,boosts)+' with all boosts.':'')
+   }</li>)}</ul>
+  </>}
   {k==='boom'&&<div className="explosionPrints">{explosions.map((file,i)=><CardArt key={file} k={k} offset={i}/>)}</div>}
  </details>)}</div>
  {r.packs.includes('good')&&<><p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p><DuelBacks/></>}

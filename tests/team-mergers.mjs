@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {game,checkRecovery} from './team-fixture.mjs'
 
+const stack=await import('../app/stack.ts')
 const {entities}=await import('../game/entities.ts')
 const {hazardBalance,twinsSizes}=await import('../game/twins.ts')
 const {snapshot}=await import('../game/lifecycle.ts')
@@ -95,6 +96,138 @@ test('Nope or a lost teammate cancels the whole declaration. No refund, fallback
   assert.deepEqual(r.deck,before)
   assert(show(5).godFree)
   reload()
+ }
+})
+
+for(const boost of [true,false])test('Ten players form 5 + 3 + 2, last merger '+(boost?'spends God Dog again':'uses Twins alone'),()=>{
+ const {r,give,show,id,play,act,choose,reload,reject,take}=game(10)
+ const sizes=()=>entities(r).map(o=>o.members?.length??1).sort((a,b)=>b-a)
+ function duel(i,target){
+  play(i,[0],id(target))
+  choose(i,'them')
+  choose(target,'keep')
+  choose(i,'0-zombie')
+  assert.equal(r.active,id(target))
+  assert.equal(show(target).hand.at(-1).k,god)
+  assert.equal(show(target).godFree,false)
+ }
+ give(0,'arm','zombie')
+ give(1,'twins',plus,plus)
+ give(2,'arm','zombie')
+ give(6,'twins')
+ if(boost)give(7,'arm','zombie')
+ give(9,'twins')
+ duel(0,1)
+ act(1,'play',{slots:[0,1,2,3],teamSize:5})
+ for(const n of [2,3,4,5])choose(1,id(n))
+ assert.deepEqual(sizes(),[5,1,1,1,1,1])
+ assert(show(1).godFree)
+ reload()
+ duel(1,6)
+ act(6,'play',{slots:[0,1],boost:true,teamSize:3})
+ choose(6,id(7))
+ choose(6,id(8))
+ assert.deepEqual(sizes(),[5,3,1,1])
+ assert(show(6).godFree)
+ reload()
+ if(boost)duel(6,9)
+ else{
+  r.deck.unshift(take('dog4'))
+  act(6,'draw')
+ }
+ assert.equal(r.active,id(9))
+ assert.deepEqual(show(9).twinsSizes,[2])
+ reject(()=>play(9,[0],id(6)))
+ if(boost){
+  const {boostBase,teamSizes}=stack
+  assert.equal(boostBase(show(9),[0,1]),'twins')
+  assert.deepEqual(teamSizes(show(9),1),[2])
+  const playBoth=teamSize=>act(9,'play',{slots:[1,0],boost,teamSize})
+  reject(()=>playBoth(3))
+  playBoth(2)
+  assert.deepEqual(show(9).prompt.options.map(o=>o.v),[id(0)])
+  choose(9,id(0))
+  assert(show(9).godFree)
+  assert(!r.discard.includes(god))
+ }else play(9,[0],id(0))
+ assert.deepEqual(sizes(),[5,3,2])
+ assert.equal(r.retiredBoom,7)
+ assert.equal(r.discard.filter(k=>k==='twins').length,3)
+ assert(hazardBalance(r))
+ reload()
+})
+
+// Make the previous teams with actual plays. Return used Plus Plus copies
+// to circulation as Archaeology can, leaving spent Twins out of the pile.
+function previousTeams(n,groups){
+ const g=game(n),{r,act,id,choose}=g
+ let first=0
+ for(const size of groups){
+  r.active=id(first)
+  act(first,'play',{...deal(g,max.slice(5-size),first),teamSize:size})
+  for(let i=1;i<size;i++)choose(first,id(first+i))
+  assert.equal(r.teams.at(-1).members.length,size)
+  for(let i=r.discard.length-1;i>=0;i--)if(r.discard[i]===plus)r.deck.push(...r.discard.splice(i,1))
+  first+=size
+ }
+ r.active=id(first)
+ return {...g,first}
+}
+
+test('Picker and server agree across starting counts, previous teams, living solo counts and stacked boosts',()=>{
+ for(let n=2;n<=10;n++){
+  const profiles=[[]]
+  if(n>=6)for(let a=2;a<=5;a++){
+   profiles.push([a])
+   if(n>=9)for(let b=2;b<=5&&a+b<n;b++)profiles.push([a,b])
+  }
+  for(const groups of profiles){
+   const {first,r,show,give,id,act,choose,reject,take}=previousTeams(n,groups)
+   if(n===2){
+    assert(!r.deck.includes('twins'))
+    assert.deepEqual(twinsSizes(r,id(0),1),[])
+    continue
+   }
+   give(first,'twins',plus)
+   if(n>=6)give(first,plus)
+   const godIndex=r.players[first].hand.push({k:god,id:crypto.randomUUID()})-1
+   // Include bots among the eligible targets.
+   for(let i=first+1;i<n;i+=2)r.players[i].bot=true
+   for(let solos=n-first;solos>=1&&solos+groups.length>=2;solos--){
+    const live=solos+groups.length,view=structuredClone(show(first))
+    assert.equal(!!view.twinsDiscard,live===2)
+    assert.equal(view.legal[0],live===2||solos>=2)
+    for(const mods of [[],[1],[godIndex],[1,godIndex],...(n>=6?[[1,2],[1,2,3]]:[])]){
+     const cap=Math.min(solos,live-1,2+mods.length)
+     const legal=[2,3,4,5].filter(size=>size<=cap&&(!mods.length||live>=4))
+     const slots=[0,...mods]
+     assert.deepEqual(twinsSizes(r,id(first),mods.length),legal)
+     if(mods.length){
+      assert.equal(stack.boostBase(view,slots),legal.length?'twins':undefined)
+      assert.deepEqual(stack.teamSizes(view,mods.length),legal)
+     }
+     for(const teamSize of [2,3,4,5]){
+      const submit=()=>act(first,'play',{slots,teamSize,boost:!!mods.length})
+      if(!legal.includes(teamSize)){reject(submit);continue}
+      const saved=structuredClone(r),targets=Array.from({length:solos-1},(_,i)=>id(first+i+1))
+      submit()
+      for(let step=1;step<teamSize;step++){
+       assert.deepEqual(show(first).prompt.options.map(o=>o.v),targets)
+       choose(first,targets.pop())
+      }
+      assert.equal(r.teams.at(-1).members.length,teamSize)
+      assert.equal(r.retiredBoom,(saved.retiredBoom??0)+teamSize-1)
+      assert.equal(r.deck.length,saved.deck.length-teamSize+1)
+      assert.equal(r.discard.length,saved.discard.length+slots.length-Number(mods.includes(godIndex)))
+      assert.equal(show(first).godFree,mods.includes(godIndex))
+      assert(hazardBalance(r))
+      for(const key of Object.keys(r))if(!(key in saved))delete r[key]
+      Object.assign(r,saved)
+     }
+    }
+    if(solos>1)Object.assign(r.players[first+solos-1],{dead:true,cause:take('boom')})
+   }
+  }
  }
 })
 

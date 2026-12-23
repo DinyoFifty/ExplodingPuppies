@@ -138,6 +138,7 @@ export function Reviews({list,history,match,rate,report}:{list:Recent[];history:
     {history.map((v,i)=><option key={v.match} value={v.match}>{i===0?'Latest · ':''}{new Date(v.finished).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})} · {v.size}P</option>)}
    </select>
    <small>Finish times in {Intl.DateTimeFormat().resolvedOptions().timeZone}</small>
+   {g.won!=null&&<p><b>{g.won?'Win':'Loss'}</b>{g.placement!=null&&' · Place '+g.placement}</p>}
    <RoundDetails key={g.match} summary={g} list={list} report={report} rate={rate}/>
    <button className="pill" onClick={()=>show(true)}>Compare rounds <ChevronRight/></button>
   </>}

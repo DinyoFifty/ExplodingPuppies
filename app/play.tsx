@@ -1,7 +1,7 @@
 'use client'
 import {memo,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
-import {plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
+import {teamOf,won,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
 import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
 import {Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
@@ -46,6 +46,77 @@ export function outFor(r:View,id:string){
  const turns=Math.max(0,r.turn-since)
  return turns===0?'Just out':'Out for '+turns+' turn'+(turns===1?'':'s')
 }
+type Player=View['players'][number]
+type Team=NonNullable<View['teams']>[number]
+const playerName=(r:View,id:string)=>r.me===id?'You':r.players.find(q=>q.id===id)?.name
+const teamNumber=(r:View,t:Team)=>r.teams!.findIndex(q=>q.id===t.id)
+const teamName=(r:View,t:Team)=>'Team '+String.fromCharCode(65+teamNumber(r,t))
+const teamMembers=(r:View,t:Team)=>t.members.map(id=>r.players.find(p=>p.id===id)!)
+function nextMember(r:View,t:Team){
+ const members=teamMembers(r,t),start=t.members.indexOf(t.activeMember)
+ for(let i=1;i<=members.length;i++){
+  const p=members[(start+i)%members.length]
+  if(p.bot||p.away||p.connected!==false)return p.id
+ }
+ return t.members[(t.rotationIndex+1)%members.length]
+}
+const teamColor=(r:View,t:Team)=>css({'--team':['#66e1cf','#ff947d','#ceadff','#83cfff','#c0eb66'][teamNumber(r,t)]})
+const countCards=(p:Player)=>p.count+(p.count===1?' card':' cards')
+const drawCount=(n=1)=>n>1?'Next '+n+' draws':'Next draw'
+function receiver(r:View,id:string){
+ const team=teamOf(r,id)
+ return team?team.members.includes(r.me)?'your team':teamName(r,team):id===r.me?'you':playerName(r,id)
+}
+function TeamAvatar({r,p,t,spot=false}:{r:View;p:Player;t:Team;spot?:boolean}){
+ return <span className="teamAvatar" data-spot={spot?p.id:undefined}>
+  <Avatar dog={p.dog}/>
+  {p.id===r.host&&<Crown className="teamHost" aria-label="Host" fill="currentColor"/>}
+  {p.id===t.activeMember&&r.phase==='play'&&<Play className="teamControl" aria-label="Controller" fill="currentColor"/>}
+ </span>
+}
+function TeamChip({r,t,p,open}:{r:View;t:Team;p:Player;open:()=>void}){
+ return <button className={'playerchip teamChip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} style={teamColor(r,t)} onClick={open}>
+  <span className="teamSummary"><b>{teamName(r,t)}</b>
+   <small>{p.dead?<><Skull size={13}/> Out</>:<><Layers3 size={13}/>{countCards(p)}</>}</small>
+   <small>{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}{p.cursed&&<CardArt k="curse"/>}{p.god&&<Back kind="god"/>}
+    {!!p.hipBat&&<CardArt k="hipBat"/>}{p.claim&&<CardArt k="take"/>}{(p.barking||p.barkVictim)&&<CardArt k="bark"/>}
+    {!!p.marks.length&&<Eye size={12}/>}</small>
+  </span>
+  {teamMembers(r,t).map(q=><span key={q.id} className="teammate" title={q.name}>
+    <TeamAvatar r={r} p={q} t={t} spot/><strong>{playerName(r,q.id)}</strong>
+  </span>)}
+ </button>
+}
+function SharedPowers({r,p}:{r:View;p:Player}){
+ return <>
+  {p.god&&<small className="historyRow"><Back kind="god"/>God Dog</small>}
+  {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
+  {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left{p.dead?' · Inactive':''}</small>}
+  {!!p.hipBat&&<small className="historyRow"><CardArt k="hipBat"/>Hip Bat · {p.hipBat} sequences left</small>}
+  {p.claim&&<small className="historyRow"><CardArt k="take"/>{(p.claim.remaining??1)>2?drawCount(p.claim.remaining)+' go':p.claim.remaining===2?'Next two draws go':'Next draw goes'} to {receiver(r,p.claim.by)}</small>}
+  {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up{p.dead?' · Inactive':''}</small>}
+  {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
+  {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}
+ </>
+}
+export function TeamRoster({r}:{r:View}){
+ return turnPlayers(r).map(p=>{
+  const t=teamOf(r,p.id)
+  if(!t&&!r.teams?.length)return <div className="playerline" key={p.id}><Avatar dog={p.dog}/><div><strong>{p.name}{p.id===r.me?' (you)':''}</strong><small>{p.dead?outFor(r,p.id)+' · ':''}{p.count} cards · {p.wins} wins</small>
+   <SharedPowers p={p} r={r}/></div></div>
+  return <section key={t?.id??p.id} className="teamRoster" style={t?teamColor(r,t):undefined}>
+   <div><strong>{t?teamName(r,t)+' · Shared hand':'Solo'}</strong> · {countCards(p)}{p.dead?' · '+outFor(r,p.id):p.id===r.active?' · '+r.debt+' turn'+(r.debt===1?'':'s')+' left':''}</div>
+   <SharedPowers p={p} r={r}/>
+   {(t?teamMembers(r,t):[p]).map((q,i)=><div className="playerline" key={q.id}>
+    {t?<><b>{i+1}</b><TeamAvatar r={r} p={q} t={t}/></>:<><Avatar dog={q.dog}/>{r.host===q.id&&<Crown aria-label="Host" size={16}/>}</>}
+    <div><strong>{q.name}{q.id===r.me?' (you)':''}</strong>
+     <small>{q.wins} wins{q.bot||q.away?' · Bot':q.connected===false?' · Away':''}</small>
+    </div>
+    {t&&r.phase==='play'&&<b>{q.id===t.activeMember?'Controls':q.id===nextMember(r,t)?'Next':''}</b>}
+   </div>)}
+  </section>
+ })
+}
 function TurnStrip({r}:{r:View}){
  const players=turnPlayers(r)
  const start=players.findIndex(p=>p.id===r.active)
@@ -53,7 +124,10 @@ function TurnStrip({r}:{r:View}){
  if(start<0)return null
  const active=players[start]
  const next=Array.from({length:n-1},(_,i)=>players[(start+(i+1)*r.direction+n)%n]).find(p=>!p.dead)
- const name=(p:typeof active)=>p.id===r.me?'You':p.name
+ const name=(p:typeof active)=>{
+  const t=teamOf(r,p.id)
+  return t?teamName(r,t)+' · '+playerName(r,p.id):playerName(r,p.id)
+ }
  const repeat=r.debt>1&&!active.dead
  return <div className="turnStrip">
   <span>Now <strong>{name(active)}</strong></span>
@@ -62,9 +136,12 @@ function TurnStrip({r}:{r:View}){
  </div>
 }
 function PlayerLabel({r,id,who,dog,tower}:{r:View;id:string;who:string;dog:number;tower?:boolean}){
- const p=r.players.find(q=>q.id===id)
- return <><Avatar dog={dog}/><span className="playerLabel"><strong title={who}>{who}</strong>
-  {p&&<small>{p.dead?outFor(r,p.id):tower&&p.tower?'Tower · '+p.tower+' cards':p.count+(p.count===1?' card':' cards')}</small>}
+ const team=teamOf(r,id)
+ const p=r.players.find(q=>q.id===(team?.activeMember??id))
+ const name=team?teamName(r,team)+' · '+who:who
+ return <>{team&&p?<span style={teamColor(r,team)}><TeamAvatar r={r} t={team} p={p}/></span>:<Avatar dog={dog}/>}<span className="playerLabel"><strong title={name}>{name}</strong>
+  {team&&<small className="targetMembers">With {teamMembers(r,team).filter(q=>q!==p).map(q=>q.name).join(' · ')}</small>}
+  {p&&<small>{p.dead?outFor(r,p.id):tower&&p.tower?'Tower · '+p.tower+' cards':countCards(p)}</small>}
   {p?.god&&<small className="godHeld"><Back kind="god"/>God Dog</small>}
  </span></>
 }
@@ -154,7 +231,8 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  return <Modal title={m.title} priority={reaction?3:2} tableSheet={reaction||m.kind==='dig'} close={()=>minimize(true)} wide={targets||m.options.length>4}>
   <div className="decision">
   <TurnStrip r={r}/>
-  {m.readOnly&&<strong role="status">Watching {r.players.find(p=>p.id===r.focus)?.name} decide</strong>}
+  {m.readOnly?<strong role="status">Watching {r.players.find(p=>p.id===r.focus)?.name} decide</strong>:
+   teamOf(r,r.me)&&r.focus===r.me&&!reaction&&<strong role="status">You decide for your team</strong>}
   <div className="row intro"><p>{m.desc}</p>{(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {reaction&&<Timebar key={m.until} end={deadline(r,m.until)}/>}
   {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
@@ -238,7 +316,7 @@ function NowButton({r,send,busy,cardId,fixed,preset,done}:Props&{cardId:string;f
      <CardArt k={card.k}/>{on?'Remove':'Add'} {label(card.k,r.revive)}{suffix}
     </button>
   })}
-  {!!boosts.length&&!queued&&(fields?<small>{boostedText(k,boosts.length)}</small>:<>
+  {!!boosts.length&&!queued&&(fields?!fixed&&<small>{boostedText(k,boosts.length)}</small>:<>
    <small>A boost is no longer available.</small>
    {!fixed&&<button className="pill" onClick={()=>setPicked([])}>Clear boosts</button>}
   </>)}
@@ -283,6 +361,19 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
    </div>
  </Modal>
 }
+function twinsReason(r:View,size:number,boosted:boolean){
+ const live=turnPlayers(r).filter(p=>!p.dead)
+ const solos=live.filter(p=>!teamOf(r,p.id))
+ if(solos.length<2)return 'No other living solo player.'
+ if(boosted&&live.length<=3)return 'Boosts need four living players or teams.'
+ if(solos.length<size)return 'Needs '+size+' living solo players.'
+ if(live.length<=size)return 'One opponent must remain.'
+ return 'The draw pile must keep enough hazards.'
+}
+function boostSources(boosts:number,god:boolean){
+ const physical=boosts-Number(god)
+ return [physical>0&&(physical===1?'Plus Plus':'2× Plus Plus'),god&&'God Dog returns to the mat'].filter(Boolean).join(' · ')
+}
 function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel:number[];clear:()=>void;peek:(card:Item)=>void}){
  const [as,setAs]=useState<Key|''>(''),[aim,setAim]=useState('')
  const [pair,setPair]=useState(false),[size,setSize]=useState<number>()
@@ -298,6 +389,8 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const godBoost=!!boosted&&stack.includes('god')
  const sizes=boosted==='twins'?teamSizes(r,boosts):[]
  const teamSize=size??Math.max(0,...sizes)
+ const options=boosted==='twins'?Array.from({length:boosts+1},(_,i)=>i+2):[]
+ const unavailable=options.find(n=>!sizes.includes(n))
  const incomplete=multi&&!boosted&&!combo
  const twinsPair=combo&&stack.includes('twins')
  const chaining=multi&&stack[0]==='clone'
@@ -315,21 +408,22 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const chosen=targets.length===1?targets[0].id:targets.find(p=>p.id===aim)?.id
  const partners=matches(r,sel)
  const dangerous=multi&&(stack.includes('boom')||(stack.includes('streak')&&r.hand.some(c=>c.k==='boom')))
- const hint=k==='archaeology'?'There are no eligible discards.':k==='plusPlus'?(partners.length?'Tap a highlighted card to enhance it.':'No compatible card available.'):k==='takeOver'?'You’ll get a prompt after another player defuses.':k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='curse'?'No uncursed rival is available.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
+ const hint=k==='twins'&&r.active===r.me?twinsReason(r,2,false):k==='archaeology'?'There are no eligible discards.':k==='plusPlus'?(partners.length?'Tap a highlighted card to enhance it.':'No compatible card available.'):k==='takeOver'?'You’ll get a prompt after another player defuses.':k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='curse'?'No uncursed rival is available.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
  const heading=incomplete?'Choose a card':boosted?(boosts===1&&!godBoost?'Plus Plus + '+label(boosted,r.revive):label(boosted,r.revive)+' +'+boosts):pairBark?'Barking Puppies':sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
- const action=discardTwins?'Discard Twins':boosted==='twins'?'Choose teammates':boosts>1?'Play '+sel.length+' cards':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
+ const action=discardTwins?'Discard Twins':boosted==='twins'?(teamSize<boosts+2?'Spend all '+sel.length+' cards':'Choose teammates'):boosts>1?'Play '+sel.length+' cards':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
  const targetLabel=kind==='curse'?'Choose a rival to curse':kind==='feed'?'Choose a dead player':kind==='take'?'Whose next draw?':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
  const description=incomplete?'Tap a highlighted card to boost it.':
    twinsPair?'Pick a slot from a rival’s hand. No team forms.':
-   boosted==='twins'?'Choose '+(teamSize-1)+(teamSize===2?' teammate.':' teammates.')+' All '+sel.length+' cards are spent.':
+   boosted==='twins'?'Choose '+(teamSize-1)+(teamSize===2?' teammate. Remove 1 Exploding Puppy.':' teammates. Remove '+(teamSize-1)+' Exploding Puppies.')+' Spend all '+sel.length+' cards, even if Noped.':
    discardTwins?'Discard Twins and keep your turn.':boosted?boostedText(boosted,boosts):pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
- const extra=godBoost?'God Dog returns to the mat.':k==='plusPlus'||boosted||incomplete?'':
+ const extra=boosted&&expanded(r)?boostSources(boosts,godBoost):k==='plusPlus'||boosted||incomplete?'':
    multi?(partners.some(i=>canMatch(r,[...sel,i]))?'Add a highlighted third card to ask by name.':''):
+   k==='twins'&&r.twinsBoost===false&&!discardTwins?twinsReason(r,2,true):
    k==='god'&&!multi&&partners.some(i=>boostBase(r,[...sel,i]))?'Tap a highlighted card to boost it.':
    partners.some(i=>r.hand[i].k==='plusPlus')?'Tap Plus Plus to enhance this play.':
    partners.some(i=>r.hand[i].k==='god'&&boostBase(r,[...sel,i]))?'Tap God Dog to boost this play.':
    partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
- return <div className="actionDock" ref={dock}>
+ return <div className={'actionDock'+(expanded(r)&&multi&&(!!boosted||incomplete||!!base)?' stackPreview':'')} ref={dock}>
   <div className="selectedInfo">
    <div className="ordered" aria-label="Play order">{order.map((i,idx)=><button key={r.hand[i].id??i} title="Inspect card" aria-label={'Inspect '+label(r.hand[i].k,r.revive)} onClick={()=>peek(r.hand[i])}>
      <CardArt k={r.hand[i].k}/>
@@ -338,6 +432,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
    <div className="explain" aria-live="polite"><h3>{heading}</h3>
     <p>{copying&&copy&&playable&&<strong>{chaining?'Clone goes first as ':multi?'Clone goes on top as ':'Copy '}{label(copy,r.revive)}. </strong>}{tips||multi||pairBark?description:!playable?hint:null}</p>
     {extra&&<small>{extra}</small>}
+    {unavailable&&<small>{unavailable}+ unavailable. {twinsReason(r,unavailable,true)}</small>}
     {dangerous&&<small className="dangerText">Your hidden Exploding Puppy will go off. You’ll need a save.</small>}
    </div>
    <button className="circle little" onClick={clear} aria-label="Clear selection"><X/></button>
@@ -347,7 +442,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
       <option value="boost">Boost by 1</option><option value="pair">Two of a Kind</option>
     </select>}
     {boosted==='twins'&&<select aria-label="Team size including you" value={teamSize} onChange={e=>setSize(Number(e.target.value))}>
-      {Array.from({length:boosts+1},(_,i)=>i+2).map(n=><option key={n} value={n} disabled={!sizes.includes(n)}>{n} including you</option>)}
+      {options.map(n=><option key={n} value={n} disabled={!sizes.includes(n)}>{n} total{!sizes.includes(n)&&' · '+twinsReason(r,n,true)}</option>)}
     </select>}
     {k==='god'&&!multi&&<select aria-label="Play God Dog as" value={as} onChange={e=>{setAs(e.target.value as Key);setAim('')}}>
       <option value="" disabled>Play God Dog as…</option>{r.choices.filter(c=>c!=='twins').map(c=><option value={c} key={c}>{label(c,r.revive)}</option>)}
@@ -380,7 +475,7 @@ export function ReactionTray({r,send,busy}:Props){
  },[m.until,responding])
  return <div className="reactionTray" ref={choices} tabIndex={-1} role="group" aria-label={m.title}>
    {(r.attacked||r.pending?.cards.some(k=>['attack','self','personal','haunt','reverse','reverse2','skip','super','clone'].includes(k)))&&<TurnStrip r={r}/>}
-   <div className="reactionText"><strong>{m.desc}</strong><Clock key={m.passAt||m.until} r={r} until={m.passAt||m.until}/></div>
+   <div className="reactionText"><strong>{m.desc}{teamOf(r,r.me)&&' First team response counts.'}</strong><Clock key={m.passAt||m.until} r={r} until={m.passAt||m.until}/></div>
    <div className="reactChoices">
     {m.options.length===1&&<small>You have no playable Nope. You can pass now or wait.</small>}
     {m.options.map(o=><button key={o.v} data-cue={o.v==='pass'?'pass':undefined} disabled={busy} className={'pill '+(o.card||o.v==='blind'?'gold':'')} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
@@ -389,7 +484,6 @@ export function ReactionTray({r,send,busy}:Props){
    </div>
  </div>
 }
-const playerName=(r:View,id:string)=>r.me===id?'You':r.players.find(q=>q.id===id)?.name
 function declaredPlay(r:View){
  const pending=r.pending!
  const targets=pending.targets??[pending.target,pending.secondTarget].filter((id):id is string=>!!id)
@@ -419,16 +513,18 @@ function NoticeFrame({ultra,children}:{ultra:boolean;children:React.ReactNode}){
  return <div className={instant?'instant':undefined}>{children}</div>
 }
 function StealResult({r,s,history=false}:{r:View;s:Steal;history?:boolean}){
- const mine=s.by===r.me,tower=s.result==='tower',miss=s.result==='miss'
+ const mine=s.mine??s.by===r.me,tower=s.result==='tower',miss=s.result==='miss'
+ const who=playerName(r,s.by)??'A teammate'
+ const shared=!!teamOf(r,r.me)
  const other=r.players.find(p=>p.id===(mine?s.from:s.by))?.name??'a former player'
  const card=<strong>{label(s.card,r.revive)}</strong>
  return <span className={'stealResult '+(miss?'miss':mine?'gain':'loss')}>
   <CardArt k={s.card}/>
   <span>
    <small>{history?'Turn '+s.turn:<><LockKeyhole size={13}/>Private</>} · {s.kind==='two'?'Two':'Three'} of a Kind</small>
-   <span className="stealDetail">{miss?(mine?<>{other} didn’t have {card}. You took nothing.</>:<>{other} asked for {card}. You lost nothing.</>):
-    mine?<>You took {card} from {other}{tower?'’s Tower':''}.</>:
-    tower?<>{other} took {card} from your Tower.</>:<>{other} took your {card}.</>}</span>
+   <span className="stealDetail">{miss?(mine?<>{other} didn’t have {card}. {who} took nothing.</>:<>{other} asked for {card}. {shared?'Your team':'You'} lost nothing.</>):
+    mine?<>{who} took {card} from {other}{tower?'’s Tower':''}.</>:
+    tower?<>{other} took {card} from your {shared?'team’s ':''}Tower.</>:<>{other} took your {shared?'team’s ':''}{card}.</>}</span>
   </span>
  </span>
 }
@@ -557,16 +653,23 @@ export function HistoryPanel({r,section='history'}:{r:View;section?:string}){
 }
 export function Winner({r,send,busy,show}:Props&{show:(s:string)=>void}){
  const win=r.players.find(x=>x.id===r.winner)
- return <section className="finish paper">{win&&<div className="winavatar"><Crown fill="#ffbf2f"/><Avatar dog={win.dog}/></div>}
- <h2>{!win?'Round tied':r.me===r.winner?'You win!':win.name+' wins!'}</h2>
- <p>{win?'Last pup standing':'No cards left to draw'} · Round {r.round}</p>
+ const team=teamOf(r,r.winner)
+ const placed=r.teams?.length&&r.players.some(p=>p.placement!=null)
+ return <section className="finish paper">{team?<div className="teamWin" style={teamColor(r,team)}>
+  {teamMembers(r,team).map(p=><TeamAvatar key={p.id} p={p} r={r} t={team}/>)}
+ </div>:win&&<div className="winavatar"><Crown fill="#ffbf2f"/><Avatar dog={win.dog}/></div>}
+ <h2>{!win?'Round tied':team?won(r,r.me)?'Your team wins!':teamName(r,team)+' wins!':won(r,r.me)?'You win!':win.name+' wins!'}</h2>
+ <p>{team?teamMembers(r,team).map(p=>p.name).join(' + '):win?'Last pup standing':'No cards left to draw'} · Round {r.round}</p>
  <Activity r={r} show={show}/>
- <div className="results" role="table" aria-label="Round results">
+ <div className={r.teams?.length?'results teamResults':'results'} role="table" aria-label="Round results">
   <div role="row">{['Player','Played','Saves','Wins'].map(title=><b key={title} role="columnheader">{title}</b>)}</div>
-  {[...r.players].sort((a,b)=>Number(a.dead)-Number(b.dead)||b.wins-a.wins).map(p=><div role="row" key={p.id}>
-   <strong role="rowheader"><Avatar dog={p.dog}/>{p.name}</strong>
+  {[...r.players].sort((a,b)=>placed?(a.placement??99)-(b.placement??99):Number(a.dead)-Number(b.dead)||b.wins-a.wins).map(p=>{
+   const t=teamOf(r,p.id)
+   return <div role="row" key={p.id}>
+   <strong role="rowheader" style={t?teamColor(r,t):undefined}>{t?<TeamAvatar r={r} p={p} t={t}/>:<Avatar dog={p.dog}/>}
+    {placed?<span>{p.name}<small>{p.placement!=null?'#'+p.placement:''}{t?' · '+teamName(r,t):''}</small></span>:p.name}</strong>
    <span role="cell">{p.played}</span><span role="cell">{p.saves}</span><span role="cell">{p.wins}</span>
-  </div>)}
+  </div>})}
  </div>
  {r.me===r.host?<button className="big gold" disabled={busy} onClick={()=>send({action:'lobby'})}><RotateCcw/>Back to lobby</button>:<div className="waiting">Waiting for the host to reopen the lobby.</div>}
  <button className="big plain" onClick={()=>show('review')}><Trophy/>Round stats &amp; feedback</button>
@@ -744,6 +847,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  }
  const [tip,setTip]=useState(false)
  const me=r.players.find(p=>p.id===r.me)!,active=r.players.find(p=>p.id===r.active)!
+ const team=teamOf(r,me.id),current=teamOf(r,r.active)
  const mine=r.active===r.me
  const drawReady=mine&&!me.dead&&!r.waiting&&!r.prompt&&!r.pending&&!busy&&!sel.length&&!covered
  const draw=()=>{if(drawReady)void send({action:'draw'})}
@@ -780,9 +884,9 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  if(!reaction&&(suspended?.kind!==choice?.kind||suspended?.until!==choice?.until))hold(choice)
  const decision=choice??(reaction?suspended:null)
  const showReaction=reaction&&(!!decision||!inspect&&!historyReaction&&(covered||tip||r.prompt?.kind==='watch'||r.prompt?.kind==='claim'))
- const receiver=(id:string)=>id===r.me?'you':r.players.find(q=>q.id===id)?.name
  const claim=active.claim
- const transfer=claim&&!r.waiting?(mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(claim.by)+', even if it explodes.':''
+ const transfer=claim&&!r.waiting?(claim.remaining&&(claim.remaining>2||current)&&claim.remaining>1?claim.remaining+' draws → '+receiver(r,claim.by):
+   (mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(r,claim.by)+', even if it explodes.'):''
  const winnerTurn=r.waiting|| (mine?'Your turn':active.name+'’s turn')
  const deadCards=Array.from(new Set(tiles.filter(t=>t.available).map(t=>t.k)))
  const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,r.revive)).join(', '):'You’re out. A Zombie Defuse can bring you back.'
@@ -790,17 +894,20 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  return <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
   <Flights r={r} paused={!motion||dragging||covered||r.botTier===3&&!!r.prompt}/>
   <div className="tableplayers" ref={scroll}>
-  {r.players.map((p,i)=><button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
-    <PlayerSeat key={p.id===r.active?'active':'idle'} dog={p.dog} seat={(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1} ultra={r.botTier===3}/><span><strong title={p.name}>{p.id===r.me?'You':p.name}</strong>
+  {turnPlayers(r).map((p,i)=>{
+   const t=teamOf(r,p.id)
+   if(t)return <TeamChip key={t.id} p={p} t={t} r={r} open={()=>show('players')}/>
+   return <button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
+    <PlayerSeat key={p.id===r.active?'active':'idle'} dog={p.dog} seat={r.teams?.length?i+1:(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1} ultra={r.botTier===3}/><span><strong title={p.name}>{!!r.teams?.length&&p.id===r.host&&<Crown aria-label="Host" size={14}/>}{p.id===r.me?'You':p.name}</strong>
     <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':p.connected===false?' · Away':''}</>}{!!p.marks.length&&<Eye size={14}/>}</small>
     <span className="chipEffects">{p.god&&<small className="powers godHeld"><Back kind="god"/><Crown size={13}/>God Dog</small>}{p.cursed&&<small className="powers curseFlag"><CardArt k="curse"/>Cursed</small>}
     {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}
     {!!p.hipBat&&<small className="powers" aria-label={'Hip Bat · '+p.hipBat}><CardArt k="hipBat"/>{p.hipBat}</small>}
-    {p.claim&&<small className="powers interception"><CardArt k="take"/><span>{p.claim.remaining===2?'2× ':''}→ {receiver(p.claim.by)}</span></small>}</span></span>
-   </button>)}
+    {p.claim&&<small className="powers interception"><CardArt k="take"/><span>{(p.claim.remaining??1)>1?p.claim.remaining+'× ':''}→ {receiver(r,p.claim.by)}</span></small>}</span></span>
+   </button>})}
   </div>
   <div className="turnSlot">
-   {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
+   {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
     <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
    </div>}
   </div>
@@ -824,10 +931,15 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
   <RevealedCards r={r}/>
   <div className="activitySlot"><Activity r={r} show={show}/></div>
   <div className="hand" inert={covered||!!r.prompt&&r.prompt.kind!=='block'||!!inspect||tip&&!r.prompt}>
-   <div className="row handtitle"><h3 data-spot="hand">Your hand <span>{me.count}</span></h3><div className="navgroup">
+   <div className="row handtitle"><h3 data-spot="hand">{team?'Shared hand':'Your hand'} <span>{me.count}</span></h3><div className="navgroup">
     <button className="glass" aria-label="Match preferences" title="Match preferences" onClick={()=>show('prefs')}><SlidersHorizontal/><span className="hideSm">Preferences</span></button>
     {!me.cursed&&<button data-cue="sort" className={'glass '+(displaySorted?'sorted':'')} onClick={()=>{effect('sort');sortHand()}}><ChevronsUpDown size={16}/>{displaySorted?custom?'My order':'Dealt order':'Sort hand'}</button>}
    </div></div>
+   {team&&<button className="teamStatus" onClick={()=>show('players')} style={teamColor(r,team)}>
+    <b>{teamName(r,team)}</b><span><strong>{team.activeMember===r.me?'You control':'Watching '+playerName(r,team.activeMember)}</strong>
+     {' · Next '+playerName(r,nextMember(r,team))}<small>{me.cursed?'Your whole team shares the curse.':me.dead&&!r.revive?'Your team is out.':'Everyone can reorder, respond to Nopes and play NOW cards.'}</small>
+    </span><ChevronRight size={16}/>
+   </button>}
    {enabled&&<div className="arrangeHint">
     <span id="handHint"><GripHorizontal size={16}/><span className="touchHint">Hold and drag to reorder</span><span className="mouseHint">Drag to reorder</span><span className="handAssist">Or press Alt and Left or Right Arrow to move a card.</span></span>
     {custom&&!displaySorted&&<button onClick={reset} aria-label="Reset hand to dealt order"><RotateCcw size={14}/>Reset order</button>}
@@ -835,7 +947,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
    </div>}
    {(me.hipBat||me.claim||me.tower||me.barking||me.barkVictim||me.god||me.marks.length>0)&&<button className="ownEffects" onClick={()=>show('players')}>
     {!!me.hipBat&&<span><CardArt k="hipBat"/>Hip Bat · {me.hipBat}</span>}
-    {me.claim&&<span><CardArt k="take"/>{me.claim.remaining===2?'Next 2 draws':'Next draw'} → {receiver(me.claim.by)}</span>}
+    {me.claim&&<span><CardArt k="take"/>{drawCount(me.claim.remaining)} → {receiver(r,me.claim.by)}</span>}
     {!!me.tower&&<span><CardArt k="tower"/>{me.dead?'Tower inactive':me.tower+' Tower cards'}</span>}
     {(me.barking||me.barkVictim)&&<span><CardArt k="bark"/>{me.barkVictim?'Pair returns on revival':me.dead?'Bark inactive':'Bark target'}</span>}
     {me.god&&<span><Back kind="god"/>God Dog visible</span>}
@@ -851,7 +963,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
      onClick={e=>{
       const i=indices[tileAt(e.target)]
       if(i===undefined||dragging||covered)return
-      if(!own&&(me.dead||tips||canQueue(r,r.hand[i].k)||expanded(r)&&modifier(r,r.hand[i].k)))setInspect(r.hand[i])
+      if(!own&&(team||me.dead||tips||canQueue(r,r.hand[i].k)||expanded(r)&&modifier(r,r.hand[i].k)))setInspect(r.hand[i])
       else pick(i)
      }}
      onKeyDown={e=>{
@@ -872,9 +984,10 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
 export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){
  const active=r.players.find(p=>p.id===r.active)
  const winner=r.players.find(p=>p.id===r.winner)
+ const team=teamOf(r,r.winner)
  return <section className="paper roster spectating">
   <div className="tag">Watching · {r.code}</div>
-  <h2>{winner?winner.name+' won':r.phase==='end'?'Round tied':r.sleeping||r.pausedAt!=null?'Game paused':r.waiting||active?.name+'’s turn'}</h2>
+  <h2>{winner?(team?teamName(r,team):winner.name)+' won':r.phase==='end'?'Round tied':r.sleeping||r.pausedAt!=null?'Game paused':r.waiting||active?.name+'’s turn'}</h2>
   {r.pending&&<p>{r.pending.targets&&declaredPlay(r)+' · '}{r.pending.name} · {r.pending.n} Nopes</p>}
   {r.phase==='play'&&!r.sleeping&&r.pausedAt==null&&!winner&&(r.reactionUntil!=null||!r.untimed)&&<Clock r={r} until={r.reactionUntil??r.time+turnMs}/>}
   <div className="row watchPiles">
@@ -883,7 +996,7 @@ export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){
   </div>
   <RevealedCards r={r}/>
   <Chain r={r}/>
-  {r.players.map(p=><div key={p.id} className="playerline"><Avatar dog={p.dog}/><strong>{p.name}{!!p.hipBat&&<span className="powers"><CardArt k="hipBat"/>Hip Bat · {p.hipBat}</span>}{p.god&&<span className="godHeld"><Back kind="god"/>God Dog</span>}</strong>
+  {r.teams?.length?<TeamRoster r={r}/>:r.players.map(p=><div key={p.id} className="playerline"><Avatar dog={p.dog}/><strong>{p.name}{!!p.hipBat&&<span className="powers"><CardArt k="hipBat"/>Hip Bat · {p.hipBat}</span>}{p.god&&<span className="godHeld"><Back kind="god"/>God Dog</span>}</strong>
    {p.id===r.host&&<Crown size={18}/>}<small>{p.dead?'Out':p.count+' cards'}{p.bot?' · Bot':p.connected===false?' · Away':''}</small></div>)}
   <button className="big plain" onClick={home}>Stop watching</button>
  </section>

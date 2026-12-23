@@ -189,6 +189,24 @@ export function teamUpdate<T extends View>(v:T,u:TeamUpdate):T|undefined{
     u.draft.revision===m.draft.revision+1&&validDraft(m,u.draft,v.pile))
   return {...v,version:u.version,prompt:{...m,draft:u.draft}}
 }
+function validTeamViews(v:View){
+ const teams=v.teams
+ if(teams===undefined)return true
+ if(!Array.isArray(teams)||!teams.length||!v.turnSeats||v.phase==='lobby')return false
+ const ids=new Set(v.players.map(p=>p.id)),owners=new Map<string,string>()
+ for(const t of teams){
+  if(!t||typeof t.id!=='string'||!t.id||ids.has(t.id)||!Array.isArray(t.members)||
+    t.members.length<2||t.members.length>5||!t.members.includes(t.activeMember)||
+    !count(t.rotationIndex)||t.rotationIndex>=t.members.length)return false
+  ids.add(t.id)
+  for(const id of t.members){
+   if(owners.has(id)||!v.players.some(p=>p.id===id))return false
+   owners.set(id,id===t.members[0]?t.activeMember:'')
+  }
+ }
+ const order=v.players.map(p=>owners.get(p.id)??p.id).filter(Boolean)
+ return order.length===v.turnSeats.length&&v.turnSeats.every((i,n)=>v.players[i].id===order[n])
+}
 // Reject incomplete snapshots as a failed read. Never invent a hand, a
 // deadline or a placement bound to make a damaged response render.
 export function validView(v:View){
@@ -207,6 +225,7 @@ export function validView(v:View){
      (p.hipBat==null||count(p.hipBat)&&p.hipBat>0&&!p.dead)&&
      (p.claim?.remaining==null||count(p.claim.remaining)&&p.claim.remaining>=1&&p.claim.remaining<=((v.deckVersion??0)>=13?4:2))&&
      (p.tower==null||count(p.tower))&&(p.outTurn==null||count(p.outTurn))&&
+     (p.deaths==null||count(p.deaths))&&(p.placement==null||count(p.placement)&&p.placement>0&&p.placement<=rows.length)&&
      [p.count,p.draws,p.wins,p.saves,p.played].every(count)&&Array.isArray(p.marks)&&p.marks.every(card))||
     new Set(rows.map(p=>p.id)).size!==rows.length||
     !v.spectator&&!rows.some(p=>p.id===v.me)||
@@ -214,6 +233,7 @@ export function validView(v:View){
  if(v.turnSeats!==undefined&&(!Array.isArray(v.turnSeats)||!v.turnSeats.length||
     !v.turnSeats.every(i=>count(i)&&i<rows.length)||new Set(v.turnSeats).size!==v.turnSeats.length||
     v.phase==='play'&&!v.turnSeats.some(i=>rows[i].id===v.active)))return false
+ if(!validTeamViews(v))return false
  if(v.revealed!=null&&(!Array.isArray(v.revealed)||v.revealed.length>v.pile||
     !v.revealed.every((x,i)=>x&&count(x.at)&&x.at<v.pile&&card(x.k)&&(!i||x.at>v.revealed![i-1].at))))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
