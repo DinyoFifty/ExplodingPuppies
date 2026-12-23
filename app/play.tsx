@@ -11,6 +11,7 @@ import type {GameAudio} from './audio'
 import {Chain,Flights} from './effects'
 import {GripHorizontal,Search} from 'lucide-react'
 import {useHandOrder} from './use-hand-order'
+import {bindPlayerScroll} from './room-scroll'
 import {cardSearch} from './hand-order'
 import {remainingMs} from './transport'
 import {ResumeDecision} from './modal'
@@ -786,19 +787,10 @@ export const Reveals=memo(function Reveals({r}:{r:View}){
 function BotSpeed({r,send,busy}:Props){
  const tier=r.botTier??0,index=speedIndex(tier)
  const name=botPaces[tier].name,control=canChangeSpeed(r,r.me)
- const bar=useRef<HTMLDivElement>(null)
  function button(change:'+'|'-',label:string){
   const atLimit=stepSpeed(tier,change)===tier
   return <button type="button" aria-label={label+' bot speed'} disabled={busy||!control}
-   aria-disabled={atLimit||busy||!control} onClick={()=>{
-    if(atLimit){
-     const el=bar.current
-     if(el&&!el.closest('.calm')&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-      for(const animation of el.getAnimations())animation.cancel()
-      el.animate([{opacity:1},{opacity:.35},{opacity:1}],{duration:140})
-     }
-     return
-    }
+   aria-disabled={atLimit||busy||!control} onClick={atLimit?undefined:()=>{
     void send({action:'botSpeed',match:r.match,botTier:tier,v:change})
    }}><span aria-hidden="true">{change==='-'?'−':'+'}</span></button>
  }
@@ -806,7 +798,7 @@ function BotSpeed({r,send,busy}:Props){
    {button('-','Decrease')}
    <strong aria-live="polite" aria-atomic="true">{name}<span className="speedCount"> {index+1} of 3</span></strong>
    {button('+','Increase')}
-   <div className="speedBar" ref={bar} aria-hidden="true">
+   <div className="speedBar" aria-hidden="true">
     {[0,1,2].map(i=><i key={i}><b style={{transform:'scaleX('+(i<=index?1:0)+')'}}/></i>)}
    </div>
  </div>
@@ -848,6 +840,7 @@ const DiscardFace=memo(function DiscardFace({card,revive,ultra}:{card:Key;revive
 // Hand selection and local drag feedback do not change the seats.
 const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>void}){
  const scroll=useRef<HTMLDivElement>(null)
+ const tracking=useRef<ReturnType<typeof bindPlayerScroll>|null>(null)
  const centerPlayer=useEffectEvent(()=>{
    // Center only the player strip. Scrolling the page pulls readers away from their hand.
    const strip=scroll.current,chip=strip?.querySelector('.active')
@@ -855,7 +848,12 @@ const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>vo
    const a=strip.getBoundingClientRect(),b=chip.getBoundingClientRect()
    strip.scrollBy({left:b.left-a.left+(b.width-a.width)/2,behavior:r.botTier===3||strip.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
  })
- useEffect(()=>{centerPlayer()},[r.active])
+ useEffect(()=>{
+   const tracker=bindPlayerScroll(scroll.current!,()=>centerPlayer())
+   tracking.current=tracker
+   return ()=>{tracker.dispose();tracking.current=null}
+ },[])
+ useEffect(()=>{tracking.current?.follow()},[r.active])
  const first=r.players.findIndex(q=>q.id===r.first)
  return <div className="tableplayers" ref={scroll}>
   {turnPlayers(r).map((p,i)=>{

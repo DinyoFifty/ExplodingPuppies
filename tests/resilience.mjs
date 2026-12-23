@@ -5,7 +5,7 @@ import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {containDialogScroll,guardClicks,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard} from '../app/home-keyboard.ts'
-import {preserveRoomScroll} from '../app/room-scroll.ts'
+import {bindPlayerScroll,preserveRoomScroll} from '../app/room-scroll.ts'
 
 function env(){
  globalThis.document=Object.assign(new EventTarget(),{hidden:false})
@@ -144,6 +144,67 @@ test('Home settles before native focus and never moves the field during keyboard
  assert.equal(moves.length,3)
  stop()
  assert(!attrs.size)
+})
+test('The player row yields through a native pan and follows only the latest turn on release',t=>{
+ env()
+ t.mock.timers.enable({apis:['setTimeout']})
+ const strip=Object.assign(new EventTarget(),{clientWidth:360,scrollWidth:960,scrollLeft:210,
+  scrollTo:({left,behavior})=>{assert.equal(left,strip.scrollLeft);assert.equal(behavior,'instant')}})
+ let active=1
+ const seen=[]
+ const {follow,dispose}=bindPlayerScroll(strip,()=>seen.push(active))
+ const fire=(target,type,fields={})=>target.dispatchEvent(Object.assign(new Event(type),fields))
+ const down={pointerId:1,button:0,isPrimary:true,pointerType:'touch'}
+ follow()
+ fire(strip,'pointerdown',down)
+ fire(strip,'touchstart')
+ // Native scrolling cancels pointer events before the finger lifts.
+ fire(window,'pointercancel',down)
+ active=2;follow()
+ strip.scrollLeft=480
+ t.mock.timers.tick(1000)
+ fire(window,'touchend',{touches:[{}]})
+ active=3;follow()
+ assert.deepEqual(seen,[1])
+ fire(window,'touchend',{touches:[]})
+ t.mock.timers.tick(60)
+ fire(strip,'scroll')
+ t.mock.timers.tick(60)
+ active=4;follow()
+ assert.deepEqual(seen,[1])
+ t.mock.timers.tick(100)
+ assert.deepEqual(seen,[1,4])
+ fire(strip,'scroll') // centering itself must not loop
+ t.mock.timers.tick(200)
+ fire(strip,'touchstart')
+ fire(window,'touchcancel',{touches:[]})
+ t.mock.timers.tick(200)
+ assert.deepEqual(seen,[1,4,4])
+ fire(strip,'pointerdown',{...down,pointerType:'mouse'})
+ active=5;follow()
+ fire(window,'pointerup',{pointerId:2})
+ t.mock.timers.tick(200)
+ assert.equal(seen.at(-1),4)
+ fire(window,'pointerup',{pointerId:1})
+ t.mock.timers.tick(200)
+ assert.equal(seen.at(-1),5)
+ fire(strip,'wheel',{deltaX:40})
+ active=6;follow()
+ t.mock.timers.tick(80)
+ fire(strip,'wheel',{deltaX:30})
+ t.mock.timers.tick(80)
+ assert.equal(seen.at(-1),5)
+ t.mock.timers.tick(200)
+ assert.equal(seen.at(-1),6)
+ fire(strip,'touchstart')
+ active=7;follow()
+ fire(window,'blur')
+ assert.equal(seen.at(-1),7)
+ fire(strip,'wheel',{deltaX:20})
+ dispose()
+ active=8
+ t.mock.timers.tick(500)
+ assert.equal(seen.at(-1),7)
 })
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()
