@@ -342,6 +342,13 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
  const held=id&&r.hand.some(c=>c.id===id&&c.k===k)
  const quickPlay=canQueue(r,k)&&held
  const m=r.prompt&&['block','watch','claim'].includes(r.prompt.kind)?r.prompt:null,end=m?.passAt||m?.until
+ const response=useRef<HTMLDivElement>(null)
+ // A stacked NOW preview can push the timed choices below the fold.
+ // Scroll only this sheet, once per window, leaving the board in place.
+ useLayoutEffect(()=>{
+  const sheet=response.current?.closest<HTMLElement>('.modal')
+  if(sheet)sheet.scrollTop=sheet.scrollHeight
+ },[m?.kind,m?.until])
  return <Modal title={label(k,r.revive)} close={close} tableSheet>
    <div className="readingCard">
      <div className="facepair"><Face k={k} revive={r.revive}/></div>
@@ -356,7 +363,7 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
      {held&&k==='clone'&&(r.active!==r.me||r.players.find(p=>p.id===r.me)?.dead)&&<small>{cloneHint(r)}</small>}
      {held&&k==='feed'&&!quickPlay&&<small>Feed the Dead requires a dead player and Zombie rules.</small>}
      {!held&&<small>This card has left your hand.</small>}
-     {m&&end?<div className="readingResponse">
+     {m&&end?<div className="readingResponse" ref={expanded(r)?response:null}>
        <div className="row"><strong>{m.title}</strong><Clock r={r} until={end}/></div>
        <p>{m.desc}</p>
        {m.readOnly?<Watching r={r} m={m}/>:<div className="reactChoices">{m.options.map(o=><button key={o.v} data-cue={o.v==='pass'?'pass':undefined} className={'pill '+(o.card?'gold':'')} disabled={busy} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
