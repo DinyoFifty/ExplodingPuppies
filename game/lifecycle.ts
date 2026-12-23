@@ -2,7 +2,7 @@ import type {GameDatabase} from './database.ts'
 import {boundEvents,checkHandIds} from './integrity.ts'
 import {entities,type Entity,type Team} from './entities.ts'
 import {promoteClaim,spentTwins,twinsStack,twinsTargets} from './twins.ts'
-import {boostCount,enhancedCard,godBoostEnabled,isQueuedAction,twinsPair,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Key,type Command,type View,type SavedRoom} from './model.ts'
+import {boostCount,enhancedCard,godBoostEnabled,isQueuedAction,specialPair,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Key,type Command,type View,type SavedRoom} from './model.ts'
 import {validSavedDraft,view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
@@ -31,14 +31,15 @@ function reservedStack(p:Entity,j:Job,count=boostCount(j)+1){
  }
  return keys
 }
-function validTwinsPair(r:Room,j:Job,players:Entity[]){
+function validStealPair(r:Room,j:Job,players:Entity[]){
  const seq=j.seq,at=j.discardAt
- if(r.combos!==true||j.k!==undefined||j.as!==undefined||j.enhanced||
-   !seq||seq[0]!=='twins'||!twinsPair(seq))return false
+ if(r.combos!==true||j.k!==undefined||j.as!==undefined||j.enhanced||!seq)return false
+ const base=specialPair(seq)
+ if(!base||seq[0]!==base||base==='plusPlus'&&!godBoostEnabled(r))return false
  if(j.type==='block')return !!j.pass&&!!j.aim&&j.aim!==j.who&&j.ids===undefined&&
    at!==undefined&&Number.isSafeInteger(at)&&at>=0&&seq.every((k,i)=>r.discard[at+i]===k)
  const held=reservedStack(players.find(p=>p.id===j.who)!,j,2)
- return j.v==='two'&&j.aim===undefined&&at===undefined&&!!held&&twinsPair(held)&&
+ return j.v==='two'&&j.aim===undefined&&at===undefined&&!!held&&specialPair(held)===base&&
    held.includes('clone')===seq.includes('clone')
 }
 function validTwinsPrompt(r:Room,j:Job){
@@ -70,10 +71,8 @@ function validBoost(r:Room,j:Job,players:Entity[]){
     j.plusUsed<boosts-1||j.plusUsed>Math.min(2,boosts))return false
  }else if(j.type==='recover'&&j.boosts)return false
  const declaration=j.type==='block'||j.type==='target'
- // Plus Plus cannot pay for a pair or triple. A special combo using God
- // Dog as its first card also has God Dog as its declared first face.
- if(!boosts)return !declaration||!seq||!seq.includes('plusPlus')&&
-   !(seq.length>1&&seq[0]==='god'&&j.k!=='god')
+ // Unboosted Plus Plus declarations are checked as steal pairs below.
+ if(!boosts)return !declaration||!seq||!(seq.length>1&&seq[0]==='god'&&j.k!=='god')
  const allowGod=godBoostEnabled(r)
  if(!allowGod&&(boosts>1||j.plusUsed===0||(r.deckVersion??0)>=13)||!j.k||j.k!=='twins'&&!plusEffects[j.k])return false
  if(!declaration||j.k==='twins'&&j.type==='target'&&!seq)return true
@@ -108,7 +107,8 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
  if(j.k==='twins')return validTwinsPrompt(r,j)
  if(j.twins!==undefined||j.teamSize!==undefined||j.type==='target'&&j.v==='twins')return false
  if((j.type==='block'||j.type==='target')&&
-   (j.seq?.includes('twins')||j.k===undefined&&(j.type==='block'||j.ids)))return validTwinsPair(r,j,players)
+   (j.seq?.includes('twins')||!j.enhanced&&j.seq?.includes('plusPlus')||
+    j.k===undefined&&(j.type==='block'||j.ids)))return validStealPair(r,j,players)
  switch(j.type){
   case 'claim':return !!j.pass&&(j.k==='defuse'||j.k==='zombie')
   case 'batDiscard':return j.k==='hipBat'

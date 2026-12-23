@@ -6,7 +6,7 @@ import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,recoverable,removeDiscard} from './pile.ts'
 import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
-import {boostCount,godBoostEnabled,extraIds,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
+import {boostCount,godBoostEnabled,extraIds,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 // One ordered queue for the table. The owner is an entity, an explicit
@@ -473,11 +473,11 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string,selected:strin
    k=as as Key
   }
  }else{
-  check(onTurn(r,p)&&match(ks,r.combos)&&rivals(r,p).length,'Choose a matching pair or triple and a rival with cards.')
+  check(onTurn(r,p)&&match(ks,r.combos,expanded)&&rivals(r,p).length,'Choose a matching pair or triple and a rival with cards.')
  }
  let twins:string[]|undefined
  const needs=targetKind(k,count)
- const stealPair=count===2&&k==='twins'
+ const stealPair=!!specialPair(ks)
  if(stealPair)check(!as&&size===undefined,'A pair can only steal a card.')
  if(k==='twins'&&!stealPair){
    check(!as&&ks.includes('twins'),'A physical Twins card is required.')
@@ -516,7 +516,7 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string,selected:strin
  }
  slots.slice().sort((a,b)=>b-a).forEach(i=>p.hand.splice(i,1))
  const reserve=!boosted&&count===1&&k==='take'&&ks[0]!=='god'
- const discardAt=reserve||k==='twins'?r.discard.length:undefined
+ const discardAt=reserve||k==='twins'||stealPair?r.discard.length:undefined
  // A discarded hidden bomb goes into the explosion decision, not both piles.
  if(k==='archaeology'&&ks[0]==='clone'&&count===1)(r.archaeologyClones??=[]).push(r.discard.length)
  ks.forEach(x=>{if(x!=='boom')discard(r,x)});p.played+=ks.length
@@ -1443,15 +1443,16 @@ function botTurn(r:Room,p:Seat){
  }
  if(first!==undefined&&!danger&&!p.claim){draw(r,p);return}
  if(!r.playedTurn&&rivals(r,p).length){
-  const dogs=p.hand.map((_,i)=>i).filter(i=>p.hand[i].k.startsWith('dog')||p.hand[i].k==='feral'||
-    r.combos&&p.hand[i].k==='twins')
+  const plusPairs=twinsEnabled&&godBoostEnabled(r)
+  const candidates=p.hand.flatMap(({k},i)=>k.startsWith('dog')||k==='feral'||
+    r.combos&&(k==='twins'||plusPairs&&k==='plusPlus')?[i]:[])
   const clone=p.hand.findIndex(c=>c.k==='clone')
-  for(const i of dogs){
-   const other=dogs.filter(t=>t!==i)
+  for(const i of candidates){
+   const other=candidates.filter(t=>t!==i)
    if(clone>=0)other.push(clone)
    const group=[i]
    for(const t of other){
-    if(match([...group,t].map(idx=>p.hand[idx].k),r.combos))group.push(t)
+    if(match([...group,t].map(idx=>p.hand[idx].k),r.combos,plusPairs))group.push(t)
     if(group.length===3)break
    }
    if(group.length>1){

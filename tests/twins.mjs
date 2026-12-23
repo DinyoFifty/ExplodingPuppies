@@ -258,6 +258,7 @@ test('God Dog, Clone and special combos cannot bypass Twins merger restrictions'
  const {r,give,play,act,id,reject,show,reload}=game(9)
  r.combos=true
  give(0,'twins','twins','twins','clone','plusPlus')
+ give(1,'see')
  const hand=r.players[0].hand
  hand.push({k:'god',id:crypto.randomUUID()})
  assert(!show(0).choices.includes('twins'))
@@ -272,7 +273,11 @@ test('God Dog, Clone and special combos cannot bypass Twins merger restrictions'
  forged.legal[2]=true
  assert(!validView(forged))
  reject(()=>play(0,[2],id(1)))
- reject(()=>play(0,[2,3],id(1)))
+ reject(()=>act(0,'play',{slots:[2,3],target:id(1),boost:true}))
+ reject(()=>act(0,'play',{slots:[2,3],target:id(1),v:'twins'}))
+ play(0,[2,3],id(1))
+ assert.equal(r.queue[0].type,'steal')
+ assert.equal(r.teams,undefined)
  reload()
 })
 

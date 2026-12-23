@@ -2,7 +2,7 @@ import {game} from './team-fixture.mjs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 
-const {boostBase,boostedText,canMatch,deselect,matches,nowBoost,teamSizes}=await import('../app/stack.ts')
+const {boostBase,boostedText,canMatch,deselect,matches,nowBoost,partnerFlags,teamSizes}=await import('../app/stack.ts')
 const {validView}=await import('../app/transport.ts')
 const {plusEffects,stackOrder}=await import('../game/model.ts')
 
@@ -51,6 +51,45 @@ test('God Dog as a boost and as a match remain distinct, and old decks keep one 
  assert.equal(boostBase(old,[0,2,3]),undefined)
  assert.equal(boostBase(old,[0,2]),'attack')
  assert.deepEqual(matches(old,[2]),[0])
+})
+
+test('Plus Plus steal pairs highlight in both orders without copying a discard or requiring a boostable card',()=>{
+ const g=game(7)
+ g.r.combos=true
+ g.give(0,'plusPlus','plusPlus','clone')
+ const empty=g.show(0)
+ assert.deepEqual(partnerFlags(empty),[false,false,false])
+ g.give(1,'skip')
+ const v=g.show(0)
+ assert.deepEqual(v.legal,[false,false,false])
+ assert.deepEqual(partnerFlags(v),[true,true,true])
+ for(const [a,b] of [[0,1],[1,0],[0,2],[2,0]]){
+  assert(canMatch(v,[a,b]))
+  assert(matches(v,[a]).includes(b))
+  assert.equal(boostBase(v,[a,b]),undefined)
+  assert.deepEqual(matches(v,[a,b]),[])
+  assert.deepEqual(stackOrder(v.hand,[a,b],v.top),a===2?[b,a]:[a,b])
+ }
+ for(const other of [{combos:false},{deckVersion:12},{waiting:'Nope'},{active:g.id(1)}]){
+  assert.deepEqual(partnerFlags({...v,...other}),[false,false,false])
+ }
+ for(const slots of [[0,0],[0,1,2]])assert(!canMatch(v,slots))
+})
+
+test('A selected Plus Plus pair can still add a base and God Dog in any order',()=>{
+ const g=stack('attack')
+ g.r.combos=true
+ g.give(1,'skip')
+ const v=g.show(0)
+ assert(canMatch(v,[1,2]))
+ assert(!canMatch(v,[1,3]))
+ assert.deepEqual(matches(v,[1,2]),[0,3])
+ for(const slots of [[0,1,2],[0,1,2,3]])for(const order of orders(slots)){
+  for(let i=1;i<order.length;i++)assert(matches(v,order.slice(0,i)).includes(order[i]))
+  assert.equal(boostBase(v,order),'attack')
+  assert(!canMatch(v,order))
+ }
+ assert.deepEqual(deselect(v,[1,2,0],0),[1,2])
 })
 
 test('Special combos allow only a Twins pair or Twins with Clone, even when neither card can play alone',()=>{

@@ -38,7 +38,7 @@ export const extraCards={
  hipBat:{name:'Hip Bat',copies:(n:number)=>n<4?1:n<7?2:3,
   desc:'A living rival discards one card at the start of their next three turn sequences. Consecutive turns count once. More bats extend the effect.'},
  plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
-  desc:twinsEnabled?'Stack up to two Plus Plus cards and God Dog with a compatible card. Each adds one. A Nope cancels the whole play. Clone, pairs and triples can’t be boosted.':legacyPlusDescription},
+  desc:twinsEnabled?'Stack up to two Plus Plus cards and God Dog with a compatible card. Each adds one. A Nope cancels the whole play. Clone, pairs and triples can’t be boosted. With Special combos, pair Plus Plus with another Plus Plus or Clone to steal one card.':legacyPlusDescription},
  twins:{name:'Twins',copies:(n:number)=>n<3?0:n<6?1:n<9?2:3,
   desc:twinsEnabled?'Join another living solo player and share one hand. Each boost lets you invite one more, up to five teammates including you. Only a real Twins can start a team. With Special combos, two Twins or Twins and Clone can steal instead. Discarded Twins stay out of play.':'Join a living solo player and share one hand. Plus Plus lets you choose two. Clone and God Dog can’t copy Twins. Discarded Twins stay out of play, even with Amateur Archaeology.'}
 }
@@ -390,13 +390,16 @@ export function combo(ks:Key[]){
  return (!ks.includes('feral')||base[0].startsWith('dog'))&&base.every(k=>title(k)===title(base[0]))
 }
 
-// Clone completes a steal pair only. This spends a real Twins card and
-// never lets Clone start a merger or copy a discarded Twins.
-export function twinsPair(ks:Key[]){
- return ks.length===2&&ks.includes('twins')&&ks.every(k=>k==='twins'||k==='clone')
+// These cards can pay for a pair, never a triple. Clone completes the
+// pair without copying its other card or applying that card’s effect.
+export function specialPair(ks:Key[]){
+ if(ks.length!==2)return
+ const base=ks[0]==='clone'?ks[1]:ks[0]
+ if((base==='twins'||base==='plusPlus')&&ks.every(k=>k===base||k==='clone'))return base
 }
-export function match(ks:Key[],special:boolean){
- if(twinsEnabled&&special&&twinsPair(ks))return true
+export function match(ks:Key[],special:boolean,allowPlusPair:boolean=twinsEnabled){
+ const pair=specialPair(ks)
+ if(pair)return special&&(pair==='twins'?twinsEnabled:allowPlusPair)
  if(!combo(ks))return false
  return special||ks.every(k=>k.startsWith('dog')||k==='feral')
 }

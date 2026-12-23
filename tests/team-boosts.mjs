@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {checkRecovery,opponents} from './team-fixture.mjs'
+import {checkRecovery,game,opponents} from './team-fixture.mjs'
 
 const {plusEffects}=await import('../game/model.ts')
-const {view}=await import('../game/engine.ts')
+const {tick,view}=await import('../game/engine.ts')
 const pp='plusPlus',god='god',max=[pp,pp,god]
 const sources=[[pp],[god],[pp,pp],[pp,god],max]
 const attacks=['attack','self','reverse2','haunt','personal','skip']
@@ -36,6 +36,99 @@ function stack(k,mods){
 
 test('The scaling suite covers every compatible base other than the separately tested Twins',()=>{
  assert.deepEqual([...effects,'twins'].sort(),Object.keys(plusEffects).sort())
+})
+
+test('Plus Plus pairs steal once from the shared hand, survive reloads and open one team Nope window',()=>{
+ for(const other of [pp,'clone'])for(const order of [[0,1],[1,0]])for(const nope of [false,true]){
+  const {r,deal,owner,play,show,choose,reload,reject}=opponents()
+  deal(0,pp,other)
+  deal(1,'nope','skip')
+  const discard=r.discard.slice(),turn=r.turn,played=r.players[0].played
+  reject(()=>play(0,order))
+  r.combos=true
+  play(0,order)
+  assert.deepEqual(show(0).prompt.options.map(o=>o.v),[owner(1).id])
+  assert.deepEqual(r.discard,discard)
+  checkRecovery(r,
+   bad=>{bad.combos=false},
+   bad=>{bad.queue[0].ids=['0','0']},
+   bad=>{bad.queue[0].seq=other===pp?['twins','twins']:['twins','clone']})
+  reload()
+  choose(0,owner(1).id)
+  assert.deepEqual(show(3).pending.cards,[pp,other])
+  assert.equal(r.players[0].played,played+2)
+  assert.deepEqual(r.queue.map(j=>j.type),['block'])
+  checkRecovery(r,
+   bad=>{bad.queue[0].discardAt=0},
+   bad=>{bad.queue[0].enhanced=true},
+   bad=>{bad.queue[0].seq=[pp,'god']})
+  reload()
+  choose(3,nope?'nope':'pass')
+  if(!nope){
+   assert.equal(show(0).prompt.kind,'steal')
+   assert.equal(show(0).prompt.options.length,2)
+   assert.equal(show(1).prompt,null)
+   reject(()=>choose(2,'1'))
+   reload()
+   choose(0,'1')
+  }
+  for(const i of [0,2])assert.deepEqual(faces(show(i)),nope?[]:['skip'])
+  for(const i of [1,3])assert.deepEqual(faces(show(i)),nope?['skip']:['nope'])
+  assert.deepEqual(r.discard,[...discard,pp,other,...nope?['nope']:[]])
+  assert.equal(r.turn,turn)
+  assert.equal(r.active,owner(0).id)
+  assert.equal(r.queue.length,0)
+  reload()
+ }
+})
+
+test('A Plus Plus steal cannot become a boost, a triple, a copied modifier or a version 12 play',()=>{
+ const {r,deal,id,play,act,choose,reject,reload}=opponents(1)
+ deal(0,pp,pp,'clone',god,'attack')
+ deal(1,'see')
+ r.combos=true
+ r.deckVersion=12
+ for(const pair of [[0,1],[0,2]])reject(()=>play(0,pair,id(1)))
+ r.deckVersion=13
+ for(const ids of [[0,0],[0,3],[0,1,2],[0,1,3],[0,2,4]])reject(()=>play(0,ids,id(1)))
+ for(const pair of [[0,1],[2,0]]){
+  reject(()=>act(0,'play',{slots:pair,boost:true,target:id(1)}))
+  reject(()=>act(0,'play',{slots:pair,v:'attack',target:id(1)}))
+ }
+ play(0,[0,1],id(1))
+ choose(0,'0')
+ assert.equal(r.discard.at(-1),pp)
+ reject(()=>play(0,[0])) // Clone cannot copy the exposed Plus Plus.
+ reload()
+})
+
+test('A saved Twins and Clone declaration cannot advertise Plus Plus and Clone instead',()=>{
+ const {r,give,play}=game(6)
+ r.combos=true
+ give(0,'twins','clone')
+ give(1,'skip')
+ play(0,[0,1])
+ checkRecovery(r,bad=>{bad.queue[0].seq=[pp,'clone']})
+})
+
+test('Bots use either Plus Plus steal pair only with Special combos enabled',()=>{
+ for(const other of [pp,'clone'])for(const special of [false,true]){
+  const {r,give,take,id,reload}=game(6)
+  r.combos=special
+  r.players[1].bot=true
+  r.active=id(1)
+  give(1,other,pp)
+  give(0,'see')
+  r.deck.unshift(take('skip'))
+  assert(tick(r,r.time+2500))
+  if(special){
+   assert.equal(r.queue[0].type,'steal')
+   assert(tick(r,r.time+2500))
+   assert.deepEqual(faces(r.players[1]),['see'])
+   assert.deepEqual(r.discard,[pp,other])
+  }else assert.deepEqual(faces(r.players[1]),[other,pp,'skip'])
+  reload()
+ }
 })
 
 test('A declaration survives hydration, spends one stack on commitment and opens one Nope window',()=>{

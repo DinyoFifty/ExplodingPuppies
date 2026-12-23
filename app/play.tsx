@@ -283,7 +283,7 @@ function cloneHint(r:View){
  if(!top)return 'There’s no discard to copy yet.'
  if(top==='clone')return 'You can’t copy another Clone.'
  if(top==='take')return 'Every living rival’s next draw is already claimed.'
- if(top==='bark'||top==='tower'||top==='twins')return 'You can’t copy '+label(top,r.revive)+'.'
+ if(top==='bark'||top==='tower'||top==='twins'||top==='plusPlus')return 'You can’t copy '+label(top,r.revive)+'.'
  if(top==='arm'&&!r.godFree)return 'Armageddon needs God Dog back on the mat.'
  if(['haunt','feed','grave'].includes(top)&&!r.players.some(p=>p.dead))return label(top,r.revive)+' needs a dead player.'
  if(!r.combos&&(top.startsWith('dog')||top==='feral'))return 'Clone needs Special combos to complete a match.'
@@ -405,8 +405,9 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const unavailable=options.find(n=>!sizes.includes(n))
  const incomplete=multi&&!boosted&&!combo
  const twinsPair=combo&&stack.includes('twins')
+ const plusPair=combo&&stack.includes('plusPlus')
  const chaining=multi&&stack[0]==='clone'
- const copying=!twinsPair&&stack.includes('clone')
+ const copying=!twinsPair&&!plusPair&&stack.includes('clone')
  const copy=multi&&!chaining?stack[stack.length-2]:r.top
  const effect=boosted??(k==='clone'?r.top||undefined:k==='god'?as||undefined:k)
  const me=r.players.find(p=>p.id===r.me)!
@@ -420,19 +421,23 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const chosen=targets.length===1?targets[0].id:targets.find(p=>p.id===aim)?.id
  const partners=matches(r,sel)
  const dangerous=multi&&(stack.includes('boom')||(stack.includes('streak')&&r.hand.some(c=>c.k==='boom')))
- const hint=k==='twins'&&r.active===r.me?twinsReason(r,2,false):k==='archaeology'?'There are no eligible discards.':k==='plusPlus'?(partners.length?'Tap a highlighted card to enhance it.':'No compatible card available.'):k==='takeOver'?'You’ll get a prompt after another player defuses.':k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='curse'?'No uncursed rival is available.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
+ const plusHint=k==='plusPlus'&&!multi&&partners.some(i=>canMatch(r,[slot,i]))
+   ?partners.some(i=>boostBase(r,[slot,i]))?'Pick a match to steal or a card to boost.':'Pick a highlighted match to steal.'
+   :partners.length?'Tap a highlighted card to enhance it.':'No compatible card available.'
+ const hint=k==='twins'&&r.active===r.me?twinsReason(r,2,false):k==='archaeology'?'There are no eligible discards.':k==='plusPlus'?plusHint:k==='takeOver'?'You’ll get a prompt after another player defuses.':k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='curse'?'No uncursed rival is available.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
  const heading=incomplete?'Choose a card':boosted?(boosts===1&&!godBoost?'Plus Plus + '+label(boosted,r.revive):label(boosted,r.revive)+' +'+boosts):pairBark?'Barking Puppies':sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
  const action=discardTwins?'Discard Twins':boosted==='twins'?(teamSize<boosts+2?'Spend all '+sel.length+' cards':'Choose teammates'):boosts>1?'Play '+sel.length+' cards':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
  const targetLabel=kind==='curse'?'Choose a rival to curse':kind==='feed'?'Choose a dead player':kind==='take'?'Whose next draw?':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
  const description=incomplete?'Tap a highlighted card to boost it.':
    twinsPair?'Pick a slot from a rival’s hand. No team forms.':
+   plusPair&&partners.length?'Steal a card or keep adding cards to boost a play.':
    boosted==='twins'?'Choose '+(teamSize-1)+(teamSize===2?' teammate. Remove 1 Exploding Puppy.':' teammates. Remove '+(teamSize-1)+' Exploding Puppies.')+' Spend all '+sel.length+' cards, even if Noped.':
    discardTwins?'Discard Twins and keep your turn.':boosted?boostedText(boosted,boosts):pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive,r.deckVersion??12):explain(k,r.revive,r.deckVersion??12)+' '+(r.waiting?'Wait for this move to finish.':hint)
  const extra=boosted&&expanded(r)?boostSources(boosts,godBoost):k==='plusPlus'||boosted||incomplete?'':
    multi?(partners.some(i=>canMatch(r,[...sel,i]))?'Add a highlighted third card to ask by name.':''):
    k==='twins'&&r.twinsBoost===false&&!discardTwins?twinsReason(r,2,true):
    k==='god'&&!multi&&partners.some(i=>boostBase(r,[...sel,i]))?'Tap a highlighted card to boost it.':
-   partners.some(i=>r.hand[i].k==='plusPlus')?'Tap Plus Plus to enhance this play.':
+   partners.some(i=>r.hand[i].k==='plusPlus'&&boostBase(r,[...sel,i]))?'Tap Plus Plus to enhance this play.':
    partners.some(i=>r.hand[i].k==='god'&&boostBase(r,[...sel,i]))?'Tap God Dog to boost this play.':
    partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
  return <div className={'actionDock'+(expanded(r)&&multi&&(!!boosted||incomplete||!!base)?' stackPreview':'')} ref={dock}>

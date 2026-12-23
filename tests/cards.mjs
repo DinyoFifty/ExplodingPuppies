@@ -2533,10 +2533,17 @@ test('Plus Plus has a closed allowlist. Neither tap order can cause a partial or
   reject(()=>play(0,[1]));reject(()=>play(0,[1,1]));reject(()=>play(0,[0,1,2]))
   const target=['self','mark','favor','take','hipBat','twins'].includes(k)?p[1].id:k==='feed'?p[3].id:undefined
   const commit=()=>play(0,[0,1],undefined,target)
-  if(!eligible.includes(k)){reject(commit);continue}
+  const pair=k==='plusPlus'||k==='clone'
+  if(!eligible.includes(k)&&!pair){reject(commit);continue}
   if(target)reject(()=>play(0,[1,0],undefined,'nonexistent'))
   const before=inventory(r)
   commit()
+  if(pair){
+   assert.equal(r.queue[0].v,'two')
+   assert.deepEqual(inventory(r),before)
+   choose(0,p[1].id)
+   assert(!r.queue[0].enhanced)
+  }
   if(k==='twins'){
    assert.equal(p[0].played,0)
    assert.deepEqual(inventory(r),before)
@@ -2546,6 +2553,7 @@ test('Plus Plus has a closed allowlist. Neither tap order can cause a partial or
   assert.equal(p[0].played,2)
   assert.deepEqual(r.discard.slice(-2),['plusPlus',k])
   reject(commit);choose(1,'nope')
+  if(k==='clone')choose(0,'pass') // The second Clone can counter the exposed Nope.
   assert.equal(r.active,p[0].id);assert.equal(r.direction,1);assert.equal(r.debt,1)
   assert.equal(r.queue.length,0)
   assert.deepEqual(inventory(r),before)

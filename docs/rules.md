@@ -52,6 +52,8 @@ Hip Bat forces one discard before a rival can play or draw on each of their next
 
 Select a highlighted card with one or two Plus Plus cards. When Plus Plus is enabled, God Dog can supply one boost by itself or join the stack for up to three boosts. Each boost adds one to the usual effect. One Nope cancels the entire play. You spend every selected card either way. God Dog returns to the mat and the Plus Plus cards go to discard before the base card. Clone, pairs and triples cannot be boosted. If Clone can copy the base card, it copies the ordinary effect.
 
+With Special combos enabled, two Plus Plus cards or one Plus Plus and a Clone can steal one card as a pair. The usual Nope window applies. Neither card adds a boost, and Clone cannot copy Plus Plus. To spend both Plus Plus cards as boosts instead, select a compatible card before playing.
+
 With one boost, Mark picks two distinct cards and I’ll Take That intercepts two actual draws unless the claimant dies. Favor, Grave Robber, Feed the Dead, Potluck and Garbage Collection take up to two eligible cards per contributor. Amateur Archaeology returns up to two cards independently, including duplicates when available. It cannot recover the Plus Plus cards used for that play.
 
 Boosts also increase compatible attacks, Future cards, Skip, Flip 4 and Hip Bat. For example, three boosts make Flip 4 flip seven cards, See the Future 5× show eight, and Attack of the Dead pass six turns per dead player or team.

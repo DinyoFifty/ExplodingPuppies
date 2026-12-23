@@ -29,7 +29,8 @@ export function boostBase(r:View,slots:number[]){
 }
 
 export function canMatch(r:View,slots:number[]){
- return r.active===r.me&&!r.waiting&&match(slots.map(i=>r.hand[i].k),r.combos)&&
+ return r.active===r.me&&!r.waiting&&match(slots.map(i=>r.hand[i].k),r.combos,expanded(r))&&
+  new Set(slots).size===slots.length&&
   turnPlayers(r).some(p=>p.id!==r.me&&!p.dead&&(p.count||p.tower))
 }
 
@@ -37,7 +38,7 @@ function canSelect(r:View,slots:number[]){
  if(canMatch(r,slots))return true
  if(!slots.some(i=>modifier(r,r.hand[i].k)))return false
  if(boostBase(r,slots))return true
- // Modifiers can be picked first, but never submitted without a base.
+ // A pair can still become a boost stack if the player adds a base card.
  return expanded(r)&&slots.length<=3&&slots.every(i=>modifier(r,r.hand[i].k))&&
   r.hand.some((c,i)=>!modifier(r,c.k)&&!!boostBase(r,[...slots,i]))
 }
