@@ -1,4 +1,5 @@
 import type {Room,Seat} from './engine.ts'
+import {actors} from './entities.ts'
 import {faceUp} from './pile.ts'
 import type {Key} from './model.ts'
 
@@ -6,7 +7,10 @@ import type {Key} from './model.ts'
 // deducing a missing card from the server deck nor sharing maps is allowed.
 export type Memory=Record<string,Record<number,Key>>
 export function remember(r:Room,p:Seat,keys:Key[],offset=0){
- if(!p.bot&&!p.away)return
+ if(!p.bot&&!p.away){
+   const team=r.teams?.find(t=>t.id===p.id)
+   if(!team||!r.players.some(q=>team.members.includes(q.id)&&(q.bot||q.away)))return
+ }
  const map=(r.known??={})[p.id]??={}
  keys.forEach((k,i)=>{map[offset+i]=k})
 }
@@ -23,7 +27,7 @@ export function remap(r:Room,move:(i:number)=>number){
 export function placement(r:Room,at:number,k:Key,witnesses:string[]){
  for(const who of Object.keys(r.known||{}))if(!witnesses.includes(who))delete r.known![who]
  remap(r,i=>i>=at?i+1:i)
- for(const p of r.players)if(witnesses.includes(p.id))remember(r,p,[k],at)
+ for(const p of actors(r))if(witnesses.includes(p.id))remember(r,p,[k],at)
 }
 export function known(r:Room,p:Seat,i=0):Key|undefined{
  if((!i||r.choices.includes('flip4'))&&faceUp(r,i))return r.deck[i]

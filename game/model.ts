@@ -140,10 +140,23 @@ export const plusEffects:Partial<Record<Key,ReturnType<typeof boost>>>={
  flip4:boost(5,'Flip the top five cards as one stack, or all that remain. Reverse their order and turn each card over.'),
  hipBat:boost(4,'Require one discard for four continuous turn sequences.')
 }
-export function enhancedCard(keys:Key[]){
- if(keys.length!==2||!keys.includes('plusPlus'))return
- const k=keys.find(x=>x!=='plusPlus')
- return k&&plusEffects[k]?k:undefined
+export function godBoostEnabled(r:{deckVersion?:number;choices:Key[]}){
+ return (r.deckVersion??0)>=13&&r.choices.includes('plusPlus')
+}
+// Old saved actions only have the one-boost flag.
+export function boostCount(j:{enhanced?:boolean;boosts?:number}){
+ return j.boosts??Number(!!j.enhanced)
+}
+export function plusAmount(k:Key,boosts:number){
+ return (k==='twins'?3:plusEffects[k]!.amount)-1+boosts
+}
+export function enhancedCard(keys:Key[],allowGod=false){
+ if(keys.length<2||keys.length>4||keys.length>2&&!twinsEnabled&&!allowGod)return
+ const physical=keys.filter(k=>k==='plusPlus').length
+ const god=allowGod?keys.filter(k=>k==='god').length:0
+ if(physical>2||god>1||physical+god!==keys.length-1)return
+ const k=keys.find(x=>x!=='plusPlus'&&x!=='god')
+ return k&&(plusEffects[k]||allowGod&&k==='twins')?k:undefined
 }
 export const reactionTypes=[...(twinsEnabled?['twins'] as const:[]),'reverse2','takeOver','archaeology','flip4','hipBat','attack','self','personal','haunt','curse','heck','take','favor','skip','super','reverse','see','see5','alter','alter5','alterNow','share','now','nope','two','three','mark','arm','feed','grave','watch','garbage','potluck','tower','bottom','swap','dig'] as const
 export type NowKind='now'|'alterNow'|'feed'
@@ -159,7 +172,7 @@ export function readReactions(input?:Reactions):Reactions{
  }
  return {rules,delay:input&&[0,5,10,15].includes(input.delay)?input.delay:-1}
 }
-export type PendingPlay={who:string;target?:string;secondTarget?:string;name:string;cards:Key[];n:number;last?:string;until:number}
+export type PendingPlay={targets?:string[];who:string;target?:string;secondTarget?:string;name:string;cards:Key[];n:number;last?:string;until:number}
 export function targetKind(k:Key|undefined,count:number){
  if(count===2)return 'two'
  if(count===3)return 'three'
@@ -276,7 +289,7 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
 }
 export type Cue={seq:number;from:string;to:string;k?:Key;kind:'move'|'play'|'nope'|'save'|'out'|'revive'|'shuffle'}
 export type Link={by?:string;to:string;k?:Key;added:number;remaining:number}
-export type Player={connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;hipBat?:number;claim?:{by:string;card:Key;remaining?:number}}
+export type Player={connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;hipBat?:number;claim?:{by:string;card:Key;remaining?:number;playedAt?:number}}
 // The room clock gates each bot decision. Polls only wake the clock.
 // Wire values 1 and 2 are the same Fast speed for saved rooms and older clients.
 // Keep Ultra on value 3 so older tabs still recognize its animation budget.
@@ -325,7 +338,7 @@ export type TeamUpdate={match:string;step:number;base:number;version:number;layo
 export type Prompt={readOnly?:boolean;draft?:Draft;select?:number;kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
 export type Note={text:string;key?:Key;seq:number;revealUntil?:number;placement?:{slot:number;total:number;watch:boolean}}
 export type Steal={seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
-export type View=Table&{layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
+export type View=Table&{godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   revealed?:{at:number;k:Key}[];hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
   risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;turnSeats?:number[];choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}
@@ -336,11 +349,14 @@ export type Recent=Review&{match:string;finished:number;mine?:Rating;ratings:Rat
 export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{summaryOnly?:boolean}
 export type Stats={history?:RoundSummary[];recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
 export type SavedRoom={leaseEpoch?:number;sleeping?:boolean}&Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
-export type Command={sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}
+export type Command={teamSize?:number;boost?:boolean;plusIds?:string[];sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.
-export function stackOrder(hand:Item[],slots:number[],top?:Key|null){
- if(enhancedCard(slots.map(i=>hand[i].k)))return slots.slice().sort((a,b)=>Number(hand[b].k==='plusPlus')-Number(hand[a].k==='plusPlus'))
+export function stackOrder(hand:Item[],slots:number[],top?:Key|null,allowGod=false){
+ if(enhancedCard(slots.map(i=>hand[i].k),allowGod)){
+   const weight=(i:number)=>hand[i].k==='plusPlus'?0:hand[i].k==='god'?1:2
+   return slots.slice().sort((a,b)=>weight(a)-weight(b))
+ }
  // Selecting Clone first copies the exposed dog. The discarded dog stays
  // where it is. Only matching cards actually in hand count toward the set.
  if(slots.length>1&&hand[slots[0]].k==='clone'&&top?.startsWith('dog')&&
@@ -361,7 +377,13 @@ export function combo(ks:Key[]){
  return (!ks.includes('feral')||base[0].startsWith('dog'))&&base.every(k=>title(k)===title(base[0]))
 }
 
+// Clone completes a steal pair only. This spends a real Twins card and
+// never lets Clone start a merger or copy a discarded Twins.
+export function twinsPair(ks:Key[]){
+ return ks.length===2&&ks.includes('twins')&&ks.every(k=>k==='twins'||k==='clone')
+}
 export function match(ks:Key[],special:boolean){
+ if(twinsEnabled&&special&&twinsPair(ks))return true
  if(!combo(ks))return false
  return special||ks.every(k=>k.startsWith('dog')||k==='feral')
 }

@@ -42,10 +42,10 @@ export function putAt(r:Room,i:number,k:Key){
 }
 
 const excluded=new Set<Key>(['boom','implode','up','streak','god','devil','archaeology','twins'])
-export function recoverable(r:Room,committed?:number){
+export function recoverable(r:Room,committed?:Set<number>){
  const counts=new Map<Key,number>()
  r.discard.forEach((k,i)=>{
-  if(i!==committed&&!excluded.has(k)&&!r.archaeologyClones?.includes(i))counts.set(k,(counts.get(k)??0)+1)
+  if(!committed?.has(i)&&!excluded.has(k)&&!r.archaeologyClones?.includes(i))counts.set(k,(counts.get(k)??0)+1)
  })
  return counts
 }

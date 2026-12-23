@@ -205,7 +205,8 @@ export function validView(v:View){
  if(!Array.isArray(rows)||!rows.length||rows.length>capacity()||
     !rows.every(p=>p&&typeof p.id==='string'&&p.id&&typeof p.name==='string'&&validAvatar(p.dog)&&
      (p.hipBat==null||count(p.hipBat)&&p.hipBat>0&&!p.dead)&&
-     (p.claim?.remaining==null||[1,2].includes(p.claim.remaining))&&(p.tower==null||count(p.tower))&&(p.outTurn==null||count(p.outTurn))&&
+     (p.claim?.remaining==null||count(p.claim.remaining)&&p.claim.remaining>=1&&p.claim.remaining<=((v.deckVersion??0)>=13?4:2))&&
+     (p.tower==null||count(p.tower))&&(p.outTurn==null||count(p.outTurn))&&
      [p.count,p.draws,p.wins,p.saves,p.played].every(count)&&Array.isArray(p.marks)&&p.marks.every(card))||
     new Set(rows.map(p=>p.id)).size!==rows.length||
     !v.spectator&&!rows.some(p=>p.id===v.me)||
@@ -242,8 +243,13 @@ export function validView(v:View){
  // Twins back into play. Requests for a physical card in a hand are fine.
  if(v.choices.includes('twins')||v.top==='twins'&&v.hand.some((c,i)=>c.k==='clone'&&v.legal[i])||
     (m?.kind==='wild'||m?.kind==='recover')&&m.options.some(o=>o.card==='twins'||o.v==='twins'))return false
- if([v.twinsBoost,v.twinsDiscard].some(x=>x!==undefined&&typeof x!=='boolean')||
+ if([v.twinsBoost,v.twinsDiscard,v.godBoost].some(x=>x!==undefined&&typeof x!=='boolean')||
     v.twinsBoost&&v.twinsDiscard||(v.twinsBoost||v.twinsDiscard)&&!v.hand.some(c=>c.k==='twins'))return false
+ const sizes=v.twinsSizes,targets=v.pending?.targets
+ if(sizes!==undefined&&(!Array.isArray(sizes)||sizes.length>4||new Set(sizes).size!==sizes.length||
+    sizes.some(n=>!count(n)||n<2||n>5)||sizes.length&&(v.twinsDiscard||!v.hand.some(c=>c.k==='twins'))))return false
+ if(targets!==undefined&&(!Array.isArray(targets)||!targets.length||targets.length>4||new Set(targets).size!==targets.length||
+    targets.some(id=>id===v.pending!.who||!rows.some(p=>p.id===id))))return false
  return !v.pending||typeof v.pending.name==='string'&&count(v.pending.until)&&count(v.pending.n)&&Array.isArray(v.pending.cards)&&v.pending.cards.every(card)
 }
 

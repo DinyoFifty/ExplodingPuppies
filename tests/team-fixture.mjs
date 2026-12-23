@@ -71,10 +71,11 @@ function lobby(n,bots=false){
 
 // Deal a real round, then redistribute the same physical copies for a
 // deterministic scenario. Leave the hazard count and deck version intact.
-function game(n,revive=true,bark=false){
+function game(n,revive=true,bark=false,curse=false){
  const {r,act,show}=lobby(n)
  if(!bark)act(0,'pack',{pack:'bark'}) // No hidden Tower stash in the default fixtures.
  if(!revive)act(0,'revive')
+ if(curse)act(0,'curse')
  act(0,'start')
  const before=inventory(r)
  for(const p of r.players)r.deck.push(...p.hand.splice(0).map(c=>c.k))
@@ -104,4 +105,28 @@ function game(n,revive=true,bark=false){
   choose:(i,v)=>act(i,'choose',{v})}
 }
 
-export {game,lobby,checkViews,checkRecovery}
+// Even and odd seats form two opposing entities. Seed the extra places after
+// a real pair merger so both physical Plus Plus cards remain available.
+function opponents(size=2,revive=true,curse=false){
+ const g=game(10,revive,true,curse),{r,give,play,id,take}=g
+ r.deck.push(...r.stash.splice(0))
+ const owner=i=>entityFor(r,r.players[i])
+ if(size>1)for(const i of [1,0]){
+  r.active=id(i)
+  give(i,'twins')
+  play(i,[0],id(i+2))
+  for(let j=2;j<size;j++){
+   owner(i).members.push(id(i+2*j))
+   take('boom')
+   r.retiredBoom++
+  }
+ }
+ r.active=owner(0).id
+ const deal=(i,...cards)=>{
+  owner(i).hand.push(...cards.map(k=>({k:k==='god'?k:take(k),id:crypto.randomUUID()})))
+  checkHandIds(r,true)
+ }
+ return {...g,owner,deal}
+}
+
+export {game,lobby,opponents,checkViews,checkRecovery}

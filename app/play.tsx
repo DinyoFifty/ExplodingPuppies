@@ -1,7 +1,8 @@
 'use client'
 import {memo,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
-import {enhancedCard,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,match,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse,isQueuedAction} from '../game/model'
+import {plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
+import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
 import {Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
@@ -45,7 +46,6 @@ export function outFor(r:View,id:string){
  const turns=Math.max(0,r.turn-since)
  return turns===0?'Just out':'Out for '+turns+' turn'+(turns===1?'':'s')
 }
-const turnPlayers=(r:View)=>r.turnSeats?.map(i=>r.players[i])??r.players
 function TurnStrip({r}:{r:View}){
  const players=turnPlayers(r)
  const start=players.findIndex(p=>p.id===r.active)
@@ -192,20 +192,6 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   </div>
  </Modal>
 }
-function matches(r:View,sel:number[]){
- const combo=r.active===r.me&&!r.waiting&&turnPlayers(r).some(p=>p.id!==r.me&&!p.dead&&(p.count||p.tower))
- return r.hand.map((_,i)=>i).filter(i=>{
-   if(sel.includes(i))return false
-   const ks=[...sel,i].map(j=>r.hand[j].k)
-   const base=enhancedCard(ks)
-   if(base){
-    if(base==='twins'&&!r.twinsBoost)return false
-    const slot=[...sel,i].find(j=>r.hand[j].k===base)!
-    return r.legal[slot]||!r.queuedShuffle&&canQueue(r,base)
-   }
-   return combo&&match(ks,r.combos)
- })
-}
 function cloneHint(r:View){
  const top=r.top
  if(r.players.find(p=>p.id===r.me)?.dead)return 'You can’t play Clone while dead.'
@@ -224,35 +210,41 @@ function cloneHint(r:View){
  if(top==='nope')return 'You can copy a Nope only when prompted on your turn.'
  return 'You can’t play '+label(top,r.revive)+' right now.'
 }
-function canQueue(r:View,k:Key){
- const me=r.players.find(p=>p.id===r.me)!
- return r.prompt?.kind!=='batDiscard'&&isQueuedAction(k)&&!me.cursed&&(!me.dead||r.revive)&&r.pausedAt==null&&
-   (k!=='alterNow'||r.pile>0)&&
-   (k!=='feed'||r.revive&&r.players.some(p=>p.dead))
-}
-function NowButton({r,send,busy,cardId,plusId,done}:Props&{cardId:string;plusId?:string;done:()=>void}){
+function NowButton({r,send,busy,cardId,fixed,preset,done}:Props&{cardId:string;fixed?:string[];preset?:string;done:()=>void}){
  const [aim,setAim]=useState('')
- const [boost,setBoost]=useState<string>()
+ const [picked,setPicked]=useState<string[]>(preset?[preset]:[])
  const queued=r.queuedShuffle===cardId
- const k=r.hand.find(c=>c.id===cardId)!.k
- const modifier=plusEffects[k]?r.hand.find(c=>c.k==='plusPlus')?.id:undefined
- const paired=plusId??boost
- const missing=!!paired&&!r.hand.some(c=>c.id===paired&&c.k==='plusPlus')
+ const slot=r.hand.findIndex(c=>c.id===cardId)
+ const k=r.hand[slot].k
+ const boosts=fixed??picked
+ const fields=nowBoost(r,slot,boosts)
+ const options=!queued&&!fixed&&plusEffects[k]?r.hand.filter(c=>c.id&&modifier(r,c.k)):[]
+ const sources=expanded(r)?options:preset?[]:options.slice(0,1)
  const recipients=k==='feed'?turnPlayers(r).filter(p=>p.dead):[]
  const target=recipients.length===1?recipients[0].id:recipients.find(p=>p.id===aim)?.id
  async function confirm(){
+   if(!queued&&!fields)return
    const action=queued?'cancelNow':k==='feed'?'feedNow':k==='alterNow'?'alterNow':'shuffleNow'
-   const ok=await send({action,match:r.match,cardId,plusId:paired,target})
+   const ok=await send({action,match:r.match,cardId,...(!queued&&{...fields,target})})
    if(ok)done()
  }
  return <>
-  {(modifier||boost)&&!queued&&!plusId&&<button className="pill plusChoice" aria-pressed={!!boost} disabled={busy||!!r.queuedShuffle} onClick={()=>setBoost(boost?undefined:modifier)}>
-   <CardArt k="plusPlus"/>{boost?'Remove':'Add'} Plus Plus
-  </button>}
-  {paired&&!queued&&<small>{missing?'That Plus Plus left your hand. Remove it to play this card alone.':plusEffects[k]!.desc}</small>}
+  {sources.map((card,i)=>{
+    const id=card.id!,on=picked.includes(id)
+    const next=on?picked.filter(x=>x!==id):[...picked,id]
+    const suffix=card.k==='plusPlus'&&sources.filter(s=>s.k===card.k).length>1?' '+sources.slice(0,i+1).filter(s=>s.k===card.k).length:''
+    return <button key={id} className="pill plusChoice" aria-pressed={on}
+     disabled={busy||!!r.queuedShuffle||!on&&!nowBoost(r,slot,next)} onClick={()=>setPicked(next)}>
+     <CardArt k={card.k}/>{on?'Remove':'Add'} {label(card.k,r.revive)}{suffix}
+    </button>
+  })}
+  {!!boosts.length&&!queued&&(fields?<small>{boostedText(k,boosts.length)}</small>:<>
+   <small>A boost is no longer available.</small>
+   {!fixed&&<button className="pill" onClick={()=>setPicked([])}>Clear boosts</button>}
+  </>)}
   {k==='feed'&&!queued&&<TargetPicker r={r} title="Choose a dead player" players={recipients} chosen={target} pick={setAim}/>}
-  <button className={'big '+(queued?'plain':'gold')} disabled={busy||!queued&&(missing||!!r.queuedShuffle||k==='feed'&&!target)} onClick={confirm}>
-   {queued?<X/>:<Play fill="currentColor"/>}{queued?(k==='now'?'Cancel queued shuffle':'Cancel queued play'):r.queuedShuffle?'A NOW card is queued':'Play '+(paired?'both · ':'')+label(k,r.revive)}
+  <button className={'big '+(queued?'plain':'gold')} disabled={busy||!queued&&(!fields||!!r.queuedShuffle||k==='feed'&&!target)} onClick={confirm}>
+   {queued?<X/>:<Play fill="currentColor"/>}{queued?(k==='now'?'Cancel queued shuffle':'Cancel queued play'):r.queuedShuffle?'A NOW card is queued':'Play '+(boosts.length>1?boosts.length+1+' cards · ':boosts.length?'both · ':'')+label(k,r.revive)}
   </button>
  </>
 }
@@ -275,8 +267,8 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
        <NowButton r={r} send={send} busy={busy} cardId={id} done={close}/>
        <small>If a move is in progress, your card plays right after it. Others can still Nope it.</small>
      </>}
-     {held&&k==='plusPlus'&&r.hand.filter(c=>c.id&&plusEffects[c.k]&&canQueue(r,c.k)).map(c=>
-       <NowButton key={c.id} r={r} send={send} busy={busy} cardId={c.id!} plusId={id} done={close}/>)}
+     {held&&modifier(r,k)&&r.hand.filter(c=>c.id&&plusEffects[c.k]&&canQueue(r,c.k)).map(c=>
+       <NowButton key={c.id} r={r} send={send} busy={busy} cardId={c.id!} preset={id} done={close}/>)}
      {held&&k==='clone'&&<LiveDiscard r={r}/>}
      {held&&k==='clone'&&(r.active!==r.me||r.players.find(p=>p.id===r.me)?.dead)&&<small>{cloneHint(r)}</small>}
      {held&&k==='feed'&&!quickPlay&&<small>Feed the Dead requires a dead player and Zombie rules.</small>}
@@ -293,20 +285,29 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
 }
 function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel:number[];clear:()=>void;peek:(card:Item)=>void}){
  const [as,setAs]=useState<Key|''>(''),[aim,setAim]=useState('')
+ const [pair,setPair]=useState(false),[size,setSize]=useState<number>()
  const dock=useRef<HTMLDivElement>(null)
- useEffect(()=>{dock.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[as])
+ useEffect(()=>{dock.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[as,pair])
  const slot=sel[0],k=r.hand[slot].k, multi=sel.length>1&&k!=='bark'
- const order=stackOrder(r.hand,sel,r.top)
+ const base=multi?boostBase(r,sel):undefined
+ const combo=multi&&canMatch(r,sel)
+ const boosted=combo&&pair?undefined:base
+ const boosts=boosted?sel.length-1:0
+ const order=stackOrder(r.hand,sel,r.top,!!boosted&&!!r.godBoost)
  const stack=order.map(i=>r.hand[i].k)
- const boosted=enhancedCard(stack)
+ const godBoost=!!boosted&&stack.includes('god')
+ const sizes=boosted==='twins'?teamSizes(r,boosts):[]
+ const teamSize=size??Math.max(0,...sizes)
+ const incomplete=multi&&!boosted&&!combo
+ const twinsPair=combo&&stack.includes('twins')
  const chaining=multi&&stack[0]==='clone'
- const copying=stack.includes('clone')
+ const copying=!twinsPair&&stack.includes('clone')
  const copy=multi&&!chaining?stack[stack.length-2]:r.top
  const effect=boosted??(k==='clone'?r.top||undefined:k==='god'?as||undefined:k)
  const me=r.players.find(p=>p.id===r.me)!
- const nowCard=r.hand[boosted?order[1]:slot]
+ const nowCard=r.hand[boosted?order[order.length-1]:slot]
  const quickPlay=canQueue(r,nowCard.k)&&(!multi||!!boosted)&&!!nowCard.id
- const playable=effect==='twins'?(boosted?!!r.twinsBoost:k==='twins'&&r.legal[slot]):multi||r.legal[slot]||quickPlay
+ const playable=multi?!incomplete:effect==='twins'?k==='twins'&&r.legal[slot]:r.legal[slot]||quickPlay
  const discardTwins=k==='twins'&&!multi&&r.twinsDiscard
  const pairBark=k==='bark'&&(me.barking||sel.length===2)
  const kind=playable&&!quickPlay?(pairBark?'bark':targetKind(effect,boosted?1:sel.length)):undefined
@@ -315,16 +316,24 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const partners=matches(r,sel)
  const dangerous=multi&&(stack.includes('boom')||(stack.includes('streak')&&r.hand.some(c=>c.k==='boom')))
  const hint=k==='archaeology'?'There are no eligible discards.':k==='plusPlus'?(partners.length?'Tap a highlighted card to enhance it.':'No compatible card available.'):k==='takeOver'?'You’ll get a prompt after another player defuses.':k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='curse'?'No uncursed rival is available.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
- const heading=boosted?'Plus Plus + '+label(boosted,r.revive):pairBark?'Barking Puppies':sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
- const action=discardTwins?'Discard Twins':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
+ const heading=incomplete?'Choose a card':boosted?(boosts===1&&!godBoost?'Plus Plus + '+label(boosted,r.revive):label(boosted,r.revive)+' +'+boosts):pairBark?'Barking Puppies':sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
+ const action=discardTwins?'Discard Twins':boosted==='twins'?'Choose teammates':boosts>1?'Play '+sel.length+' cards':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
  const targetLabel=kind==='curse'?'Choose a rival to curse':kind==='feed'?'Choose a dead player':kind==='take'?'Whose next draw?':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
- const description=discardTwins?'Discard Twins and keep your turn.':boosted?plusEffects[boosted]!.desc:pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
- const extra=k==='plusPlus'||boosted?'':partners.some(i=>r.hand[i].k==='plusPlus')?'Tap Plus Plus to enhance this play.':multi?(partners.length?'Add a highlighted third card to ask by name.':''):partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
+ const description=incomplete?'Tap a highlighted card to boost it.':
+   twinsPair?'Pick a slot from a rival’s hand. No team forms.':
+   boosted==='twins'?'Choose '+(teamSize-1)+(teamSize===2?' teammate.':' teammates.')+' All '+sel.length+' cards are spent.':
+   discardTwins?'Discard Twins and keep your turn.':boosted?boostedText(boosted,boosts):pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
+ const extra=godBoost?'God Dog returns to the mat.':k==='plusPlus'||boosted||incomplete?'':
+   multi?(partners.some(i=>canMatch(r,[...sel,i]))?'Add a highlighted third card to ask by name.':''):
+   k==='god'&&!multi&&partners.some(i=>boostBase(r,[...sel,i]))?'Tap a highlighted card to boost it.':
+   partners.some(i=>r.hand[i].k==='plusPlus')?'Tap Plus Plus to enhance this play.':
+   partners.some(i=>r.hand[i].k==='god'&&boostBase(r,[...sel,i]))?'Tap God Dog to boost this play.':
+   partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
  return <div className="actionDock" ref={dock}>
   <div className="selectedInfo">
    <div className="ordered" aria-label="Play order">{order.map((i,idx)=><button key={r.hand[i].id??i} title="Inspect card" aria-label={'Inspect '+label(r.hand[i].k,r.revive)} onClick={()=>peek(r.hand[i])}>
      <CardArt k={r.hand[i].k}/>
-     {multi&&<b>{r.hand[i].k==='god'?'Mat':idx===order.length-1?'Top':idx+1}</b>}
+     {multi&&<b>{r.hand[i].k==='god'?'Mat':incomplete?'+1':idx===order.length-1?'Top':idx+1}</b>}
    </button>)}</div>
    <div className="explain" aria-live="polite"><h3>{heading}</h3>
     <p>{copying&&copy&&playable&&<strong>{chaining?'Clone goes first as ':multi?'Clone goes on top as ':'Copy '}{label(copy,r.revive)}. </strong>}{tips||multi||pairBark?description:!playable?hint:null}</p>
@@ -334,12 +343,20 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
    <button className="circle little" onClick={clear} aria-label="Clear selection"><X/></button>
   </div>
   {playable&&<div className="actrow">
+    {base&&combo&&<select aria-label="Use God Dog as" value={pair?'pair':'boost'} onChange={e=>{setPair(e.target.value==='pair');setAim('')}}>
+      <option value="boost">Boost by 1</option><option value="pair">Two of a Kind</option>
+    </select>}
+    {boosted==='twins'&&<select aria-label="Team size including you" value={teamSize} onChange={e=>setSize(Number(e.target.value))}>
+      {Array.from({length:boosts+1},(_,i)=>i+2).map(n=><option key={n} value={n} disabled={!sizes.includes(n)}>{n} including you</option>)}
+    </select>}
     {k==='god'&&!multi&&<select aria-label="Play God Dog as" value={as} onChange={e=>{setAs(e.target.value as Key);setAim('')}}>
       <option value="" disabled>Play God Dog as…</option>{r.choices.filter(c=>c!=='twins').map(c=><option value={c} key={c}>{label(c,r.revive)}</option>)}
     </select>}
     {kind&&<TargetPicker r={r} title={targetLabel} players={targets} chosen={chosen} tower={['favor','two','three'].includes(kind)} pick={setAim}/>}
-    {quickPlay?<NowButton r={r} send={send} busy={busy} cardId={nowCard.id!} plusId={boosted?r.hand[order[0]].id:undefined} done={clear}/>:
-    <button className="big gold" disabled={busy||(!multi&&k==='god'&&!as)||!!kind&&!chosen} onClick={()=>{send({action:'play',slots:order,v:multi?undefined:as,target:kind?chosen:undefined});clear()}}><Play fill="currentColor"/>{action}</button>}
+    {quickPlay?<NowButton r={r} send={send} busy={busy} cardId={nowCard.id!} fixed={boosted?order.slice(0,-1).map(i=>r.hand[i].id!):undefined} done={clear}/>:
+    <button className="big gold" disabled={busy||(!multi&&k==='god'&&!as)||!!kind&&!chosen||boosted==='twins'&&!sizes.includes(teamSize)}
+     onClick={()=>{send({action:'play',slots:order,v:multi?undefined:as,target:kind?chosen:undefined,
+      ...(godBoost&&{boost:true}),...(boosted==='twins'&&{teamSize})});clear()}}><Play fill="currentColor"/>{action}</button>}
   </div>}
  </div>
 }
@@ -372,18 +389,24 @@ export function ReactionTray({r,send,busy}:Props){
    </div>
  </div>
 }
+const playerName=(r:View,id:string)=>r.me===id?'You':r.players.find(q=>q.id===id)?.name
+function declaredPlay(r:View){
+ const pending=r.pending!
+ const targets=pending.targets??[pending.target,pending.secondTarget].filter((id):id is string=>!!id)
+ return playerName(r,pending.who)+(targets.length?' → '+targets.map(id=>playerName(r,id)).join(' + '):'')
+}
 const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boolean}){
  const pending=r.pending!
- const name=(id:string)=>r.me===id?'You':r.players.find(q=>q.id===id)?.name
+ const declaration=declaredPlay(r)
  const m=!reading&&r.prompt?.kind==='block'?r.prompt:null
  const end=r.prompt?.passAt||pending.until
  const blocked=pending.n%2===1
  return <div className={'reactionBar '+(m?'respond':'')}>
    <div className="row">
     <div className="playedCards">{pending.cards.map((k,i)=><CardArt key={i} k={k}/>)}</div>
-    <div className="declared" aria-live="polite"><h3>{name(pending.who)}{pending.target?' → '+name(pending.target):''}{pending.secondTarget?' + '+name(pending.secondTarget):''}</h3>
+    <div className="declared" aria-live="polite"><h3 title={declaration}>{declaration}</h3>
      <p>{pending.name}</p>
-     <small>{pending.last?name(pending.last)+' played '+(r.top==='clone'?'Clone as ':'')+'Nope. '+(blocked?'Blocked.':'Back in play.'):'Waiting for Nopes…'}</small>
+     <small>{pending.last?playerName(r,pending.last)+' played '+(r.top==='clone'?'Clone as ':'')+'Nope. '+(blocked?'Blocked.':'Back in play.'):'Waiting for Nopes…'}</small>
     </div>
     <Clock r={r} until={end}/>
    </div>
@@ -716,11 +739,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
    ?r.hand.flatMap((c,i)=>c.k==='bark'?[i]:[]):picked
  const partners=sel.length?matches(r,sel):[]
  const pick=(i:number)=>{
-   let slots:number[]
-   if(sel.includes(i)){
-    slots=r.hand[i].k==='bark'?[]:sel.filter(j=>i!==j)
-    if(slots.length>1&&!match(slots.map(t=>r.hand[t].k),r.combos))slots=[]
-   }else slots=partners.includes(i)?[...sel,i]:[i]
+   const slots=sel.includes(i)?deselect(r,sel,i):partners.includes(i)?[...sel,i]:[i]
    setSelected({slots,step:r.step,single:slots.length===1?r.hand[slots[0]].id:undefined})
  }
  const [tip,setTip]=useState(false)
@@ -737,7 +756,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
   const paired=sel.length?partners.includes(i):matches(r,[i]).length>0
   const playable=r.legal[i]||(!r.queuedShuffle&&!!id&&(!me.dead||!!r.waiting)&&canQueue(r,k))
   const available=me.dead&&r.revive
-    ?playable||k==='plusPlus'&&matches(r,[i]).length>0||k==='nope'||reaction&&!!r.prompt?.options.some(o=>o.card===k)
+    ?playable||modifier(r,k)&&matches(r,[i]).length>0||k==='nope'||reaction&&!!r.prompt?.options.some(o=>o.card===k)
     :undefined
   return {cardId:id??k+i,k,mark,paired,playable,available,highlighted:sel.includes(i)}
  })
@@ -832,7 +851,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
      onClick={e=>{
       const i=indices[tileAt(e.target)]
       if(i===undefined||dragging||covered)return
-      if(!own&&(me.dead||tips||canQueue(r,r.hand[i].k)))setInspect(r.hand[i])
+      if(!own&&(me.dead||tips||canQueue(r,r.hand[i].k)||expanded(r)&&modifier(r,r.hand[i].k)))setInspect(r.hand[i])
       else pick(i)
      }}
      onKeyDown={e=>{
@@ -856,7 +875,7 @@ export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){
  return <section className="paper roster spectating">
   <div className="tag">Watching · {r.code}</div>
   <h2>{winner?winner.name+' won':r.phase==='end'?'Round tied':r.sleeping||r.pausedAt!=null?'Game paused':r.waiting||active?.name+'’s turn'}</h2>
-  {r.pending&&<p>{r.pending.name} · {r.pending.n} Nopes</p>}
+  {r.pending&&<p>{r.pending.targets&&declaredPlay(r)+' · '}{r.pending.name} · {r.pending.n} Nopes</p>}
   {r.phase==='play'&&!r.sleeping&&r.pausedAt==null&&!winner&&(r.reactionUntil!=null||!r.untimed)&&<Clock r={r} until={r.reactionUntil??r.time+turnMs}/>}
   <div className="row watchPiles">
    <span><DrawFace r={r}/>Draw pile · {r.pile}</span>

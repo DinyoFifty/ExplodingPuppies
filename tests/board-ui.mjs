@@ -452,6 +452,20 @@ test('Twins uses its own print in hand, selection, reactions, discard and histor
  assert(history.split('class="historyRow"')[1].split('</p>')[0].includes(front))
  assert(history.split('data-event-id="1"')[1].includes(front))
 })
+test('Four-card stack previews show both copies, God Dog and Twins, then all declared teammates',()=>{
+ const players=[{...human,dead:false},...bots,{...bots[0],id:'c',name:'Mo'},{...bots[1],id:'d',name:'Rex'}]
+ const r={...table,active:'me',players}
+ const cards=['plusPlus','plusPlus','god','twins']
+ const prompt={kind:'target',title:'Twins',desc:'Choose your next teammate.',until:123,options:[],cards}
+ const selection=board({...r,prompt}).split('class="facepair"')[1].split('</div>')[0]
+ assert.equal(selection.split('cards/plusPlus.webp').length-1,2)
+ assert(selection.includes('cards/god.webp')&&selection.includes('cards/twins.webp'))
+ const pending={who:'me',name:'Twins',cards,n:0,until:123,target:'a',secondTarget:'b',targets:['a','b','c','d']}
+ assert.match(board({...r,pending}),/You → Scout \+ Bean \+ Mo \+ Rex/)
+ assert.match(render(Spectator,{r:{...r,me:'',pending}}),/Luna → Scout \+ Bean \+ Mo \+ Rex/)
+ const give={...prompt,kind:'give',title:'Favor',desc:'Give four cards.',select:4,options:[{label:'Skip',v:'skip',quantity:4}]}
+ assert.match(board({...r,prompt:give}),/Give 0 \/ 4/)
+})
 test('Dead hand brightness follows legal plays, queue constraints and reaction choices',()=>{
  const hand=['skip','nope','watch','feed','alterNow','now','clone','dog4'].map(k=>({k,id:k}))
  const legal=hand.map(c=>['feed','now'].includes(c.k))

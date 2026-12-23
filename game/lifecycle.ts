@@ -1,8 +1,8 @@
 import type {GameDatabase} from './database.ts'
 import {boundEvents,checkHandIds} from './integrity.ts'
 import {entities,type Entity,type Team} from './entities.ts'
-import {spentTwins,twinsTargets} from './twins.ts'
-import {enhancedCard,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
+import {promoteClaim,spentTwins,twinsStack,twinsTargets} from './twins.ts'
+import {boostCount,enhancedCard,godBoostEnabled,isQueuedAction,twinsPair,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Key,type Command,type View,type SavedRoom} from './model.ts'
 import {validSavedDraft,view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
@@ -21,22 +21,67 @@ const beforeTwins=(k:string)=>k!=='twins'&&registered(k)
 const cardCheck=(r:Room)=>Number.isSafeInteger(r.deckVersion)&&r.deckVersion!>=13?registered:beforeTwins
 const strings=(list:unknown)=>Array.isArray(list)&&list.every(x=>typeof x==='string')
 type Job=Room['queue'][number]
+function reservedStack(p:Entity,j:Job,count=boostCount(j)+1){
+ const keys:Key[]=[]
+ if(!j.ids||j.ids.length!==count||new Set(j.ids).size!==j.ids.length||j.as!==undefined)return
+ for(const id of j.ids){
+  const slot=Number(id),held=p.hand[slot]
+  if(!held||String(slot)!==id)return
+  keys.push(held.k)
+ }
+ return keys
+}
+function validTwinsPair(r:Room,j:Job,players:Entity[]){
+ const seq=j.seq,at=j.discardAt
+ if(r.combos!==true||j.k!==undefined||j.as!==undefined||j.enhanced||
+   !seq||seq[0]!=='twins'||!twinsPair(seq))return false
+ if(j.type==='block')return !!j.pass&&!!j.aim&&j.aim!==j.who&&j.ids===undefined&&
+   at!==undefined&&Number.isSafeInteger(at)&&at>=0&&seq.every((k,i)=>r.discard[at+i]===k)
+ const held=reservedStack(players.find(p=>p.id===j.who)!,j,2)
+ return j.v==='two'&&j.aim===undefined&&at===undefined&&!!held&&twinsPair(held)&&
+   held.includes('clone')===seq.includes('clone')
+}
 function validTwinsPrompt(r:Room,j:Job){
- const picks=j.twins,needed=j.enhanced?2:1
- if(!picks||!strings(picks)||new Set(picks).size!==picks.length)return false
+ const picks=j.twins,boosts=boostCount(j),size=j.teamSize??boosts+2
+ if(!picks||!strings(picks)||new Set(picks).size!==picks.length||
+   j.boosts!==undefined&&j.teamSize===undefined)return false
  if(j.type==='block'){
   // A cursed responder may be resolving a save or may already have died.
   // Live targets and hazards are checked again once all responses finish.
   const solos=new Set(entities(r).filter(p=>!('members' in p)).map(p=>p.id))
-  return !!j.pass&&spentTwins(r,j)&&solos.delete(j.who)&&picks.length===needed&&
+  return !!j.pass&&spentTwins(r,j)&&solos.delete(j.who)&&picks.length===size-1&&
    j.aim===picks[0]&&picks.every(id=>solos.has(id))
  }
- if(j.type!=='target'||j.v!=='twins'||picks.length>=needed||j.aim!==undefined||j.ids?.length!==needed||j.as!==undefined)return false
- const eligible=twinsTargets(r,j.who,!!j.enhanced)
+ if(j.type!=='target'||j.v!=='twins'||picks.length>=size-1||j.aim!==undefined)return false
+ const eligible=twinsTargets(r,j.who,boosts,size)
  if(!eligible.length||!picks.every(id=>eligible.some(p=>p.id===id)))return false
- const hand=r.players.find(p=>p.id===j.who)!.hand
- const held=j.ids.map(id=>String(Number(id))===id?hand[Number(id)]?.k:undefined)
- return held.includes('twins')&&(!j.enhanced||held.includes('plusPlus'))
+ const held=reservedStack(r.players.find(p=>p.id===j.who)!,j)
+ return !!held&&twinsStack(r,held,boosts)&&(!j.seq||
+  (boosts?j.seq.includes('god')===held.includes('god'):twinsStack(r,j.seq,0)))
+}
+// Only declarations contain the stack itself. Later jobs may carry fewer
+// boosts after a partial Tower payment, or use seq for a private preview.
+function validBoost(r:Room,j:Job,players:Entity[]){
+ const boosts=boostCount(j),seq=j.seq
+ if(j.enhanced!==undefined&&typeof j.enhanced!=='boolean'||j.boosts===null||
+   !Number.isSafeInteger(boosts)||boosts<0||boosts>3||!!j.enhanced!==(boosts>0))return false
+ if(j.plusUsed!==undefined){
+  if(j.type!=='recover'||!boosts||!Number.isSafeInteger(j.plusUsed)||
+    j.plusUsed<boosts-1||j.plusUsed>Math.min(2,boosts))return false
+ }else if(j.type==='recover'&&j.boosts)return false
+ const declaration=j.type==='block'||j.type==='target'
+ // Plus Plus cannot pay for a pair or triple. A special combo using God
+ // Dog as its first card also has God Dog as its declared first face.
+ if(!boosts)return !declaration||!seq||!seq.includes('plusPlus')&&
+   !(seq.length>1&&seq[0]==='god'&&j.k!=='god')
+ const allowGod=godBoostEnabled(r)
+ if(!allowGod&&(boosts>1||j.plusUsed===0||(r.deckVersion??0)>=13)||!j.k||j.k!=='twins'&&!plusEffects[j.k])return false
+ if(!declaration||j.k==='twins'&&j.type==='target'&&!seq)return true
+ if(!seq||seq.length!==boosts+1||seq.at(-1)!==j.k||enhancedCard(seq,allowGod)!==j.k||
+   seq.includes('god')&&seq.at(-2)!=='god')return false
+ if(j.type==='block'||j.k==='twins')return true
+ const keys=reservedStack(players.find(p=>p.id===j.who)!,j)
+ return !!keys&&enhancedCard(keys,allowGod)===j.k&&keys.includes('god')===seq.includes('god')
 }
 function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeof registered){
  if(!jobs.has(j.type)||!owners.has(j.who)||j.to&&!owners.has(j.to)||j.aim&&!owners.has(j.aim))return false
@@ -53,16 +98,17 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
   for(const ids of [j.pass,j.eligible,j.seen,Object.keys(j.auto??{})])if(ids?.some(id=>!owners.has(id)))return false
  }
  if(j.cloneOK!=null&&typeof j.cloneOK!=='boolean')return false
- if(j.enhanced!=null&&typeof j.enhanced!=='boolean')return false
+ if(j.teamSize!==undefined&&!Number.isSafeInteger(j.teamSize)||!validBoost(r,j,players))return false
  if(j.k==='twins')return validTwinsPrompt(r,j)
- if(j.twins!==undefined||j.type==='target'&&j.v==='twins')return false
- if(j.enhanced&&(!j.k||!plusEffects[j.k]||j.type==='block'&&enhancedCard(j.seq??[])!==j.k))return false
+ if(j.twins!==undefined||j.teamSize!==undefined||j.type==='target'&&j.v==='twins')return false
+ if((j.type==='block'||j.type==='target')&&
+   (j.seq?.includes('twins')||j.k===undefined&&(j.type==='block'||j.ids)))return validTwinsPair(r,j,players)
  switch(j.type){
   case 'claim':return !!j.pass&&(j.k==='defuse'||j.k==='zombie')
   case 'batDiscard':return j.k==='hipBat'
   case 'recover':return j.k==='archaeology'
   case 'block':case 'watch':return !!j.pass
-  case 'peek':case 'order':return !!j.k&&!!j.seq&&(j.type!=='peek'||j.k!=='share'||!!j.to)
+  case 'peek':case 'order':return !!j.k&&!!j.seq&&j.seq.length<=8&&(j.type!=='peek'||j.k!=='share'||!!j.to)
   case 'wild':return !!j.ids
   case 'request':case 'deal':case 'duel':return !!j.to
   case 'steal':{
@@ -108,6 +154,31 @@ function validTeams(r:Room,seats:Set<string>,card:typeof registered){
   !p.hand.length&&p.dead===false&&p.cause===null&&
   [p.layout,p.tower,p.claim,p.cursed,p.curseUntilDraw,p.barking,p.hipBat,p.outTurn].every(x=>x===undefined)))
 }
+function validReservations(r:Room,players:Entity[],owners:Set<string>){
+ // A merge can preserve one reservation per original member. A card ID
+ // can belong to only one reservation, including every queued modifier.
+ const requests=r.shuffles??[],queued=new Set<string>(),reserved=new Set<string>()
+ for(const q of requests){
+  const controller=q.controller??q.who,base=q.kind??'now',owner=players.find(p=>p.id===q.who)
+  if(!owner||!isQueuedAction(base)||typeof q.cardId!=='string'||!q.cardId||queued.has(controller)||
+    q.target!==undefined&&!owners.has(q.target)||
+    q.controller!==undefined&&(!('members' in owner)||!owner.members.includes(q.controller))||
+    !q.controller&&requests.some(other=>other.who===q.who&&other.controller!==undefined))return false
+  queued.add(controller)
+  if(q.plusId!==undefined&&(q.plusIds!==undefined||typeof q.plusId!=='string'||!q.plusId||!plusEffects[base]))return false
+  if(q.plusIds!==undefined&&(!strings(q.plusIds)||!q.plusIds.length||q.plusIds.length>3||!godBoostEnabled(r)))return false
+  const ids=[...(q.plusIds??(q.plusId?[q.plusId]:[])),q.cardId]
+  if(ids.length>1){
+   const keys=ids.map(id=>owner.hand.find(c=>c.id===id)?.k)
+   if(keys.at(-1)!==base||!keys.every((k):k is Key=>!!k)||enhancedCard(keys,!!q.plusIds)!==base)return false
+  }
+  for(const id of ids){
+   if(reserved.has(id)||players.some(p=>p!==owner&&p.hand.some(c=>c.id===id)))return false
+   reserved.add(id)
+  }
+ }
+ return true
+}
 function validOwnership(r:Room){
  const card=cardCheck(r)
  const seats=new Set(r.players.map(p=>p.id))
@@ -126,44 +197,34 @@ function validOwnership(r:Room){
   const dealt=extras?.enabled&&!extras.excluded.includes('twins')?extraCards.twins.copies(seats.size):0
   const spent=r.discard.filter(k=>k==='twins').length
   const held=players.reduce((n,p)=>n+p.hand.filter(c=>c.k==='twins').length,0)
+  const gods=players.reduce((n,p)=>n+p.hand.filter(c=>c.k==='god').length,r.deck.filter(k=>k==='god').length)
+  if(gods>1||r.discard.includes('god')||r.stash?.includes('god')||r.teams?.some(t=>t.protection.includes('god'))||
+    gods&&r.queue.some(j=>j.type==='block'&&j.enhanced&&j.seq?.includes('god')))return false
+  const committed=r.queue.reduce((n,j)=>j.type==='block'?n+(j.seq?.filter(k=>k==='twins').length??0):n,0)
   if(r.choices.includes('twins')!==!!dealt||spent+held+r.deck.filter(k=>k==='twins').length!==dealt||
     r.stash?.includes('twins')||r.teams?.some(t=>t.protection.includes('twins'))||
-    spent<(r.teams?.length??0)+r.queue.filter(j=>j.type==='block'&&j.k==='twins').length)return false
+    spent<(r.teams?.length??0)+committed)return false
  }
  if(r.phase==='play'&&!owners.has(r.active))return false
- const validClaim=(c:NonNullable<Seat['claim']>)=>owners.has(c.by)&&card(c.card)&&(c.remaining==null||[1,2].includes(c.remaining))
+ const validClaim=(c:NonNullable<Seat['claim']>)=>owners.has(c.by)&&card(c.card)&&
+  (c.remaining===undefined||[1,2,3,4].includes(c.remaining))&&
+  (c.playedAt===undefined||Number.isSafeInteger(c.playedAt)&&c.playedAt>=0)
  if(!players.every(p=>p.cause!=='twins'&&(p.hipBat==null||!p.dead&&Number.isSafeInteger(p.hipBat)&&p.hipBat>0)&&
-   (!p.claim||validClaim(p.claim))))return false
- if(!r.queue.every(j=>validPrompt(r,j,players,owners,card))||
-   (r.shuffles&&!r.shuffles.every(q=>owners.has(q.who)&&typeof q.cardId==='string'&&
-    (q.controller===undefined||r.teams?.some(t=>t.id===q.who&&t.members.includes(q.controller!)))&&
-    (q.plusId==null||typeof q.plusId==='string'&&!!q.plusId&&!!plusEffects[q.kind??'now']))))return false
- if(r.teams){
-  for(const t of r.teams){
-   if(t.inheritedClaims===undefined)continue
-   const members=new Set(t.members)
-   if(t.claim||!Array.isArray(t.inheritedClaims)||!t.inheritedClaims.length||
-     !t.inheritedClaims.every(c=>members.delete(c.target)&&validClaim(c)))return false
-  }
-  // A merge can preserve one reservation per original member. A card ID
-  // can belong to only one reservation, including a queued Plus Plus.
-  const requests=r.shuffles??[],queued=new Set<string>(),reserved=new Set<string>()
-  for(const q of requests){
-   const controller=q.controller??q.who
-   if(queued.has(controller)||q.target!==undefined&&!owners.has(q.target)||
-     !q.controller&&requests.some(other=>other.who===q.who&&other.controller!==undefined))return false
-   queued.add(controller)
-   for(const id of [q.cardId,q.plusId]){
-    if(id===undefined)continue
-    if(!id||reserved.has(id)||players.some(p=>p.id!==q.who&&p.hand.some(c=>c.id===id)))return false
-    reserved.add(id)
-   }
-  }
+   (!p.claim||p.claim.by!==p.id&&validClaim(p.claim))))return false
+ if(!r.queue.every(j=>validPrompt(r,j,players,owners,card))||!validReservations(r,players,owners))return false
+ for(const t of r.teams??[]){
+  if(t.inheritedClaims===undefined)continue
+  const members=new Set(t.members)
+  if(!Array.isArray(t.inheritedClaims)||!t.inheritedClaims.length||
+    t.claim&&t.inheritedClaims.length>=members.size||
+    !t.inheritedClaims.every(c=>members.delete(c.target)&&validClaim(c)&&(!t.claim||c.by!==t.id)))return false
  }
  return true
 }
 export function serializeRoom(r:Room){
- if(((r.deckVersion??0)>=13||r.teams!==undefined||r.retiredBoom!==undefined||r.queue.some(j=>j.k==='twins'||j.twins!==undefined))&&
+ if(((r.deckVersion??0)>=13||r.teams!==undefined||r.retiredBoom!==undefined||
+   r.queue.some(j=>j.k==='twins'||j.twins!==undefined||j.boosts!==undefined||j.plusUsed!==undefined||j.enhanced||
+    (j.type==='target'||j.type==='block')&&(j.seq?.includes('plusPlus')||j.seq?.includes('twins')))||r.shuffles?.some(q=>q.plusIds!==undefined))&&
    !validOwnership(r))throw Error('Invalid team ownership')
  if(r.teams!==undefined){
   // JSON would silently duplicate aliased piles, including face-only cards
@@ -171,8 +232,8 @@ export function serializeRoom(r:Room){
   const piles=r.teams.flatMap(t=>[t.hand,t.layout,t.protection])
   if(r.stash)piles.push(r.stash)
   if(new Set(piles).size!==piles.length)throw Error('Shared team storage')
-  checkHandIds(r)
  }
+ if(r.teams||(r.deckVersion??0)>=13)checkHandIds(r)
  return JSON.stringify(r)
 }
 function decode(value:string|null,code:string){
@@ -208,6 +269,7 @@ function decode(value:string|null,code:string){
     (r.known&&!Object.values(r.known).every(map=>Object.values(map).every(card)))||
     (r.study&&(!r.study.waits||!r.study.out||!Object.values(r.study.users).every(u=>u.held.every(card)&&u.played.every(card)))))return
   checkHandIds(r)
+  for(const t of r.teams??[])promoteClaim(r,t)
   boundEvents(r)
   r.code=code
   r.palette??=paletteFor(code)

@@ -1,19 +1,29 @@
 import type {Room,Seat} from './engine.ts'
-import {entities,type Entity,type Team} from './entities.ts'
+import {entities,type Team} from './entities.ts'
 import {checkHandIds} from './integrity.ts'
-import {handSlots,twinsEnabled} from './model.ts'
+import {boostCount,enhancedCard,godBoostEnabled,handSlots,twinsEnabled,type Key} from './model.ts'
 import {takeAt} from './pile.ts'
 
 // A first draw arms a face-down Imploding Puppy. It still supplies exactly
 // one elimination. Neither a held bomb nor a dead player's cause is drawable.
-function balanced(r:Room,owners:Entity[],remove:number){
+export function hazardBalance(r:Room,remove=0,fatal?:Key){
+ if(!Number.isSafeInteger(remove)||remove<0)return false
  let bombs=0,imploding=0,spare=0,atRisk=0
  for(const k of r.deck){
   if(k==='boom')bombs++
   if(k==='up'||k==='implode')imploding++
   if(k==='streak')spare++
  }
- for(const p of owners){
+ // A pending save or revival owns the card until placement completes.
+ // It can still supply a future elimination but cannot be retired by Twins.
+ if(bombs<remove)return false
+ if(fatal==='boom')bombs++
+ if(fatal==='up')imploding++
+ for(const j of r.queue){
+  if((j.type==='danger'||j.type==='insert')&&j.k==='boom')bombs++
+  if(j.type==='insert'&&(j.k==='up'||j.k==='implode'))imploding++
+ }
+ for(const p of entities(r)){
   // Only a Bark or Devil revival adds a player without returning a lethal card.
   if(!p.dead||r.revive&&(p.cause==='bark'||p.cause==='devil'))atRisk++
   if(p.dead&&!r.revive)continue
@@ -21,16 +31,26 @@ function balanced(r:Room,owners:Entity[],remove:number){
  }
  // Removing n bombs also reduces the number of opponents by exactly n.
  const enough=(n:number)=>Math.max(0,bombs-n-spare)+imploding>=atRisk-n-1
- return bombs>=remove&&enough(0)&&enough(remove)
+ return enough(0)&&enough(remove)
 }
 
-export function twinsTargets(r:Room,who:string,boosted:boolean):Seat[]{
- if(r.phase!=='play'||r.active!==who)return []
- const owners=entities(r),live=owners.filter(p=>!p.dead),count=boosted?2:1
- if(live.length<=count+1)return []
+function legalSize(boosts:number,size:number){
+ return Number.isInteger(boosts)&&boosts>=0&&boosts<=3&&Number.isInteger(size)&&size>=2&&size<=boosts+2
+}
+
+// If any merger is possible, the smallest one is possible. A boost still
+// requires four living entities even when only one partner is selected.
+export function twinsTargets(r:Room,who:string,boosts:number,size=2):Seat[]{
+ if(r.phase!=='play'||r.active!==who||!legalSize(boosts,size))return []
+ const live=entities(r).filter(p=>!p.dead)
+ if(live.length<=size||boosts>0&&live.length<=3)return []
  const solo=live.filter((p):p is Seat=>!('members' in p))
- if(solo.length<=count||!solo.some(p=>p.id===who)||!balanced(r,owners,count))return []
+ if(solo.length<size||!solo.some(p=>p.id===who)||!hazardBalance(r,size-1))return []
  return solo.filter(p=>p.id!==who)
+}
+
+export function twinsSizes(r:Room,who:string,boosts:number){
+ return [2,3,4,5].filter(size=>twinsTargets(r,who,boosts,size).length)
 }
 
 // Pending choices keep their original controller and queue position. Slot
@@ -61,26 +81,57 @@ function pending(r:Room,owner:(id:string)=>string,slots:Map<string,number[]>){
 }
 
 type Job=Room['queue'][number]
+export function twinsStack(r:Room,keys:Key[],boosts:number){
+ return keys.length===boosts+1&&r.choices.includes('twins')&&(boosts===0?keys[0]==='twins':
+  r.choices.includes('plusPlus')&&enhancedCard(keys,godBoostEnabled(r))==='twins')
+}
 // Bind this declaration to its own physical play, even after other cards
-// have landed on top of it during a Nope window.
+// have landed on top during a Nope window. God Dog returns to the mat,
+// so only the physical modifiers and base occupy consecutive discard slots.
 export function spentTwins(r:Room,j:Job){
- const i=j.discardAt,seq=j.seq
- return j.type==='block'&&j.k==='twins'&&j.as===undefined&&r.choices.includes('twins')&&
-   i!==undefined&&Number.isSafeInteger(i)&&i>=0&&seq?.length===(j.enhanced?2:1)&&
-   seq.at(-1)==='twins'&&(!j.enhanced||seq[0]==='plusPlus')&&seq.every((k,n)=>r.discard[i+n]===k)
+ const i=j.discardAt,seq=j.seq,boosts=boostCount(j)
+ if(j.type!=='block'||j.k!=='twins'||j.as!==undefined||i===undefined||!Number.isSafeInteger(i)||i<0||
+   !seq||!legalSize(boosts,j.teamSize??boosts+2)||!twinsStack(r,seq,boosts)||seq.at(-1)!=='twins')return false
+ if(seq.includes('god')&&(seq.at(-2)!=='god'||entities(r).some(p=>p.hand.some(c=>c.k==='god'))))return false
+ return seq.filter(k=>k!=='god').every((k,n)=>r.discard[i+n]===k)
+}
+
+// Old unsequenced claims predate the recorded steps. Use the table order
+// as their deterministic tiebreaker and finish one claim before the next.
+export function promoteClaim(r:Room,team:Team){
+ const claims=team.inheritedClaims
+ if(!claims?.length||team.claim)return
+ const position=(id:string)=>r.players.findIndex(p=>p.id===id)
+ claims.sort((a,b)=>(a.playedAt??-1)-(b.playedAt??-1)||position(a.target)-position(b.target))
+ // In older saves even internal claims may still be parked on the team.
+ // Boosted costs were already discarded. God Dog went back to the mat.
+ const external=claims.filter(c=>{
+  if(c.by!==team.id)return true
+  if(!c.remaining&&c.card!=='god')r.discard.push(c.card)
+  return false
+ })
+ const first=external.shift()
+ if(first){
+  const {by,card,remaining,playedAt}=first
+  team.claim={by,card}
+  if(remaining!==undefined)team.claim.remaining=remaining
+  if(playedAt!==undefined)team.claim.playedAt=playedAt
+ }
+ if(external.length)team.inheritedClaims=external
+ else delete team.inheritedClaims
 }
 
 export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):Team|undefined{
- const {who,twins:targets}=j
- if(!twinsEnabled||!spentTwins(r,j)||!targets||targets.length!==(j.enhanced?2:1)||
+ const {who,twins:targets}=j,boosts=boostCount(j),size=j.teamSize??boosts+2
+ if(!twinsEnabled||!spentTwins(r,j)||!targets||targets.length!==size-1||
    new Set(targets).size!==targets.length||j.aim!==targets[0]||!teamId||
    r.players.some(p=>p.id===teamId)||r.teams?.some(t=>t.id===teamId))throw Error('Invalid Twins merger')
  // A blind Nope can cause a death after a legal declaration. Keep the
  // cards spent and don't take any hazards if the targets are no longer legal.
- const valid=twinsTargets(r,who,!!j.enhanced)
+ const valid=twinsTargets(r,who,boosts,size)
  if(!targets.every(id=>valid.some(p=>p.id===id)))return
  checkHandIds(r)
- const team:Team={id:teamId,members:targets.length===1?[who,targets[0]]:[who,targets[0],targets[1]],
+ const team:Team={id:teamId,members:[who,targets[0],...targets.slice(1)],
   activeMember:who,rotationIndex:0,hand:[],layout:[],layoutVersion:0,protection:[],dead:false,cause:null}
  const members=team.members.map(id=>r.players.find(p=>p.id===id)!)
  const owner=(id:string)=>team.members.includes(id)?team.id:id
@@ -103,12 +154,8 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
    team.barking=true
   }
  }
- // Keep overlapping and newly internal claims intact for later resolution.
  const claims=members.flatMap(p=>p.claim?[{...p.claim,target:p.id}]:[])
- if(claims.length===1&&owner(claims[0].by)!==team.id){
-  const {by,card,remaining}=claims[0]
-  team.claim=remaining?{by,card,remaining}:{by,card}
- }else if(claims.length)team.inheritedClaims=claims
+ if(claims.length)team.inheritedClaims=claims
  const tower=members.some(p=>p.tower!==undefined)
  if(tower)team.protection=r.stash?.slice()??[]
  const queue=pending(r,owner,slots)
@@ -134,11 +181,12 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  r.active=team.id
  r.queue=queue
  const owners=entities(r)
- if(!balanced(r,owners,0))throw Error('Invalid hazard balance after Twins')
+ if(!hazardBalance(r))throw Error('Invalid hazard balance after Twins')
  for(const p of owners){
   if(p.claim)p.claim.by=owner(p.claim.by)
   if('members' in p)for(const c of p.inheritedClaims??[])c.by=owner(c.by)
  }
+ promoteClaim(r,team)
  for(const q of r.shuffles??[]){
   if(owner(q.who)!==q.who){q.controller=q.who;q.who=team.id}
   if(q.target)q.target=owner(q.target)

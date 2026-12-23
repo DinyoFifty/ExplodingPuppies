@@ -52,15 +52,23 @@ Select Plus Plus and a highlighted card together. One Nope cancels both. The bas
 
 ### Twins in enabled test games
 
-Only a physical Twins can start a team. Choose a living solo player, or play Plus Plus with Twins to choose two different living solo players. The boosted play requires at least four living players or teams. Players choose all targets before spending cards. One Nope counters the entire play. A successful play keeps the initiator’s turn position and combines the hands. Extra Twins in those hands go straight to the discard pile.
+New test rounds allow up to three boosts on any compatible card. Play one or two physical Plus Plus cards, God Dog as a single Plus Plus, or both sources together. God Dog can boost by itself when Plus Plus is enabled. Each boost adds one to the usual quantity. Three boosts make Flip 4 flip seven, See the Future 5× show eight, and Attack of the Dead pass six turns per dead player or team.
+
+Only a physical Twins can start a team. With zero, one, two or three boosts, the maximum size including yourself is two, three, four or five. Pick any legal size up to that limit. Boosting requires at least four living players or teams. Choose only living solo players and leave at least one opposing player or team. All targets must be legal before commitment.
+
+Even a smaller team spends the entire stack. God Dog returns to the mat and any physical Plus Plus cards go to discard before Twins. One Nope counters the entire play without refunding the stack. A successful play keeps the initiator’s turn position and combines the hands. Extra Twins in those hands go straight to the discard pile.
 
 Neither Clone nor God Dog can imitate Twins. Discarded Twins stay in the discard pile for the rest of the round, even after a Nope. Amateur Archaeology cannot recover them, and automatic refills leave them out. The same rules apply to bots.
+
+With Special combos enabled, two Twins or Twins plus Clone can steal one card as a normal pair. This opens the usual Nope window. It never creates a team or removes a hazard. Twins cannot complete a triple.
 
 Each new teammate removes one random Exploding Puppy from the draw pile. Held bombs and Imploding Puppies stay put. The game checks the remaining hazards before accepting a play. The starting roster sets the deal for the entire round.
 
 If a blind Nope causes a death that makes a declared merger illegal, the death stands. Twins and any paired Plus Plus stay discarded. No team forms and no Exploding Puppy is removed.
 
-Teams cannot expand. A team that draws Twins discards it and pays one turn. With just two living players or teams, a solo player may discard Twins and continue playing.
+Teams cannot expand. A team that draws Twins discards it and pays one turn. A gift or steal that gives the team Twins discards it without costing a turn. With just two living players or teams, a solo player may discard Twins and continue playing.
+
+Keep matching Barking Puppies, including face-up copies, until the team chooses to play them. Claims between new teammates expire. Other I’ll Take That claims apply in the original order of play. Finish every draw owed to one claimant before starting the next. Tower cards protect the shared hand, a curse covers it, and Hip Bat durations add together with one discard per sequence.
 
 The player who played Twins goes first. Control then follows the order in which teammates were selected. One teammate handles the whole sequence of owed turns, including stacked attacks. A successful Reverse or Reverse 2x switches control immediately. If it also ends the sequence, the team switches only once. A Noped reversal leaves control unchanged.
 

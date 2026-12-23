@@ -211,7 +211,50 @@ test('Insufficient pile copies or lethal hazards reject the whole merger, even b
  }
 })
 
-test('God Dog, Clone and special combos cannot bypass Twins restrictions',()=>{
+test('Only two Twins or one Twins with Clone can pay for a special steal pair',()=>{
+ for(const other of ['twins','clone'])for(const slots of [[0,1],[1,0]]){
+  const {r,id,play,give,show,choose,reject,reload}=game(6)
+  give(0,'twins',other)
+  give(1,'skip','see')
+  give(2,'nope')
+  const deck=r.deck.slice()
+  reject(()=>play(0,slots,id(1)))
+  r.combos=true
+  play(0,slots)
+  assert.equal(r.queue[0].v,'two')
+  assert.deepEqual(r.queue[0].seq,['twins',other])
+  assert.equal(r.discard.length,0)
+  checkRecovery(r,
+   bad=>{bad.combos=false},
+   bad=>{bad.queue[0].ids=['0','0']},
+   bad=>{bad.queue[0].v='three'},
+   bad=>{bad.queue[0].seq=['twins',other==='clone'?'twins':'clone']})
+  reload()
+  choose(0,id(1))
+  assert.deepEqual(r.discard,['twins',other])
+  assert.deepEqual(show(2).pending.cards,r.discard)
+  checkRecovery(r,
+   bad=>{bad.queue[0].k='twins'},
+   bad=>{bad.queue[0].seq=['twins','god']},
+   bad=>{bad.queue[0].seq.push('twins')},
+   bad=>{bad.queue[0].discardAt=1})
+  reload()
+  const nope=slots[0]===1
+  choose(2,nope?'nope':'pass')
+  if(!nope){
+   assert.equal(show(0).prompt.kind,'steal')
+   choose(0,'1')
+  }
+  assert.deepEqual(r.players[0].hand.map(c=>c.k),nope?[]:['see'])
+  assert.deepEqual(r.queue,[])
+  assert.equal(r.teams,undefined)
+  assert.equal(r.retiredBoom,undefined)
+  assert.deepEqual(r.deck,deck)
+  reload()
+ }
+})
+
+test('God Dog, Clone and special combos cannot bypass Twins merger restrictions',()=>{
  const {r,give,play,act,id,reject,show,reload}=game(9)
  r.combos=true
  give(0,'twins','twins','twins','clone','plusPlus')
@@ -222,7 +265,7 @@ test('God Dog, Clone and special combos cannot bypass Twins restrictions',()=>{
  assert(validView(v))
  assert(!validView({...v,choices:[...v.choices,'twins']}))
  reject(()=>act(0,'play',{slots:[5],v:'twins',target:id(1)}))
- for(const slots of [[0,1],[0,1,2],[0,3],[0,1,3],[0,5],[0,4,1]])reject(()=>play(0,slots,id(1)))
+ for(const slots of [[0,1,2],[0,1,3],[0,5],[0,4,1]])reject(()=>play(0,slots,id(1)))
  r.discard.push(hand.splice(2,1)[0].k)
  assert.equal(show(0).legal[2],false)
  const forged={...show(0),version:1}
