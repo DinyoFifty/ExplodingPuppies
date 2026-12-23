@@ -368,3 +368,23 @@ test('Expansion and More settings switches share save, offline and non-host guar
   }
  }
 })
+
+test('Dead hand brightness follows legal plays, queue constraints and reaction choices',()=>{
+ const hand=['skip','nope','watch','feed','alterNow','now','clone','dog4'].map(k=>({k,id:k}))
+ const legal=hand.map(c=>['feed','now'].includes(c.k))
+ const bright=props=>Array.from(board({hand,legal,...props}).matchAll(/data-card-id="(\w+)" data-available="true"/g),m=>m[1]).sort()
+ assert.deepEqual(bright({}),['feed','nope','now'])
+ const waiting={waiting:'Waiting',legal:hand.map(()=>false)}
+ assert.deepEqual(bright({...waiting,pile:0}),['feed','nope','now'])
+ assert.deepEqual(bright({...waiting,queuedShuffle:'now'}),['nope'])
+ const prompt={kind:'watch',title:'Watch?',until:Date.now()+10000,options:[{card:'watch',v:'watch',label:'Play Clairvoyance'}]}
+ assert.deepEqual(bright({...waiting,prompt}),['alterNow','feed','nope','now','watch'])
+ assert.doesNotMatch(board({hand,legal,players:[{...human,dead:false},...bots]}),/data-available=/)
+})
+test('Attack history shows one completed turn and two owed without a negative count',()=>{
+ const r={...table,history:['personal'],attacked:true,debt:2,chain:[{by:'a',to:'a',k:'personal',added:3,remaining:2}]}
+ const html=render(HistoryPanel,{r})
+ assert.match(html,/Turns completed <b>1<\/b>/)
+ assert.match(html,/Turns left<\/strong><b>2<\/b>/)
+ assert.match(board(r),/<b>1 completed<\/b>/)
+})

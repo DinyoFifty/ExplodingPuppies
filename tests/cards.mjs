@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {inventory} from '../game/integrity.ts'
 import {createRoom,apply,view,Invalid,tick} from '../game/engine.ts'
 import {cards,botPaces,counts,tableCounts,packList,match,label} from '../game/model.ts'
 
@@ -39,7 +40,42 @@ test('Each card in every player count and expansion mix respects Zombie settings
   assert.equal(rest.nope,full&&n<4?5:n===4?5:n)
   for(const k of Object.keys(rest))assert(k in cards)
  }
- assert.deepEqual(keys.filter(k=>k.startsWith('dog')).map(k=>label(k,true)),['Dog-O-Lantern','Franken Dog','Electro Dog','Vampire Dog'])
+ assert.deepEqual(keys.filter(k=>k.startsWith('dog')).map(k=>label(k,true)),['Pup-Kin','Franken Dog','Electro Dog','Vampire Dog'])
+})
+test('Pup-Kin keeps dog4 in saved hands, prompts and private history',()=>{
+ const {r,p,act,play,s}=table()
+ r.deck=['dog4','see']
+ act(0,'draw')
+ assert.equal(s(0).hand.at(-1).k,'dog4')
+ assert(s(0).log.some(e=>e.text==='You drew Pup-Kin.'))
+ const old='Dog-O-Lantern'
+ r.log.unshift({seq:++r.serial,text:'You drew '+old+'.',key:'dog4',for:p[0].id})
+ assert.equal(s(0).log[0].text,'You drew Pup-Kin.')
+ assert(!s(1).log.some(e=>e.text==='You drew Pup-Kin.'))
+ p[1].hand=hand('dog4','dog4','dog4')
+ play(1,[0,1,2],undefined,p[0].id)
+ assert(s(1).prompt.options.some(o=>o.label==='Pup-Kin'))
+ assert(s(0).log.some(e=>e.text.includes('(Pup-Kin + Pup-Kin + Pup-Kin)')))
+})
+test('Regular elimination clears the hand once, returns special cards and conserves inventory',()=>{
+ for(const hazard of ['up','boom'])for(const revive of [false,true]){
+  const {r,p,s,act}=table(revive)
+  p[0].hand=hand('dog4','streak','boom','skip',...(hazard==='up'?['god','zombie']:[]))
+  p[0].hand[0].mark=true
+  p[0].hand[0].id='marked'
+  p[0].layout=['marked']
+  r.deck=[hazard,'see']
+  const before=inventory(r),held=structuredClone(p[0].hand)
+  act(0,'draw')
+  assert.equal(p[0].cause,hazard)
+  assert.deepEqual(p[0].hand,revive?held:[])
+  assert.deepEqual(r.discard,revive?[]:['dog4','streak','skip',...(hazard==='up'?['zombie']:[])])
+  assert.equal(s(1).players[0].count,revive?held.length:0)
+  assert.deepEqual(s(1).players[0].marks,revive?['dog4']:[])
+  assert.equal(s(1).godFree,!revive||hazard!=='up')
+  assert.equal(r.deck.filter(k=>k==='boom').length,revive?0:1)
+  assert.deepEqual(inventory(r),before)
+ }
 })
 test('Every card as an action and as the target of Clone or God Dog',()=>{
  for(const k of keys)for(const mode of ['direct','clone','god'])for(const alive of [true,false]){
@@ -944,10 +980,11 @@ test('A cursed Bark target who flips a lethal hidden bomb leaves the pair for en
   assert.deepEqual(s(0).prompt.cards,['boom'])
   choose(0,'die')
   assert.equal(p[0].cause,'boom')
+  assert.deepEqual(p[0].hand,revive?hand('streak'):[])
   assert(!s(1).players[0].barkVictim)
   assert(!r.discard.includes('bark'))
   act(1,'draw')
-  assert.deepEqual(r.discard,['bark','bark'])
+  assert.deepEqual(r.discard,revive?['bark','bark']:['streak','bark','bark'])
  }
 })
 test('A Zombie Defuse against a Bark returns only the revived player’s hazard',()=>{

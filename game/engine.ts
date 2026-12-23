@@ -168,7 +168,14 @@ function kill(r:Room,p:Seat,k:Key){
  // death caused by the pair itself reserves it for a later revival.
  const interruptedBark=r.queue.some(j=>j.type==='danger'&&j.who===p.id&&j.k==='bark')
  if((k==='bark'&&!r.revive)||interruptedBark)r.barkSpent=true
- if(has(p,'god')&&!r.revive)p.hand=p.hand.filter(c=>c.k!=='god')
+ if(!r.revive){
+   // Keep a spare bomb separate from the fatal hazard. Losing Streaking
+   // returns that bomb to the deck through the normal dead-seat rule.
+   for(const {k} of p.hand)if(k!=='boom'&&k!=='devil')discard(r,k)
+   p.hand=p.hand.filter(c=>c.k==='boom')
+   hazards(r,p)
+   delete p.layout
+ }
  // Expire only this seat's existing response. A new Zombie window can
  // legitimately invite the eliminated player again.
  r.shuffles=r.shuffles?.filter(s=>s.who!==p.id&&s.target!==p.id)
@@ -603,6 +610,11 @@ function responders(r:Room,j:Job){
    (j.eligible?j.eligible.includes(q.id):reactionChoices(r,q,j).length>0))
 }
 function option(v:string,label:string,card?:Key):Option{return {v,label,card}}
+// Older rooms store rendered action names in the log and pending Nope window.
+function displayCards(text=''){
+ if(!text.includes('Dog-O-Lantern'))return text
+ return text.replace(/(drew |received |gave away |passed |contributed |lost |holding |Kind \(| \+ )Dog-O-Lantern/g,'$1'+title('dog4'))
+}
 function prompt(r:Room,p:Seat):Prompt|null{
  const j=r.queue[0]
  if(!j||obsolete(r,j))return null
@@ -613,7 +625,7 @@ function prompt(r:Room,p:Seat):Prompt|null{
   const opts=[...reactionChoices(r,p,j),option('pass','Pass')]
   if(j.type==='watch')return make('Watch the placement?',seat(r,j.who).name+' used a '+label('zombie',r.revive)+'.'+(p.cursed?' Try a random card. A miss costs that card.':''),opts)
   const n=j.n||0
-  const desc=seat(r,j.who).name+' played '+j.v+(j.aim?' on '+seat(r,j.aim).name:'')+'. '+(n%2?'It’s currently blocked.':'It’s about to happen.')
+  const desc=seat(r,j.who).name+' played '+displayCards(j.v)+(j.aim?' on '+seat(r,j.aim).name:'')+'. '+(n%2?'It’s currently blocked.':'It’s about to happen.')
   return {...make(opts.length===1?'Pass this play?':n?'Nope the Nope?':'Play a Nope?',desc+(p.cursed?' A blind miss costs one card.':''),opts),passAt:j.auto?.[p.id]}
  }
  if(p.id!==j.who)return null
@@ -1252,13 +1264,13 @@ export function view(r:Room,guest:string|null,now:number):View{
  const percent=(v:number)=>Math.max(0,Math.min(100,Math.round(100*v/(deck.length||1))))
  const a=percent(possible-Number(unknown)),b=percent(possible)
  const risk=up?'100%':(a===b?b:a+'–'+b)+'%'
- const pending=j?.type==='block'?{who:j.who,target:j.aim,name:j.v||'',cards:j.seq||[],n:j.n||0,last:j.n?j.to:undefined,until:j.until!}:undefined
+ const pending=j?.type==='block'?{who:j.who,target:j.aim,name:displayCards(j.v),cards:j.seq||[],n:j.n||0,last:j.n?j.to:undefined,until:j.until!}:undefined
  return {...table,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up?'?':risk,pending,canBark:guest!==null&&r.pausedAt==null&&canBark(r,p),players:players.map(({hand,cause,...q})=>({
    id:q.id,name:q.name,dog:q.dog,bot:q.bot,away:q.away,dead:q.dead,wins:q.wins,draws:q.draws,
    saves:q.saves,played:q.played,cursed:q.cursed,curseUntilDraw:q.curseUntilDraw,outTurn:q.outTurn,
    barking:q.barking,tower:q.tower,claim:q.claim,barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')})),
   now,me:p.id,layout:p.cursed?undefined:p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:shuffles?.find(x=>x.who===p.id)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   steals:steals?.filter(s=>s.by===p.id||s.from===p.id)??[],
-  log:log.filter(e=>!e.for||e.for===p.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text,key,revealUntil,placement}),prompt:guest!==null&&r.pausedAt==null?prompt(r,p):null,waiting,focus,
+  log:log.filter(e=>!e.for||e.for===p.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text:displayCards(text),key,revealUntil,placement}),prompt:guest!==null&&r.pausedAt==null?prompt(r,p):null,waiting,focus,
   legal:p.cursed?[]:p.hand.map(c=>r.pausedAt==null&&legal(r,p,c.k)),choices:!p.cursed&&has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
 }

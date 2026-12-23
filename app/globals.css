@@ -68,6 +68,10 @@ section.lobby .remove:hover{color:var(--ink)}
 .pickTitle{font-size:clamp(2rem,3.1vw,2.7rem);text-align:center}
 .pickTitle:before,.pickTitle:after{content:'';background:var(--ink);display:inline-block;width:14px;height:4px;vertical-align:middle;box-shadow:0 -9px 0 -1px currentColor,0 9px 0 -1px currentColor;border-radius:50%;transform:rotate(9deg);margin:0 12px 4px 0}
 .pickTitle:after{margin:0 0 4px 12px;transform:rotate(-9deg)}.goBack{position:absolute;top:22px;left:18px}.goBack+.pickTitle:after,.goBack+.pickTitle:before{display:none}
+.recoveryHeading{display:flex;align-items:center;gap:10px}
+.landing .entry .recoveryHeading .goBack{position:static;width:44px;height:44px}
+.landing[data-editing] .entry .recoveryHeading .goBack{display:flex}
+.recoveryHeading .pickTitle{flex:1;line-height:1.05}
 .picker{margin:21px auto 20px;width:90%}
 .pup{display:inline-block;flex:none;aspect-ratio:1;width:46px;background-size:400% 300%;background-repeat:no-repeat}
 .pup>svg{display:block;width:75%;height:75%;margin:12.5%;color:#80a99c}
@@ -419,7 +423,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .inhand.chosen .face{outline:3px solid var(--aqua);outline-offset:1px;box-shadow:0 5px 0 var(--ink),0 0 20px #5ce9cc98}
 .chosen .pairflag{background:var(--aqua)}
 .inhand.chosen .pairflag svg{stroke-width:4}
-.picking .inhand:not(.chosen,.comboOnly){filter:saturate(.65) brightness(.78)}
+.picking .inhand:not(.chosen,.comboOnly),.rack .inhand[data-available=false]{filter:saturate(.65) brightness(.78)}
+.rack .inhand[data-available=true]{filter:none}
 .rack.picking{padding-top:18px}
 .draw:disabled{opacity:.72}
 .reactionBar{background:var(--reaction-bar);color:var(--paper);border-color:var(--panel-border);scroll-margin-top:8px}
@@ -490,7 +495,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 @keyframes takeSeat{0%{transform:translateY(3px) scale(.95)}45%{transform:translateY(-3px) scale(1.09)}100%{transform:none}}
 .chainStrip,.ownEffects{display:flex;color:#ffde8d;gap:5px;width:100%;margin-top:8px;justify-content:flex-start;font-size:.91rem}
 .chainStrip{background:#401f2da6;border:1px solid #ff946166;border-radius:13px;padding:4px 9px}
-.chainStrip strong{white-space:nowrap}
+.chainStrip strong,.links>b{white-space:nowrap}
 .links{flex:1;display:flex;gap:7px;align-items:center;overflow:auto;scrollbar-width:none}
 .links>span,.ownEffects>span{display:flex;align-items:center;padding:3px 7px;gap:5px;background:#fff1cd;color:var(--ink);border-radius:9px;white-space:nowrap;font-weight:950}
 .links>span>span{overflow:hidden;text-overflow:ellipsis;max-width:91px}

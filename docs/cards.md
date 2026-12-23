@@ -37,7 +37,7 @@ rows. These are cosmetic variants. They do not encode hidden card IDs.
 | 3.1 | Base / Zombie | `feed` | Feed the Dead NOW | Requires revival and 3+ players |
 | 3.2 | Base / Zombie | `grave` | Grave Robber | Requires revival and 3+ players |
 | 3.3 | Base / Zombie | `watch` | Clairvoyance NOW |  |
-| 3.4 | Base / Zombie | `dog4` | Dog-O-Lantern | Printed as Pup-kin |
+| 3.4 | Base / Zombie | `dog4` | Pup-Kin |  |
 | 3.5 | Base / Zombie | `dog5` | Franken Dog |  |
 | 3.6 | Base / Zombie | `dog6` | Electro Dog |  |
 | 3.7 | Base / Zombie | `dog7` | Vampire Dog |  |

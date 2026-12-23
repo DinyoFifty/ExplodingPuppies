@@ -119,10 +119,10 @@ export function Chain({r,open}:{r:View;open?:()=>void}){
  if(open)return <button className="chainStrip" onClick={open} aria-label={'Attack chain, '+r.debt+' turns left. Show breakdown'}>
   <Flame size={18}/><span className="links" ref={strip}>{r.chain.map((l,i)=>
    <span className={l.remaining?'':'spent'} key={i}>{l.k&&<CardArt k={l.k}/>}<span>{name(l.by)}</span> +{l.added}</span>
-  )}{!!paid&&<b>−{paid}</b>}</span><strong>{r.debt} left</strong><ChevronRight size={16}/>
+  )}{!!paid&&<b>{paid} completed</b>}</span><strong>{r.debt} left</strong><ChevronRight size={16}/>
  </button>
  return <div className="chainDetail"><h3>Attack chain</h3>
   {r.chain.map((l,i)=><div key={i}>{l.k&&<CardArt k={l.k}/>}<span>{name(l.by)} → {name(l.to)}<small>{l.k?label(l.k,r.revive):'Already owed'}</small></span><b>+{l.added}</b></div>)}
-  {!!paid&&<div>Turns completed <b>−{paid}</b></div>}
+  {!!paid&&<div>Turns completed <b>{paid}</b></div>}
   <div><strong>{name(r.active)} · Turns left</strong><b>{r.debt}</b></div></div>
 }

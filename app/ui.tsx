@@ -148,14 +148,19 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   if(nickname!==name.trim())rename(nickname)
   setWarn('');send({action:join?'join':'create',name:nickname,dog,code:join?code:undefined})
  }
+ const heading=<>
+   {/* Keep the keyboard layout stable until WebKit delivers the click. */}
+   {join&&<button type="button" aria-label="Back" onMouseDown={playing?e=>e.preventDefault():undefined}
+     onClick={e=>{e.currentTarget.focus({preventScroll:true});setJoin(false);setCode('');setWarn('');back()}} className="circle little goBack"><ArrowLeft/></button>}
+   <h2 className="pickTitle">{playing?'Game in progress':join?'Join room':'Pick your pup'}</h2>
+ </>
  const capacityHint=<div className="playerRange"><span/><UsersRound size={22}/>2–10 players<span/></div>
  return <section ref={landing} className="landing" data-join={join||undefined}>
   {join?capacityHint:<div className="hero"><h1><Logo/></h1>{capacityHint}</div>}
   <form className="paper entry" onSubmit={e=>{e.preventDefault();go()}}>
    {!join&&saved.length>0&&<SavedGames saved={saved} send={send} busy={busy}/>}
    {!join&&retry&&<button type="button" className="savedRetry" onClick={retry}>Couldn’t load saved rooms. Retry</button>}
-   {join&&<button type="button" aria-label="Back" onClick={()=>{setJoin(false);setCode('');setWarn('');back()}} className="circle little goBack"><ArrowLeft/></button>}
-   <h2 className="pickTitle">{playing?'Game in progress':join?'Join room':'Pick your pup'}</h2>
+   {playing?<div className="recoveryHeading">{heading}</div>:heading}
    {!playing&&<><div className="picker">
     <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(-1)} aria-label="Previous pup"><ChevronLeft/></button>
     <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog}/></div>
@@ -355,7 +360,7 @@ export function Help({r}:{r:View|null}){
  <ol className="help">
  <li><strong>Set up a room.</strong> Choose a pup and a nickname. Create a room and send your invite link to the other players. The host starts the round.</li>
  <li><strong>Take a turn.</strong> Tap a teal card to read it. Confirm to play or tap it again to cancel. A gold outline shows a possible match. Draw when you’re done.</li>
- <li><strong>Handle an explosion.</strong> Play {label('zombie',rev)} and pick a secret spot in the pile for the Exploding Puppy. {rev?'If anyone is dead, choose one of them to return. Dead players can still play Nope and NOW cards.':'Defuse keeps its zombie picture. An explosion without a save ends your round.'}</li>
+ <li><strong>Handle an explosion.</strong> Play {label('zombie',rev)} and pick a secret spot in the pile for the Exploding Puppy. {rev?'If anyone is dead, choose one of them to return. Dead players can still play Nope and eligible NOW cards. Dimmed cards are unavailable.':'If you are eliminated, discard your remaining hand. God Dog returns to the mat and any hidden Exploding Puppy returns to the draw pile.'}</li>
  <li><strong>Match cards.</strong> Two matching Dogs let you take a card by position. Three let you ask for a specific card. Pick your target before confirming. Feral Dog fills any Dog slot. Special combos allow other eligible cards with matching names. Neither Defuse counts, even with Clone. A combo replaces the cards’ usual effects.</li>
  <li><strong>Respond to a play.</strong> Check the target. You have up to {r?.reaction??10} seconds to pass or play Nope. A Nope can cancel another Nope. Set which plays prompt you in Match preferences.</li>
  <li><strong>Arrange your hand.</strong> Drag with a mouse, hold and drag on a phone, or focus a card and use Alt with the left or right arrow. Moving a card stops automatic sorting. New cards appear at the end. Sort hand groups cards on your screen. My order returns to your arrangement. Reset order restores deal order.</li>

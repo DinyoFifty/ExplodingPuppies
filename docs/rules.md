@@ -28,7 +28,9 @@ While cursed, choose between drawing and playing a random card face down. The se
 
 A curse lasts through death and revival. The recipient of Feed the Dead gets hidden cards. Grave Robber picks a random contribution. Regain sight by drawing safely, surviving a blind save or returning a face-down Imploding Puppy face up. A player who draws it face up still dies.
 
-The matching dog names are Dog-O-Lantern, Franken Dog, Electro Dog and Vampire Dog. Their existing card keys stay stable for saved games. Feral Dog is unchanged.
+With Zombie rules off, elimination discards the remaining hand. God Dog returns to the mat and a spare Exploding Puppy hidden by Streaking Puppy goes back into the draw pile.
+
+The matching dog names are Pup-Kin, Franken Dog, Electro Dog and Vampire Dog. Their existing card keys stay stable for saved games. Feral Dog is unchanged.
 
 Run `npm run simulate -- --curse` for 704 additional simulations with the switch on.
 

@@ -175,7 +175,8 @@ function cloneHint(r:View){
 }
 function canQueue(r:View,k:Key){
  const me=r.players.find(p=>p.id===r.me)!
- return isQueuedAction(k)&&!me.cursed&&(!me.dead||r.revive)&&
+ return isQueuedAction(k)&&!me.cursed&&(!me.dead||r.revive)&&r.pausedAt==null&&
+   (k!=='alterNow'||r.pile>0)&&
    (k!=='feed'||r.revive&&r.players.some(p=>p.dead))
 }
 function NowButton({r,send,busy,cardId,done}:Props&{cardId:string;done:()=>void}){
@@ -572,10 +573,10 @@ function BotSpeed({r,send,busy}:Props){
 }
 // The rack owns the listeners. These children only depend on visible card
 // properties, so a new transport snapshot never replaces a live gesture.
-type HandTile={cardId:string;k:Key;mark?:boolean;paired:boolean;highlighted:boolean;playable:boolean}
+type HandTile={cardId:string;k:Key;mark?:boolean;paired:boolean;highlighted:boolean;playable:boolean;available?:boolean}
 type TilesProps={tiles:HandTile[];picking:boolean;enabled:boolean;tips:boolean;revive:boolean;dragging:boolean}
-const HandCard=memo(function HandCard({cardId,k,mark,paired,highlighted,playable,picking,tips,enabled,revive}:HandTile&Omit<TilesProps,'tiles'|'dragging'>){
- return <button data-card-id={cardId} aria-pressed={highlighted}
+const HandCard=memo(function HandCard({cardId,k,mark,paired,highlighted,playable,available,picking,tips,enabled,revive}:HandTile&Omit<TilesProps,'tiles'|'dragging'>){
+ return <button data-card-id={cardId} data-available={available} aria-pressed={highlighted}
    className={'inhand '+(highlighted?'chosen':playable&&!picking?'can':paired?'comboOnly':'')}
    aria-label={spokenCard(k,revive)+(highlighted?' · selected':paired&&picking?' · add to match':playable?' · playable':paired?' · match only':'')+(mark?' · marked':'')}
    title={tips?explain(k,revive):undefined} aria-describedby={enabled?'handHint':undefined}
@@ -590,7 +591,7 @@ const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive}:Tile
  (b.dragging||a.picking===b.picking&&a.enabled===b.enabled&&a.tips===b.tips&&a.revive===b.revive&&
  a.tiles.every((t,i)=>{
   const u=b.tiles[i]
-  return t.k===u.k&&t.mark===u.mark&&t.paired===u.paired&&t.highlighted===u.highlighted&&t.playable===u.playable
+  return t.k===u.k&&t.mark===u.mark&&t.paired===u.paired&&t.highlighted===u.highlighted&&t.playable===u.playable&&t.available===u.available
  })))
 
 // Latch the entrance style when the seat changes hands or a new discard lands.
@@ -645,11 +646,15 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
  const {rack,indices,enabled,dragging,custom,onKey,announcement,reset}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect)
+ const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'
  const tiles=indices.map(i=>{
   const {id,k,mark}=r.hand[i]
   const paired=sel.length?partners.includes(i):matches(r,[i]).length>0
-  const playable=r.legal[i]||(!r.queuedShuffle&&!!id&&canQueue(r,k))
-  return {cardId:id??k+i,k,mark,paired,playable,highlighted:sel.includes(i)}
+  const playable=r.legal[i]||(!r.queuedShuffle&&!!id&&(!me.dead||!!r.waiting)&&canQueue(r,k))
+  const available=me.dead&&r.revive
+    ?playable||k==='nope'||reaction&&!!r.prompt?.options.some(o=>o.card===k)
+    :undefined
+  return {cardId:id??k+i,k,mark,paired,playable,available,highlighted:sel.includes(i)}
  })
  function tileAt(target:EventTarget){
   const card=target instanceof Element?target.closest<HTMLElement>('.inhand'):null
@@ -666,7 +671,6 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  useEffect(()=>{centerPlayer()},[r.active])
  // The server serializes Alter/Potluck and queued NOW actions. Keep an
  // interrupted private choice mounted until its window resumes or expires.
- const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'
  const choice=reaction?null:r.prompt
  const [suspended,hold]=useState(choice)
  if(!reaction&&(suspended?.kind!==choice?.kind||suspended?.until!==choice?.until))hold(choice)
@@ -676,7 +680,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  const claim=active.claim
  const transfer=claim&&!r.waiting?(mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(claim.by)+', even if it explodes.':''
  const winnerTurn=r.waiting|| (mine?'Your turn':active.name+'’s turn')
- const deadCards=Array.from(new Set(r.hand.map(c=>c.k).filter(k=>isQueuedAction(k)||['nope','watch'].includes(k))))
+ const deadCards=Array.from(new Set(tiles.filter(t=>t.available).map(t=>t.k)))
  const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,r.revive)).join(', '):'You’re out. A Zombie Defuse can bring you back.'
  const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
  return <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
@@ -740,7 +744,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
      onClick={e=>{
       const i=indices[tileAt(e.target)]
       if(i===undefined||dragging||covered)return
-      if(!own&&(tips||canQueue(r,r.hand[i].k)))setInspect(r.hand[i])
+      if(!own&&(me.dead||tips||canQueue(r,r.hand[i].k)))setInspect(r.hand[i])
       else pick(i)
      }}
      onKeyDown={e=>{

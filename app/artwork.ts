@@ -18,7 +18,7 @@ const lines:Partial<Record<Key,string>>={
   alter:'Alter the\nFuture',alter5:'Alter the\nFuture',alterNow:'Alter the\nFuture',
   take:'I’ll Take\nThat',heck:'Raising\nHeck',tower:'Tower of\nPower',share:'Share the\nFuture',
   swap:'Swap Top\nand Bottom',bottom:'Draw from\nthe Bottom',
-  dog4:'Dog-O-\nLantern',dog5:'Franken\nDog',dog6:'Electro\nDog',curse:'Curse of the\nDog Butt',dog7:'Vampire\nDog'
+  dog5:'Franken\nDog',dog6:'Electro\nDog',curse:'Curse of the\nDog Butt',dog7:'Vampire\nDog'
 }
 // The same image is used for both blind duel positions, including on error.
 const special='backs/duel.webp'

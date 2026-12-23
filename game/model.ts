@@ -64,7 +64,7 @@ export const cards={
  garbage:entry('Garbage Collection','Each living player with cards secretly puts one into the draw pile. Then shuffle. You may return a hidden Exploding Puppy this way.',1,7),
  curse:entry('Curse of the Dog Butt','Choose a living rival. They play blind until a safe draw or successful blind save. If they die cursed, they must revive and draw safely. Curses cannot stack.',3,0),
  mark:entry('Mark','Expose a random card in a living rival’s hand until it leaves their hand.',4,0),
- dog4:entry('Dog-O-Lantern','Match two to steal a card or three to request one by name.',1,5),
+ dog4:entry('Pup-Kin','Match two to steal a card or three to request one by name.',1,5),
  dog5:entry('Franken Dog','Match two to steal a card or three to request one by name.',5,8),
  dog6:entry('Electro Dog','Match two to steal a card or three to request one by name.',2,4),
  dog7:entry('Vampire Dog','Match two to steal a card or three to request one by name.',1,7)
