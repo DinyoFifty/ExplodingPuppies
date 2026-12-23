@@ -1,12 +1,12 @@
 import {DurableObject} from 'cloudflare:workers'
 import {tag} from '../scripts/worker-tag.js'
 import {check,roomCode} from '../game/engine.ts'
-import {normalizeCode,validRoomCode,presenceGraceMs,type SavedRoom} from '../game/model.ts'
+import {normalizeCode,validRoomCode,presenceGraceMs,type View,type SavedRoom} from '../game/model.ts'
 import {savedRoom} from '../game/profile.ts'
 import {commandBytes,readCommand} from '../game/protocol.ts'
 import {permitted,slowDown} from '../game/limits.ts'
 import {expiresAt,directorySeats,type Row} from '../game/lifecycle.ts'
-import {dispatch,failure,identity,readPreferences,type Input,type RoomSync} from '../game/service.ts'
+import {dispatch,failure,identity,layoutSlots,readPreferences,type Input,type RoomSync} from '../game/service.ts'
 import {allowedOrigin,gameResponse} from './origin.ts'
 import {ObjectDatabase} from './sqlite.ts'
 import {deliver,enabled,invariant,notice,receive,record,type TelemetryEnv} from './telemetry.ts'
@@ -265,9 +265,13 @@ export class GameRoom extends DurableObject<Env>{
    }
    const response=await this.command(state.code,c,guest)
    if(ws.readyState!==1)return
-   const data=await response.json() as {leaseEpoch?:number}
+   const data=await response.json() as Partial<View>&{layoutSlots?:number[]}
    // Binding a guest name alone never subscribes a socket to private state.
    if(response.ok&&!watch&&c.sync===true&&c.tabId&&c.leaseEpoch&&data.leaseEpoch===c.leaseEpoch){
+    if(data.layoutVersion!=null&&data.hand&&data.layout){
+     data.layoutSlots=layoutSlots(data.hand,data.layout)
+     delete data.layout
+    }
     const current=ws.deserializeAttachment() as Connection
     if(current.binding&&!current.binding.sync){
      current.binding.sync=true

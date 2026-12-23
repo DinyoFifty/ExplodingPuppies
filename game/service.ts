@@ -6,7 +6,7 @@ import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
 import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shiftClocks} from './engine.ts'
 import {report,roundOutcome} from './rounds.ts'
-import {capacity,cards,tags,idleCapMs,validRoomCode,type TeamUpdate,type Key,type Rating,type Review,type Recent} from './model.ts'
+import {capacity,cards,tags,idleCapMs,validRoomCode,type TeamUpdate,type Item,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
 import {connected,expiresAt,ownsLease,playerView,presence,quarantine,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
@@ -73,6 +73,11 @@ async function recent(db:GameDatabase,guest:string,solo:boolean,match?:string){
  return result
 }
 export type Input=Awaited<ReturnType<typeof readCommand>>
+// A synced reader already has the physical IDs in this exact hand version.
+export function layoutSlots(hand:Item[],layout:string[]){
+ const slots=new Map(hand.map((c,i)=>[c.id,i]))
+ return layout.map(id=>slots.get(id)!)
+}
 export type RoomSync={
  // A cold Worker has no history and simply returns a fresh snapshot.
  privateTail?:{base:number;version:number;latest:Map<string,number>}
@@ -373,7 +378,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
      if(changed)tail.latest.set(editing.id,update.version)
      sync.privateTail=tail
      if(preview)update.draft=r.queue[0]?.draft
-     else {update.layout=editing.layout;update.layoutVersion=editing.layoutVersion}
+     else {update.layoutSlots=layoutSlots(editing.hand,editing.layout);update.layoutVersion=editing.layoutVersion}
     }else delete sync.privateTail
     if(changed||priorStep!==r.step||priorSpeed!==r.botTier){
      const readers=new Map<string,{tab:string;epoch:number}>()

@@ -109,6 +109,7 @@ export class RoomSocket{
      }
      if(!Number.isInteger(response.status)||!response.data)throw Error()
      this.failed=0
+     response.data=expandTeamView(response.data)
      this.pending?.resolve(response)
     }catch{this.stop(true)}
    }
@@ -176,14 +177,32 @@ function exactLayout(hand:View['hand'],layout?:string[]){
  const held=new Set(hand.map(c=>c.id))
  return layout.every(id=>typeof id==='string'&&held.delete(id))
 }
+// Expand only against the hand carried by the same snapshot, or the
+// validated base version of a delta. Commands always use stable IDs.
+function unpack(hand:View['hand'],slots:number[]){
+ if(!Array.isArray(slots)||slots.length!==hand.length||!slots.every(i=>count(i)&&i<hand.length))return
+ const layout=slots.map(i=>hand[i].id!)
+ if(exactLayout(hand,layout))return layout
+}
+export function expandTeamView(data:View&{layoutSlots?:number[]}){
+ if(data.layoutSlots===undefined)return data
+ const {layoutSlots,...v}=data
+ const layout=v.layout===undefined&&v.layoutVersion!==undefined&&Array.isArray(v.hand)&&unpack(v.hand,layoutSlots)
+ if(!layout)throw Error('Invalid shared layout')
+ return {...v,layout}
+}
 // A delta is useful only against the exact snapshot it was computed from.
 // Missing versions, changed prompts and public events require a fresh read.
 export function teamUpdate<T extends View>(v:T,u:TeamUpdate):T|undefined{
  if(v.spectator||!v.turnSeats||v.phase!=='play'||v.pausedAt!=null||v.match!==u.match||
     v.step!==u.step||u.base!==v.version||u.version!==u.base+1)return
- if(u.layout!==undefined&&u.draft===undefined&&v.layoutVersion!==undefined&&
-    u.layoutVersion===v.layoutVersion+1&&exactLayout(v.hand,u.layout))
-  return {...v,version:u.version,layout:u.layout,layoutVersion:u.layoutVersion}
+ if(u.layoutSlots!==undefined||u.layout!==undefined){
+  if(u.draft!==undefined||v.layoutVersion===undefined||u.layoutVersion!==v.layoutVersion+1)return
+  const layout=u.layoutSlots===undefined?u.layout&&exactLayout(v.hand,u.layout)&&u.layout:
+   u.layout===undefined&&unpack(v.hand,u.layoutSlots)
+  if(layout)return {...v,version:u.version,layout,layoutVersion:u.layoutVersion}
+  return
+ }
  const m=v.prompt
  if(u.draft&&u.layout===undefined&&m?.readOnly&&m.draft&&
     u.draft.revision===m.draft.revision+1&&validDraft(m,u.draft,v.pile))

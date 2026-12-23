@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {opponents,checkRecovery} from './team-fixture.mjs'
+import {game,opponents,checkRecovery} from './team-fixture.mjs'
 
 const {view}=await import('../game/engine.ts')
 const {startStudy}=await import('../game/rounds.ts')
@@ -32,6 +32,22 @@ test('Spectators get only public team fields. Conflicting roster and rotation sn
   change(v)
   assert(!validView(v),String(change))
  }
+})
+
+test('An inherited curse masks a teammate’s pre-merger Mark in history without changing rival views',()=>{
+ const {r,id,give,show,play,choose,reload}=game(6,true,false,true)
+ give(0,'mark','curse','twins')
+ give(1,'attack')
+ for(let i=0;i<3;i++)play(0,[0],id(1))
+ choose(1,'pass')
+ reload()
+ assert(r.teams[0].cursed)
+ for(const i of [0,1]){
+  assert.deepEqual(show(i).hand,[])
+  assert(show(i).log.some(e=>e.text==='One of your cards was marked.'))
+  assert(!show(i).log.some(e=>e.key==='attack'||e.text.includes('holding Attack')))
+ }
+ assert(show(2).log.some(e=>e.text.includes('holding Attack')))
 })
 
 test('NOW, Nope and the counter retain their actual authors through controller changes and recovery',()=>{

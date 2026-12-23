@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {game,checkRecovery} from './team-fixture.mjs'
+import {game,opponents,checkRecovery} from './team-fixture.mjs'
 
 const {view}=await import('../game/engine.ts')
 const {setTeamAvailability}=await import('../game/entities.ts')
@@ -142,6 +142,177 @@ test('Eight-card arrangements survive a controller handoff without granting the 
  act(4,'choose',{order,revision:1,v:''})
  assert.equal(show(0).prompt,null)
  reload()
+})
+
+test('A pending play keeps its author through the reaction and assigns opposing decisions separately',()=>{
+ for(const [kind,cards] of [
+  ['dig',['dig']],['heck',['heck']],['deal',['arm']],['steal',['dog4','dog4']],
+  ['request',['dog4','dog4','dog4']],['recover',['archaeology']],['give',['favor']]
+ ]){
+  const g=opponents(3),{r,id,owner,deal,show,take,play,choose,reload,reject}=g
+  deal(0,...cards)
+  deal(1,'nope','skip')
+  if(kind==='recover')r.discard.push(take('dog7'))
+  const lead=owner(0),rival=owner(1)
+  lead.activeMember=id(4)
+  lead.rotationIndex=2
+  rival.activeMember=id(5)
+  rival.rotationIndex=2
+  play(4,cards.map((_,i)=>i),['deal','steal','request','give'].includes(kind)?id(5):undefined)
+  assert.equal(r.queue[0].controller,id(4))
+  lead.activeMember=id(0)
+  lead.rotationIndex=0
+  choose(1,'pass')
+  const deciding=kind==='give'?5:4
+  if(kind==='give'){rival.activeMember=id(1);rival.rotationIndex=0}
+  reload()
+  const current=privatePrompt(g,deciding,kind)
+  assert.equal(show(deciding).focus,id(deciding))
+  reject(()=>choose(deciding%2,current.options[0].v))
+  if(kind==='deal'){
+   choose(4,'me')
+   owner(1).activeMember=id(1)
+   owner(1).rotationIndex=0
+   reload()
+   privatePrompt(g,5,'duel')
+   reject(()=>choose(1,'swap'))
+  }
+ }
+})
+
+test('Dig Deeper, Raising Heck and bottom draws keep one owner through a bomb or Imploding Puppy',()=>{
+ for(const k of ['dig','heck','bottom'])for(const bomb of ['implode','boom']){
+  const g=opponents(3),{r,owner,deal,id,play,show,choose,take,reload,reject}=g
+  const t=owner(0)
+  t.activeMember=id(4)
+  t.rotationIndex=2
+  deal(0,k,'zombie')
+  if(k==='dig')r.deck.unshift(take('dog4'),take(bomb))
+  else r.deck.push(take(bomb))
+  play(4)
+  t.activeMember=id(0)
+  t.rotationIndex=0
+  if(k!=='bottom')choose(4,k==='dig'?'second':'keep')
+  if(bomb==='boom')choose(4,'0-zombie')
+  reload()
+  privatePrompt(g,4,'insert')
+  assert.equal(show(4).players[4].draws,1)
+  assert(show(4).cues.some(c=>c.from==='pile'&&c.to===id(4)))
+  reject(()=>choose(0,'1'))
+  choose(4,'1')
+  assert.equal(r.deck[1],bomb==='implode'?'up':'boom')
+  reload()
+ }
+})
+
+test('The drawer owns the saved bomb through rotation, reload, revival and a declined or Noped takeover',()=>{
+ for(const size of [2,3,4,5])for(const revive of [false,true])for(const reply of ['pass','nope','takeOver']){
+  const g=opponents(size,revive),{r,id,owner,deal,show,take,act,choose,reload,reject}=g
+  const drawer=2*(size-1),interceptor=drawer+1
+  for(const i of [0,1]){
+   owner(i).activeMember=id(drawer+i)
+   owner(i).rotationIndex=size-1
+  }
+  const revival=revive&&size<5
+  if(revival)Object.assign(owner(9),{dead:true,cause:take('boom')})
+  deal(0,'zombie',...(reply==='nope'?['nope']:[]))
+  deal(1,'takeOver')
+  r.deck.unshift(take('boom'))
+  act(drawer,'draw')
+  assert.equal(r.queue[0].controller,id(drawer))
+  // A change to the normal rotation cannot seize a pending decision.
+  owner(0).activeMember=id(0)
+  owner(0).rotationIndex=0
+  reload()
+  const save=privatePrompt(g,drawer,'danger').options.find(o=>o.card==='zombie').v
+  reject(()=>choose(0,save))
+  choose(drawer,save)
+  if(revival){
+   choose(drawer,id(9))
+   privatePrompt(g,drawer,'insert')
+   choose(drawer,'0')
+  }
+  assert.equal(r.queue[0].type,'claim')
+  assert.equal(show(1).prompt.readOnly,true)
+  reject(()=>choose(1,'takeOver'))
+  reject(()=>choose(1,'pass'))
+  assert.equal(r.queue[1].controller,id(drawer))
+  reload()
+  choose(interceptor,reply==='pass'?'pass':'takeOver')
+  if(reply==='nope')choose(0,'nope')
+  const deciding=reply==='takeOver'?interceptor:drawer
+  privatePrompt(g,deciding,'insert')
+  reject(()=>choose(0,'1'))
+  if(reply==='takeOver')reject(()=>choose(drawer,'1'))
+  preview(g,deciding,0,{v:'2'})
+  reload()
+  assert.deepEqual(privatePrompt(g,deciding,'insert').draft,{v:'2',revision:1})
+  act(deciding,'choose',{v:'2',revision:1})
+  assert.equal(r.deck[2],'boom')
+  assert.equal(r.players[drawer].saves,1)
+  assert.equal(r.players[0].saves,0)
+  assert(show(deciding).log.some(e=>e.placement?.slot===3))
+  assert(!show(reply==='takeOver'?drawer:interceptor).log.some(e=>e.placement?.slot===3))
+  reload()
+ }
+})
+
+test('Three teams can draw, intercept the draw and intercept the placement with independent permissions',()=>{
+ for(const intercept of [true,false]){
+  const g=opponents(3),{r,owner,deal,play,id,act,take,choose,reject,show,reload}=g
+  r.active=id(6)
+  deal(6,'twins','takeOver')
+  play(6,[0],id(7))
+  r.active=owner(0).id
+  deal(0,'take','zombie')
+  play(0,[0],id(1))
+  r.deck.unshift(take('dog4'),take('boom'))
+  act(0,'draw')
+  assert.equal(owner(0).activeMember,id(2))
+  act(1,'draw')
+  const m=privatePrompt(g,2,'danger')
+  assert.equal(show(1).players[1].draws,1)
+  assert.equal(show(2).players[2].draws,0)
+  assert.equal(owner(1).claim,undefined)
+  const save=m.options.find(o=>o.card==='zombie').v
+  reject(()=>choose(1,save))
+  reject(()=>choose(0,save))
+  choose(2,save)
+  assert.equal(show(7).prompt.readOnly,true)
+  choose(6,intercept?'takeOver':'pass')
+  const controller=intercept?6:2
+  preview(g,controller,0,{v:'3'})
+  reload()
+  privatePrompt(g,controller,'insert')
+  for(const i of [0,1,2,3,4,5,6,7,8,9])if(i!==controller)reject(()=>act(i,'choose',{v:'3',revision:1}))
+  act(controller,'choose',{v:'3',revision:1})
+  assert.equal(r.deck[3],'boom')
+  assert.equal(r.active,owner(6).id)
+  assert.equal(r.players[2].saves,1)
+  for(let i=0;i<10;i++)assert.equal(show(i).log.some(e=>!!e.placement),owner(i)===owner(controller))
+  reload()
+ }
+})
+
+test('Clairvoyance sees only the nested Zombie Defuse it answered, even when the earlier takeover is Noped',t=>{
+ const g=opponents(2,true,true),{r,owner,deal,take,act,choose,reload,show}=g
+ deal(0,'zombie','boom','zombie','streak')
+ owner(0).cursed=owner(0).curseUntilDraw=true
+ deal(1,'takeOver')
+ deal(4,'watch')
+ deal(5,'nope')
+ r.deck.unshift(take('boom'))
+ t.mock.method(crypto,'getRandomValues',a=>a.fill(0))
+ act(0,'draw')
+ for(const [i,choice] of [[0,'blind'],[4,'pass'],[1,'takeOver'],[0,'blind'],[0,'blind'],
+  [4,'watch'],[0,'pass'],[5,'pass'],[0,'2'],[5,'nope'],[0,'pass'],[0,'4']]){
+  choose(i,choice)
+  reload()
+ }
+ const positions=i=>show(i).log.flatMap(e=>e.placement?[e.placement.slot]:[])
+ assert.deepEqual(positions(4),[3])
+ for(const i of [0,2])assert.deepEqual(positions(i),[5,3])
+ for(const i of [1,3,5])assert.deepEqual(positions(i),[])
 })
 
 test('Reinsertion drafts follow the authorized team through takeover and controller transfer',()=>{

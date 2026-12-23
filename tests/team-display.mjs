@@ -6,11 +6,24 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 
 const {view}=await import('../game/engine.ts')
+const {matches,partnerFlags}=await import('../app/stack.ts')
 const {Board,TeamRoster,Winner,Spectator,HistoryPanel,ReactionTray}=await tsImport('../app/play.tsx',import.meta.url)
 const render=(component,r)=>renderToStaticMarkup(createElement(component,{r:{...r,receivedAt:Date.now()}}))
 const count=(html,part)=>html.split(part).length-1
 const strip=html=>html.split('class="tableplayers"')[1].split('class="turnSlot"')[0]
 const text=html=>html.replace(/<[^>]*>/g,'')
+
+test('Shared highlights agree with selecting each physical card first, including queued and special plays',()=>{
+ const {r,deal,show,owner}=opponents(5)
+ deal(0,'plusPlus','plusPlus','god','clone','dog4','dog4','attack','attack','skip','zombie','feed','alterNow','nope')
+ owner(1).dead=true
+ for(const combos of [false,true]){
+  r.combos=combos
+  for(const v of [show(0),show(2),{...show(2),queuedShuffle:owner(0).hand[10].id}]){
+   assert.deepEqual(partnerFlags(v),v.hand.map((_,i)=>matches(v,[i]).length>0))
+  }
+ }
+})
 
 test('Two through five teammates share one chip per team, one clock and one hand, keeping host and controller distinct',()=>{
  for(const size of [2,3,4,5]){
@@ -81,6 +94,23 @@ test('A team prompt separates the assigned decision from watching, reaction and 
  const next=show(0)
  next.players[2].connected=false
  assert.match(text(render(Board,next)),/You control · Next Pup 4/)
+})
+
+test('A takeover watcher sees the interceptor, never controls the claim or confuses the saver with the controller',()=>{
+ const {show,id}=opponents(3)
+ const prompt={kind:'claim',title:'Take over?',desc:'Pup 1 used a save.',until:3000,
+  options:[{v:'takeOver',label:'Take over',card:'takeOver'},{v:'pass',label:'Pass'}]}
+ const watch={...show(2),focus:id(1),prompt:{...prompt,readOnly:true}}
+ const board=render(Board,watch),tray=render(ReactionTray,watch)
+ for(const html of [board,tray]){
+  assert.match(text(html),/Watching Pup 0 decide/)
+  assert.doesNotMatch(text(html),/Watching Pup 1 decide|First team response/)
+ }
+ assert.equal(count(board,'disabled="" class="option '),2)
+ assert(!tray.includes('data-cue="pass"'))
+ const controls=render(ReactionTray,{...show(0),focus:id(1),prompt})
+ assert(controls.includes('data-cue="pass"'))
+ assert.doesNotMatch(text(controls),/First team response/)
 })
 
 test('Team wins and placement credit each member while private history names the individual actor',()=>{

@@ -160,6 +160,16 @@ test('Recovery rejects mismatched undrafted reveals, stale team reservations and
  assert.equal(show(4).hand[0].k,'see')
 })
 
+test('The first snapshot of a saved team with implicit ordering uses the physical hand order',()=>{
+ const {r,owner,deal,show,reload}=opponents(3)
+ deal(0,'see','skip','attack')
+ owner(0).layout=[]
+ const before=r.step
+ reload()
+ assert.deepEqual(show(4).layout,show(0).hand.map(c=>c.id))
+ assert.equal(r.step,before)
+})
+
 test('Saved solo games keep their original wire format and private turn',()=>{
  const {r,give,play}=game(2)
  r.deckVersion=12

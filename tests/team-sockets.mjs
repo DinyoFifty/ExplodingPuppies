@@ -6,6 +6,7 @@ import {build} from 'vite'
 import {Miniflare} from 'miniflare'
 import {releaseId} from '../scripts/release.mjs'
 
+const {expandTeamView}=await import('../app/transport.ts')
 const {identity}=await import('../game/service.ts')
 const origin='https://dinyofifty.github.io',base='https://worker.test/api/game'
 
@@ -112,8 +113,14 @@ test('Private team frames reach only subscribed teammates on the current seat le
  assert.deepEqual(member.frames.pop(),{...update(edit),draft:{revision:1,order:[2,0,1]}})
  const team=r.teams[1],layout=team.layout.slice().reverse()
  const arranged=await write(4,'arrange',{layoutVersion:team.layoutVersion,layout,actionSeq:1})
- await barrier()
- assert.deepEqual(writer.frames.pop(),{...update(arranged),layout,layoutVersion:team.layoutVersion+1})
+ const [current,,,,fallback,publicView]=await barrier()
+ const layoutSlots=layout.map(id=>team.hand.findIndex(c=>c.id===id))
+ assert.deepEqual(writer.frames.pop(),{...update(arranged),layoutSlots,layoutVersion:team.layoutVersion+1})
+ assert.deepEqual(current.data.layoutSlots,layoutSlots)
+ assert.equal(current.data.layout,undefined)
+ assert.deepEqual(expandTeamView(current.data).layout,layout)
+ assert.deepEqual(fallback.data.layout,layout)
+ assert.equal(publicView.data.layoutSlots,undefined)
  for(const reader of readers)assert.deepEqual(reader.frames,[])
  const done=await write(1,'choose',{revision:1,order:[2,0,1],actionSeq:2})
  await barrier()

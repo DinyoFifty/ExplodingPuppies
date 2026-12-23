@@ -85,7 +85,8 @@ test('Racing team layouts commit one version and refresh the losing lease withou
  assert.equal(row().version,2)
  assert.equal(saved().time,r.time)
  assert.deepEqual(saved().teams[0].hand,team.hand)
- assert.deepEqual(pushes,[{frame:{match:r.match,base:1,version:2,step:r.step,layout,layoutVersion:team.layoutVersion+1},
+ const layoutSlots=layout.map(id=>team.hand.findIndex(c=>c.id===id))
+ assert.deepEqual(pushes,[{frame:{match:r.match,base:1,version:2,step:r.step,layoutSlots,layoutVersion:team.layoutVersion+1},
   to:[result[0].conflict?'P2':'P0']}])
  const query={step:r.step,version:1}
  assert((await send(1,'view',query)).same)

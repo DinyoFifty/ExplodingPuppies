@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {game} from './team-fixture.mjs'
 import {tsImport} from 'tsx/esm/api'
-const {RoomSocket,validView,teamUpdate}=await import('../app/transport.ts')
+const {RoomSocket,validView,teamUpdate,expandTeamView}=await import('../app/transport.ts')
 const {soundChange}=await tsImport('../app/effects.tsx',import.meta.url)
 const {readCommand}=await import('../game/protocol.ts')
 
@@ -16,6 +16,18 @@ test('Shared private updates require matching snapshot versions and cannot repla
  const layout=old.layout.toReversed(),layoutVersion=old.layoutVersion+1
  const v=teamUpdate(old,{...base,layout,layoutVersion})
  assert.equal(validView(v),true)
+ const slots={...base,layoutSlots:[1,0],layoutVersion}
+ assert.deepEqual(teamUpdate(old,slots),v)
+ assert.equal(teamUpdate(v,slots),undefined)
+ const packed={...v,layout:undefined,layoutSlots:[1,0]}
+ assert.deepEqual(expandTeamView(packed),v)
+ assert.equal(expandTeamView(v),v)
+ for(const layoutSlots of [[1],[0,0],[-1,1],[0,2],[0,'1'],null]){
+  assert.equal(teamUpdate(old,{...slots,layoutSlots}),undefined)
+  assert.throws(()=>expandTeamView({...packed,layoutSlots}))
+ }
+ assert.equal(teamUpdate(old,{...slots,layout}),undefined)
+ assert.throws(()=>expandTeamView({...packed,layout}))
  const draft={revision:1,order:[2,1,0]}
  const delta={...base,base:8,version:9,draft}
  const next=teamUpdate(v,delta)

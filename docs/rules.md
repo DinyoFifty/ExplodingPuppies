@@ -56,6 +56,8 @@ New test rounds allow up to three boosts on any compatible card. Play one or two
 
 Only a physical Twins can start a team. With zero, one, two or three boosts, the maximum size including yourself is two, three, four or five. Pick any legal size up to that limit. Boosting requires at least four living players or teams. Choose only living solo players and leave at least one opposing player or team. All targets must be legal before commitment.
 
+For example, with teams of five and three and two solo players, there are four independent turns. One solo player can boost Twins with God Dog, but can only invite the other solo player. The new team removes one Exploding Puppy. This limit follows the available solo players at any table size.
+
 Even a smaller team spends the entire stack. God Dog returns to the mat and any physical Plus Plus cards go to discard before Twins. One Nope counters the entire play without refunding the stack. A successful play keeps the initiator’s turn position and combines the hands. Extra Twins in those hands go straight to the discard pile.
 
 Neither Clone nor God Dog can imitate Twins. Discarded Twins stay in the discard pile for the rest of the round, even after a Nope. Amateur Archaeology cannot recover them, and automatic refills leave them out. The same rules apply to bots.
@@ -77,6 +79,8 @@ The active teammate plays, draws, chooses targets and handles defenses unless so
 The team shares a turn clock. If the controller disconnects, an available teammate continues with the remaining time, turns and pending decisions. Rejoining does not take control away from the current teammate. Host privileges stay with the individual host under the usual host transfer rules.
 
 Any teammate can reorder a visible shared hand. Sorting or resetting it updates the whole team. If two people move cards at once, the first valid order wins. Everyone receives that order before making another change.
+
+The teammate who drew an Exploding Puppy chooses its position after a Defuse or Zombie Defuse. A successful I’ll Take It From Here gives the placement to the player who intercepted it. A Noped takeover leaves it with the drawer. If the decision maker disconnects, an available teammate takes over the same selection.
 
 Teammates see the same private card choices, Future cards and secret placement. Only the teammate making the decision can change or confirm it. A replacement controller resumes from the last saved selection. Share the Future shows the next player or team the confirmed order. I’ll Take It From Here transfers the private placement to the new controller’s team.
 

@@ -2,7 +2,7 @@
 import {memo,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {teamOf,won,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
-import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,teamSizes,turnPlayers} from './stack'
+import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,partnerFlags,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
 import {Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
@@ -203,6 +203,11 @@ function useDecisionEdit(r:View,m:Prompt,send:Act,busy:boolean){
   setPos:(pos:number)=>setEdit({v:String(pos)}),setPicked:(picks:string[])=>setEdit({v:picks.join(',')}),
   syncing:sending||dirty}
 }
+function Watching({r,m}:{r:View;m:Prompt}){
+ // A claim keeps focus on the saver. The intercepting team decides separately.
+ const id=m.kind==='claim'?teamOf(r,r.me)?.activeMember:r.focus
+ return <strong role="status">Watching {id&&playerName(r,id)||'your teammate'} decide</strong>
+}
 function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  const [minimized,minimize]=useState(false)
  const {order,depth,picked,setOrder,setPos,setPicked,syncing}=useDecisionEdit(r,m,send,busy)
@@ -231,7 +236,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  return <Modal title={m.title} priority={reaction?3:2} tableSheet={reaction||m.kind==='dig'} close={()=>minimize(true)} wide={targets||m.options.length>4}>
   <div className="decision">
   <TurnStrip r={r}/>
-  {m.readOnly?<strong role="status">Watching {r.players.find(p=>p.id===r.focus)?.name} decide</strong>:
+  {m.readOnly?<Watching r={r} m={m}/>:
    teamOf(r,r.me)&&r.focus===r.me&&!reaction&&<strong role="status">You decide for your team</strong>}
   <div className="row intro"><p>{m.desc}</p>{(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {reaction&&<Timebar key={m.until} end={deadline(r,m.until)}/>}
@@ -354,9 +359,9 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
      {m&&end?<div className="readingResponse">
        <div className="row"><strong>{m.title}</strong><Clock r={r} until={end}/></div>
        <p>{m.desc}</p>
-       <div className="reactChoices">{m.options.map(o=><button key={o.v} data-cue={o.v==='pass'?'pass':undefined} className={'pill '+(o.card?'gold':'')} disabled={busy} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
+       {m.readOnly?<Watching r={r} m={m}/>:<div className="reactChoices">{m.options.map(o=><button key={o.v} data-cue={o.v==='pass'?'pass':undefined} className={'pill '+(o.card?'gold':'')} disabled={busy} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
          {o.card&&<CardArt k={o.card}/>}{o.label}
-       </button>)}</div>
+       </button>)}</div>}
      </div>:r.me===r.active&&!r.waiting&&<div className="readingResponse row"><strong>Your turn</strong>{!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>}
    </div>
  </Modal>
@@ -475,13 +480,13 @@ export function ReactionTray({r,send,busy}:Props){
  },[m.until,responding])
  return <div className="reactionTray" ref={choices} tabIndex={-1} role="group" aria-label={m.title}>
    {(r.attacked||r.pending?.cards.some(k=>['attack','self','personal','haunt','reverse','reverse2','skip','super','clone'].includes(k)))&&<TurnStrip r={r}/>}
-   <div className="reactionText"><strong>{m.desc}{teamOf(r,r.me)&&' First team response counts.'}</strong><Clock key={m.passAt||m.until} r={r} until={m.passAt||m.until}/></div>
-   <div className="reactChoices">
-    {m.options.length===1&&<small>You have no playable Nope. You can pass now or wait.</small>}
+   <div className="reactionText"><strong>{m.desc}{m.kind!=='claim'&&teamOf(r,r.me)&&' First team response counts.'}</strong><Clock key={m.passAt||m.until} r={r} until={m.passAt||m.until}/></div>
+   {m.readOnly?<Watching r={r} m={m}/>:<div className="reactChoices">
+    {m.kind==='block'&&m.options.length===1&&<small>You have no playable Nope. You can pass now or wait.</small>}
     {m.options.map(o=><button key={o.v} data-cue={o.v==='pass'?'pass':undefined} disabled={busy} className={'pill '+(o.card||o.v==='blind'?'gold':'')} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
      {o.card&&<CardArt k={o.card}/>}{o.label}
     </button>)}
-   </div>
+   </div>}
  </div>
 }
 function declaredPlay(r:View){
@@ -855,12 +860,13 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
  const {rack,indices,enabled,dragging,custom,onKey,announcement,reset,displaySorted,sortHand}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect)
  const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'||r.prompt?.kind==='claim'
+ const flags=!sel.length||me.dead?partnerFlags(r):[]
  const tiles=indices.map(i=>{
   const {id,k,mark}=r.hand[i]
-  const paired=sel.length?partners.includes(i):matches(r,[i]).length>0
+  const paired=sel.length?partners.includes(i):flags[i]
   const playable=r.legal[i]||(!r.queuedShuffle&&!!id&&(!me.dead||!!r.waiting)&&canQueue(r,k))
   const available=me.dead&&r.revive
-    ?playable||modifier(r,k)&&matches(r,[i]).length>0||k==='nope'||reaction&&!!r.prompt?.options.some(o=>o.card===k)
+    ?playable||modifier(r,k)&&flags[i]||k==='nope'||reaction&&!!r.prompt?.options.some(o=>o.card===k)
     :undefined
   return {cardId:id??k+i,k,mark,paired,playable,available,highlighted:sel.includes(i)}
  })

@@ -34,10 +34,24 @@ export function canMatch(r:View,slots:number[]){
 }
 
 function canSelect(r:View,slots:number[]){
- if(boostBase(r,slots)||canMatch(r,slots))return true
+ if(canMatch(r,slots))return true
+ if(!slots.some(i=>modifier(r,r.hand[i].k)))return false
+ if(boostBase(r,slots))return true
  // Modifiers can be picked first, but never submitted without a base.
  return expanded(r)&&slots.length<=3&&slots.every(i=>modifier(r,r.hand[i].k))&&
   r.hand.some((c,i)=>!modifier(r,c.k)&&!!boostBase(r,[...slots,i]))
+}
+// Either card can start a pair. Check each unordered pair at most once
+// and skip pairs that cannot add another highlight to a large shared hand.
+export function partnerFlags(r:View){
+ const flags=r.hand.map(()=>false)
+ for(let i=1;i<flags.length;i++){
+  for(let j=0;j<i;j++){
+   if(flags[i]&&flags[j])continue
+   if(canSelect(r,[i,j]))flags[i]=flags[j]=true
+  }
+ }
+ return flags
 }
 export function matches(r:View,sel:number[]){
  if(sel.length>=4)return []
