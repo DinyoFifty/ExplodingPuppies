@@ -6,7 +6,7 @@ import {cards,plusEffects,enhancedCard,botPaces,counts,tableCounts,packList,matc
 
 const {move,response}=botPaces[0]
 const keys=Object.keys(cards)
-const actions=['reverse2','flip4','hipBat','archaeology','attack','self','haunt','skip','super','now','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','take','heck','dig','feed','grave','arm','reverse','bottom','swap','garbage','mark']
+const actions=['twins','reverse2','flip4','hipBat','archaeology','attack','self','haunt','skip','super','now','favor','see','see5','alter','alter5','alterNow','share','personal','tower','potluck','take','heck','dig','feed','grave','arm','reverse','bottom','swap','garbage','mark']
 const deadOnly=['haunt','feed','grave']
 const hand=(...ks)=>ks.map(k=>({k}))
 function specialTable(){
@@ -30,11 +30,11 @@ function table(revive=true){
  const reject=fn=>{const before=structuredClone(r);assert.throws(fn,Invalid);assert.deepEqual(r,before)}
  return {r,p,s,act,play,choose,reject}
 }
-test('Extra Puppies deals six selected cards at each table size and keeps Twins in preview',()=>{
+test('Extra Puppies deals all eligible cards and keeps the six-card pool for version 12 saves',()=>{
  assert.deepEqual(extraIds,['reverse2','takeOver','archaeology','flip4','hipBat','plusPlus','twins'])
  for(const id of extraIds){
   assert(Object.hasOwn(cards,id))
-  assert.equal(reactionTypes.includes(id),!['twins','plusPlus'].includes(id))
+  assert.equal(reactionTypes.includes(id),id!=='plusPlus')
  }
  for(let n=2;n<=10;n++)for(const revive of [false,true]){
   const r=createRoom('ABCDEFG','P0',{name:'Host'},0)
@@ -51,11 +51,15 @@ test('Extra Puppies deals six selected cards at each table size and keeps Twins 
    n<4?1:n<7?2:3,n<6?1:2,n<3?0:n<6?1:n<9?2:3])
   assert.deepEqual(tableCounts({...r,phase:'play',deckVersion:11,balanced:true},n),expected)
   for(const row of rows)if(row.id!=='twins')expected[row.id]=row.quantity
+  assert.deepEqual(tableCounts({...r,phase:'play',deckVersion:12,balanced:true},n),expected)
+  assert(rows.every(row=>!row.preview))
+  if(n>2)expected.twins=rows.find(row=>row.id==='twins').quantity
   assert.deepEqual(tableCounts(r,n),expected)
   apply(r,'P0',{action:'start'},16)
+  assert.equal(r.deckVersion,13)
   assert.deepEqual(tableCounts(r,n),expected)
   assert.deepEqual(inventory(r),Object.fromEntries(Object.entries(expected).filter(([,q])=>q>0)))
-  for(const id of extraIds)assert.equal(r.choices.includes(id),id!=='twins')
+  for(const id of extraIds)assert.equal(r.choices.includes(id),id!=='twins'||n>2)
   assert.deepEqual(tableCounts(view(r,'P0',17),n),expected)
  }
 })
@@ -111,10 +115,11 @@ test('Every card as an action and as the target of Clone or God Dog',()=>{
   const {r,p,s,play,reject}=table()
   if(k==='archaeology')r.discard.push('skip')
   if(extraIds.includes(k))r.choices.push(k)
+  if(k==='twins'&&alive)r.deck.push('boom')
   p[0].hand=hand(mode==='direct'?k:mode)
   if(mode==='clone')r.discard.push(k)
   p[3].dead=!alive
-  const allowed=(actions.includes(k)||k==='bark')&&(!(k==='bark'||k==='tower')||mode==='direct')&&!(alive&&deadOnly.includes(k))&&!(k==='arm'&&mode==='god')
+  const allowed=(actions.includes(k)||k==='bark')&&(!['bark','tower','twins'].includes(k)||mode==='direct')&&!(alive&&deadOnly.includes(k))&&!(k==='arm'&&mode==='god')
   if(mode==='direct'&&k==='god'){assert(s(0).legal[0]);reject(()=>play(0,[0],'nope'));continue}
   const offered=mode==='god'?s(0).choices.includes(k):s(0).legal[0]
   assert.equal(offered,allowed,mode+' as '+k)
@@ -140,6 +145,7 @@ test('Each noppable action, pair and triple is individually canceled, then resto
  for(const k of [...actions,'pair','triple'])for(const cancel of [true,false]){
   const {r,p,s,play,choose}=specialTable()
   if(k==='archaeology')r.discard.push('skip')
+  if(k==='twins')r.choices.push(k)
   const ks=k==='pair'?['dog4','feral']:k==='triple'?['dog7','dog7','clone']:[k]
   p[3].dead=true
   p[0].hand=hand(...ks,'nope')
@@ -159,6 +165,7 @@ test('Each noppable action, pair and triple is individually canceled, then resto
   }else {
    assert(!p[0].hand.some(c=>c.k==='nope'))
    assert(!r.log.some(l=>l.text.includes('was canceled')))
+   if(k==='twins')assert.deepEqual(r.teams[0].members,[p[0].id,p[1].id])
   }
  }
 })
@@ -1439,6 +1446,7 @@ test('Bot copies a legal save before using its own and revives the longest waiti
  p[0].bot=true;p[0].hand=hand('god','zombie','clone')
  r.deck=['boom','skip','skip','skip','skip'];r.discard=['zombie'];r.turn=10
  p[1].dead=p[2].dead=true;p[1].outTurn=8;p[2].outTurn=3
+ p[1].cause=p[2].cause='boom'
  act(0,'draw');tick(r,r.time+move)
  assert.deepEqual(p[0].hand,hand('god','zombie'))
  tick(r,r.time+move)
@@ -1832,10 +1840,12 @@ test('A queued Feed cannot retarget a revived player or spend a replacement card
  const req={cardId:'gift',match:r.match,target:p[2].id}
  reject(()=>act(1,'feedNow',req))
  p[2].dead=p[3].dead=true
+ p[2].cause=p[3].cause='boom'
  act(0,'draw')
  act(1,'feedNow',req)
  choose(0,'0-zombie')
  choose(0,p[2].id)
+ choose(0,'0') // The revived player's bomb is placed before the saved draw.
  choose(0,'0')
  assert(!p[2].dead&&p[3].dead)
  assert.equal(s(1).queuedShuffle,undefined)
@@ -2233,7 +2243,7 @@ test('Stepper respects the current round, owner, displayed level and both stops'
 function extrasTable(revive=true){
  const game=table(revive),{r}=game
  r.extraPuppies={enabled:true,excluded:[]}
- r.choices.push(...extraIds.filter(k=>k!=='twins'))
+ r.choices.push(...extraIds)
  return game
 }
 test('Extra Puppies respects every individual switch, small full decks and the quick cut',()=>{
@@ -2248,7 +2258,7 @@ test('Extra Puppies respects every individual switch, small full decks and the q
   act('start')
   const actual=inventory(r)
   for(const key of extraIds){
-   const total=id===key&&id!=='twins'?qty:0
+   const total=id===key?qty:0
    assert.equal(actual[key]??0,total)
    assert.equal(r.choices.includes(key),!!total)
    assert(!r.stash?.includes(key))
@@ -2511,21 +2521,27 @@ test('Hip Bat discards do not play effects, losing Streaking can kill, revival d
  assert(!p[0].hipBat);assert.equal(r.active,p[0].id);assert.equal(r.debt,1)
 })
 test('Plus Plus has a closed allowlist. Neither tap order can cause a partial or duplicate play',()=>{
- const eligible=['attack','self','personal','haunt','reverse2','skip','see','see5','alter','alter5','share','alterNow','favor','mark','take','grave','garbage','feed','potluck','archaeology','hipBat','flip4']
+ const eligible=['twins','attack','self','personal','haunt','reverse2','skip','see','see5','alter','alter5','share','alterNow','favor','mark','take','grave','garbage','feed','potluck','archaeology','hipBat','flip4']
  assert.deepEqual(Object.keys(plusEffects).sort(),eligible.sort())
  for(const k of keys){
   assert.equal(enhancedCard(['plusPlus',k]),eligible.includes(k)?k:undefined)
   assert.equal(enhancedCard([k,'plusPlus']),eligible.includes(k)?k:undefined)
   const {p,r,s,play,reject,choose}=extrasTable()
-  r.combos=true;p[3].dead=true;r.discard=['skip']
+  r.combos=true;p[3].dead=k!=='twins';r.discard=['skip']
+  if(k==='twins')r.deck.push('boom')
   p[0].hand=hand(k,'plusPlus',k);p[1].hand=hand('nope','dog4')
   reject(()=>play(0,[1]));reject(()=>play(0,[1,1]));reject(()=>play(0,[0,1,2]))
-  const target=['self','mark','favor','take','hipBat'].includes(k)?p[1].id:k==='feed'?p[3].id:undefined
+  const target=['self','mark','favor','take','hipBat','twins'].includes(k)?p[1].id:k==='feed'?p[3].id:undefined
   const commit=()=>play(0,[0,1],undefined,target)
   if(!eligible.includes(k)){reject(commit);continue}
   if(target)reject(()=>play(0,[1,0],undefined,'nonexistent'))
   const before=inventory(r)
   commit()
+  if(k==='twins'){
+   assert.equal(p[0].played,0)
+   assert.deepEqual(inventory(r),before)
+   choose(0,p[2].id)
+  }
   assert.deepEqual(s(1).pending.cards,['plusPlus',k])
   assert.equal(p[0].played,2)
   assert.deepEqual(r.discard.slice(-2),['plusPlus',k])

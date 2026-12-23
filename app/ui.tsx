@@ -7,7 +7,7 @@ import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
-import {extraCards,extraPreview,plusAmount,plusEffects,twinsEnabled,type ExtraId} from '../game/model'
+import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
@@ -282,13 +282,14 @@ export function DeckList({r}:{r:View}){
  const keys=(Object.keys(pool) as Key[]).filter(k=>pool[k]!>0)
  const total=Object.values(pool).reduce((s,q)=>s+q,0)
  const reserve=pool.tower?towerSize:0
- const boosts=twinsEnabled&&(r.phase==='lobby'||(r.deckVersion??0)>=13)&&pool.plusPlus?Math.min(2,pool.plusPlus)+Number(r.packs.includes('good')):0
+ const version=r.phase==='lobby'?deckVersion:r.deckVersion??12
+ const boosts=twinsEnabled&&version>=13&&pool.plusPlus?Math.min(2,pool.plusPlus)+Number(r.packs.includes('good')):0
  const maxTeam=Math.min(n-1,boosts+2)
  return <><div className="subtitle">{n} players · {total} cards · {total-8*n-reserve} in the draw pile{r.quick?' before the quick cut':''}</div>
  <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {r.quick?'Quick mode cuts about a third of the remaining safe cards. ':''}Tap a card to see its effect.</p>
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
- <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p>
+ <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive,version)}</p>
   {k==='plusPlus'&&<>
    {boosts>1&&<p>This deck supports up to {boosts} boosts. Each adds one to the effect.</p>}
    <ul className="compatible">{keys.filter(key=>plusEffects[key]).map(key=><li key={key}><b>{label(key,r.revive)}</b> · {
@@ -411,6 +412,7 @@ export function StatsPanel({s,fail}:{s:Stats|null;fail:boolean}){
 }
 export function Help({r}:{r:View|null}){
  const rev=r?.revive??true
+ const shared=r&&teamOf(r,r.me)
  return <>
  <div className="helpintro"><Avatar dog={0}/><h3>Be the last player alive.</h3></div>
  <ol className="help">
@@ -419,8 +421,8 @@ export function Help({r}:{r:View|null}){
  <li><strong>Handle an explosion.</strong> Play {label('zombie',rev)} and pick a secret spot in the pile for the Exploding Puppy. {rev?'If anyone is dead, choose one of them to return. Dead players can still play Nope and eligible NOW cards. Dimmed cards are unavailable.':'If you are eliminated, discard your remaining hand. God Dog returns to the mat and any hidden Exploding Puppy returns to the draw pile.'}</li>
  <li><strong>Match cards.</strong> Two matching Dogs let you take a card by position. Three let you ask for a specific card. Pick your target before confirming. Feral Dog fills any Dog slot. Special combos allow other eligible cards with matching names. Neither Defuse counts, even with Clone. A combo replaces the cards’ usual effects.</li>
  <li><strong>Respond to a play.</strong> Check the target. You have up to {r?.reaction??10} seconds to pass or play Nope. A Nope can cancel another Nope. Set which plays prompt you in Match preferences.</li>
- <li><strong>Arrange your hand.</strong> Drag with a mouse, hold and drag on a phone, or focus a card and use Alt with the left or right arrow. Moving a card stops automatic sorting. New cards appear at the end. Sort hand groups cards on your screen. My order returns to your arrangement. Reset order restores deal order.</li>
- <li><strong>Check a steal.</strong> A pair uses your manual order, even when your view is sorted. Positions freeze when the picker opens. Only the two players see the result, including a missed request. Tap the notice or discard pile to review your private history this round.</li>
+ <li><strong>Arrange your hand.</strong> Drag with a mouse, hold and drag on a phone, or focus a card and use Alt with the left or right arrow. {shared?'Any teammate can move or sort cards for the whole team.':'Moving a card stops automatic sorting. New cards appear at the end. Sort hand groups cards on your screen. My order returns to your arrangement.'} Reset order restores deal order.</li>
+ <li><strong>Check a steal.</strong> {shared?'A pair uses your team’s shared order.':'A pair uses your manual order, even when your view is sorted.'} Positions freeze when the picker opens. Only the two players{r?.teams?.length?' and their teammates':''} see the result, including a missed request. Tap the notice or discard pile to review your private history this round.</li>
  <li><strong>Come back later.</strong> The host can pause play and timers with Save, then Save &amp; exit. On the same device and browser, choose Resume game. The host selects Resume play. Once everyone leaves, a lobby lasts {roomHours.lobby} hours and a paused match lasts up to {roomHours.play} hours. Clearing site data loses your seat.</li>
  </ol>
  <details className="more"><summary>Curse of the Dog Butt · {r?.curse?'On':'Optional'}</summary>

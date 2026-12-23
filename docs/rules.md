@@ -16,7 +16,7 @@ Safari Private Browsing uses separate storage. A new private tab can lack the or
 
 The number of copies in the deck depends on the player count. With all standard packs, Zombie rules and Curse on and Extra Puppies off, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
 
-The risk meter starts off. The host can use the minus and plus buttons in the header at any point during play, even after elimination. The three bars show Normal (2.1 seconds per bot move), Fast (1.4 seconds) and Ultra (0.1 seconds). The speed stays set after a revival. Nope timers stay the same. When a human can play a NOW card, bots keep the normal 2.1-second gap before playing or drawing.
+The risk meter starts off. The host can use the minus and plus buttons in the header at any point during play, even after elimination. The three bars show Normal (2.1 seconds per bot move), Fast (1.4 seconds) and Ultra (0.1 seconds). The speed stays set after a revival. Faster bots never shorten human decision timers. You can queue a NOW card at any speed.
 
 Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW. The Defuse reaction below is the one off-turn exception.
 
@@ -24,9 +24,9 @@ Each player gets a distinct breed. Drag on desktop or hold and drag on touch to 
 
 Extra Puppies starts off. In Game setup, the host can turn it on below Curse of the Dog Butt. The first time, every eligible card is selected. Include All and Exclude All affect only eligible cards. Twins needs at least three players, including bots, even with Full deck on. If the room drops to two players, it remembers your Twins choice for the next time a third player joins.
 
-The room saves your picks across rematches, reconnects and host changes, even if you turn Extra Puppies off. The six playable cards count toward the deal. Quick game and the Tower keep these copies in circulation. Twins remains a saved preview and adds no cards. Existing rounds keep their deal until the next match.
+The room saves your picks across rematches, reconnects and host changes, even if you turn Extra Puppies off. Quick game and the Tower keep selected Extra Puppies in circulation. Existing rounds keep their original deal and boost rules.
 
-Provisional quantities count independent players, including bots.
+The starting player count, including bots, sets these provisional quantities. Forming a team never adds copies.
 
 | Card | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -36,11 +36,11 @@ Provisional quantities count independent players, including bots.
 | Flip 4 | 1 | 1 | 2 | 2 | 3 | 3 | 3 | 4 | 4 |
 | Hip Bat | 1 | 1 | 2 | 2 | 2 | 3 | 3 | 3 | 3 |
 | Plus Plus | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 2 |
-| Twins (preview only) | 0 | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 |
+| Twins | 0 | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 |
 
 Reverse 2x changes direction and passes two turns plus any outstanding attack turns. With two players the other player takes them.
 
-I’ll Take It From Here lets a rival claim the secret placement after either Defuse. Clone can respond if the takeover was on top immediately before the save. The first claim closes the window. A Nope returns placement to the original player. A successful claim hides the position from everyone else, including Clairvoyance viewers. The save, revival and turn order stand.
+I’ll Take It From Here lets a rival claim the secret placement after either Defuse. Clone can respond if the takeover was on top immediately before the save. The first claim closes the window. A Nope returns placement to the original player. After a successful claim, only the interceptor and their teammates see the position. Even Clairvoyance viewers outside that team lose access. The save, revival and turn order stand.
 
 Amateur Archaeology returns one discard at random without shuffling or spending a turn. The history names the card and keeps its position secret. Both Defuses qualify. Exploding, Imploding and Streaking Puppies, both mat cards, Twins, Archaeology and Clones that copied Archaeology are excluded.
 
@@ -48,29 +48,37 @@ Flip 4 turns the top four cards over as one stack. The fourth card becomes the n
 
 Hip Bat forces one discard before a rival can play or draw on each of their next three visits to the table. Consecutive attack turns count once. An empty hand still counts. More bats add time and death clears the effect. A Nope can block the initial play. It cannot block a required discard. Losing Streaking Puppy can still cause an explosion.
 
-Select Plus Plus and a highlighted card together. One Nope cancels both. The base card lands on top. If Clone can copy it, Clone uses its usual effect. The full list in `game/model.ts` applies equally to players and bots. It adds one to compatible attacks, Future cards, Skip, Flip 4 and Hip Bat. Attack of the Dead gives four turns per dead player. Mark picks two distinct cards. I’ll Take That intercepts two actual draws and expires on the claimant’s death. Favor, Grave Robber, Feed the Dead, Potluck and Garbage Collection take up to two eligible cards per contributor. Archaeology returns up to two cards independently, including duplicates when available. The Plus Plus used for that action stays in the discard pile.
+### Plus Plus
 
-### Twins in enabled test games
+Select a highlighted card with one or two Plus Plus cards. When Plus Plus is enabled, God Dog can supply one boost by itself or join the stack for up to three boosts. Each boost adds one to the usual effect. One Nope cancels the entire play. You spend every selected card either way. God Dog returns to the mat and the Plus Plus cards go to discard before the base card. Clone, pairs and triples cannot be boosted. If Clone can copy the base card, it copies the ordinary effect.
 
-New test rounds allow up to three boosts on any compatible card. Play one or two physical Plus Plus cards, God Dog as a single Plus Plus, or both sources together. God Dog can boost by itself when Plus Plus is enabled. Each boost adds one to the usual quantity. Three boosts make Flip 4 flip seven, See the Future 5× show eight, and Attack of the Dead pass six turns per dead player or team.
+With one boost, Mark picks two distinct cards and I’ll Take That intercepts two actual draws unless the claimant dies. Favor, Grave Robber, Feed the Dead, Potluck and Garbage Collection take up to two eligible cards per contributor. Amateur Archaeology returns up to two cards independently, including duplicates when available. It cannot recover the Plus Plus cards used for that play.
 
-Only a physical Twins can start a team. With zero, one, two or three boosts, the maximum size including yourself is two, three, four or five. Pick any legal size up to that limit. Boosting requires at least four living players or teams. Choose only living solo players and leave at least one opposing player or team. All targets must be legal before commitment.
+Boosts also increase compatible attacks, Future cards, Skip, Flip 4 and Hip Bat. For example, three boosts make Flip 4 flip seven cards, See the Future 5× show eight, and Attack of the Dead pass six turns per dead player or team.
 
-For example, with teams of five and three and two solo players, there are four independent turns. One solo player can boost Twins with God Dog, but can only invite the other solo player. The new team removes one Exploding Puppy. This limit follows the available solo players at any table size.
+### Twins
 
-Even a smaller team spends the entire stack. God Dog returns to the mat and any physical Plus Plus cards go to discard before Twins. One Nope counters the entire play without refunding the stack. A successful play keeps the initiator’s turn position and combines the hands. Extra Twins in those hands go straight to the discard pile.
+Play a physical Twins card to join one other living solo player for the rest of the round. Each boost lets you invite one more player, up to five members including you. Pick any legal size up to that limit, then choose the other members. A boosted Twins requires at least four living players or teams. You must leave at least one opponent. The chosen players join automatically unless the play is blocked.
+
+For example, teams of five and three plus two solo players occupy four places in the turn order. One solo player can boost Twins with God Dog, but can only invite the other solo player. That forms a pair and removes one Exploding Puppy.
+
+Even a smaller team spends the entire stack. A successful play keeps the initiator’s turn position and combines the hands. Extra Twins in those hands go straight to the discard pile.
 
 Neither Clone nor God Dog can imitate Twins. Discarded Twins stay in the discard pile for the rest of the round, even after a Nope. Amateur Archaeology cannot recover them, and automatic refills leave them out. The same rules apply to bots.
 
 With Special combos enabled, two Twins or Twins plus Clone can steal one card as a normal pair. This opens the usual Nope window. It never creates a team or removes a hazard. Twins cannot complete a triple.
 
-Each new teammate removes one random Exploding Puppy from the draw pile. Held bombs and Imploding Puppies stay put. The game checks the remaining hazards before accepting a play. The starting roster sets the deal for the entire round.
+For each player who joins you, the game removes one random Exploding Puppy from the draw pile. Held bombs and Imploding Puppies stay put. The game checks the remaining hazards before accepting a play.
 
 If a blind Nope causes a death that makes a declared merger illegal, the death stands. Twins and any paired Plus Plus stay discarded. No team forms and no Exploding Puppy is removed.
 
 Teams cannot expand. A team that draws Twins discards it and pays one turn. A gift or steal that gives the team Twins discards it without costing a turn. With just two living players or teams, a solo player may discard Twins and continue playing.
 
-Keep matching Barking Puppies, including face-up copies, until the team chooses to play them. Claims between new teammates expire. Other I’ll Take That claims apply in the original order of play. Finish every draw owed to one claimant before starting the next. Tower cards protect the shared hand, a curse covers it, and Hip Bat durations add together with one discard per sequence.
+### Playing as a team
+
+Each team shares a hand, one place in the turn order and the same fate. Teammates die, revive and win together. Everyone keeps their own name, avatar and card play history. Teams disband when the table returns to the lobby.
+
+Opponents target the whole team for Favor, pairs and triples. Keep matching Barking Puppies, including face-up copies, until the team chooses to play them. Claims between new teammates expire. Other I’ll Take That claims apply in the original order of play. Finish every draw owed to one claimant before starting the next. Tower cards protect the shared hand, a curse covers it, and Hip Bat durations add together with one discard per sequence.
 
 The player who played Twins goes first. Control then follows the order in which teammates were selected. One teammate handles the whole sequence of owed turns, including stacked attacks. A successful Reverse or Reverse 2x switches control immediately. If it also ends the sequence, the team switches only once. A Noped reversal leaves control unchanged.
 
@@ -127,7 +135,7 @@ Combining Barking and Imploding sets the number of Alter the Future (3×) cards 
 
 With Good vs Evil enabled, Raising Heck lets you inspect the bottom card. Take it or send it to the top. You finish one turn either way. When Imploding Puppies is enabled, each copy replaces a Draw from the Bottom.
 
-Barking Puppies adds I’ll Take That. Choose a living opponent before players respond with Nope. You get their next completed draw, even a hazard, a bottom draw or the second card from Dig Deeper. The Tower protects cards already in hand. A skip or a move from bottom to top leaves the claim in place. A player can have one claim against them. If either participant dies, the claim expires.
+Barking Puppies adds I’ll Take That. Choose a living opponent before players respond with Nope. You get their next completed draw, even a hazard, a bottom draw or the second card from Dig Deeper. The Tower protects cards already in hand. A skip or a move from bottom to top leaves the claim in place. You cannot target an opponent who already owes a draw. A team can inherit several claims when it forms. If either participant dies, their claim expires.
 
 | Players | Raising Heck | I’ll Take That | Attack of the Dead with Zombie rules |
 | --- | --- | --- | --- |

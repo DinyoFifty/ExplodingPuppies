@@ -9,10 +9,10 @@ See the [copyright notice](../LICENSE) for the scope of use.
 ## What can appear
 
 There are 52 registered IDs. A five-seat deal with all packs, revivals, the
-optional curse and all six released Extra Puppies has 47 distinct deck IDs.
-Twins has a registered front and remains disabled in production. The two
-mat cards, the face-up state and a compatibility ID account for the rest. Smaller rooms and switches change
-the pool. The row and column numbers below refer to the earlier inventory.
+optional curse and all seven Extra Puppies has 48 distinct deck IDs.
+The two mat cards, the face-up state and a compatibility ID account for the
+rest. Smaller rooms and switches change the pool. The row and column numbers
+below refer to the earlier inventory.
 
 The 52 game keys use 51 base faces. The face-up key `up` displays the same
 `implode.webp` as the first draw, with an orientation marker. The three
@@ -74,7 +74,7 @@ rows. These are cosmetic variants. They do not encode hidden card IDs.
 | Extra | Extra Puppies | `flip4` | Flip 4 | 1 to 4 |
 | Extra | Extra Puppies | `hipBat` | Hip Bat | 1 to 3 |
 | Extra | Extra Puppies | `plusPlus` | Plus Plus | 1 to 2 |
-| Extra | Extra Puppies | `twins` | Twins | Preview in production, 0 to 3 in enabled deals |
+| Extra | Extra Puppies | `twins` | [Twins](rules.md#twins) | 0 to 3 |
 
 Shuffle NOW (`now`) is the only shuffle card. Other effects can also shuffle the deck. Catomic Bomb, Bury and Reveal the Future have
 no active entries and no assets here. Turning off revivals displays

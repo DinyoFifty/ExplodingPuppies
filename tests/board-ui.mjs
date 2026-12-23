@@ -6,7 +6,7 @@ import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces,extraCards,tableCounts} from '../game/model.ts'
 
 const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await tsImport('../app/play.tsx',import.meta.url)
-const {Avatar,DeckList,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Avatar,DeckList,Help,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
 const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
@@ -392,7 +392,7 @@ test('Expansion and More settings switches share save, offline and non-host guar
  }
 })
 
-test('Extra Puppies shows all seven fronts below Curse and keeps Twins out of the playable guide',()=>{
+test('Extra Puppies includes all seven cards in the guide and enables Twins at three seats including bots',()=>{
  const lobby=(r,busy=false)=>render(Lobby,{r,busy,savingSetup:busy})
  const r={...table,phase:'lobby'}
  const off=lobby(r)
@@ -403,10 +403,12 @@ test('Extra Puppies shows all seven fronts below Curse and keeps Twins out of th
  const on=lobby(r)
  assert(on.indexOf('Extra Puppies')<on.indexOf('Exclude All')&&on.indexOf('Exclude All')<on.indexOf('Reverse 2x'))
  assert.match(on,/7 of 7 selected/)
- assert.match(on,/aria-label="Twins"[^>]*>.*?cards\/twins\.webp.*?Preview only/s)
+ assert.match(on,/aria-label="Twins" aria-checked="true" aria-disabled="false"[^>]*>.*?cards\/twins\.webp.*?<b>1 copy<\/b>/s)
+ assert.doesNotMatch(on,/Preview only|Twins is a preview/)
  const live=Object.values(tableCounts(r,3)).reduce((sum,n)=>sum+n,0)
- assert(on.includes(live+' cards')&&on.includes('Deck · '+live+' cards (+6)'))
+ assert(on.includes(live+' cards')&&on.includes('Deck · '+live+' cards (+7)'))
  const guide=render(DeckList,{r})
+ assert.match(guide,/Boosts need at least four players/)
  const cover='setup/extra-puppies.webp'
  for(const html of [off,on]){
   assert.equal(html.split(cover).length,2)
@@ -416,7 +418,7 @@ test('Extra Puppies shows all seven fronts below Curse and keeps Twins out of th
  assert(!board({}).includes(cover))
  for(const [id,card] of Object.entries(extraCards)){
   assert(on.includes('aria-label="'+card.name+'" aria-checked="true"'))
-  assert.equal(guide.includes('cards/'+id+'.webp'),id!=='twins')
+  assert(guide.includes('cards/'+id+'.webp'))
   assert(on.includes('cards/'+id+'.webp'))
  }
  for(const [me,busy] of [['a',false],['me',true]]){
@@ -429,9 +431,40 @@ test('Extra Puppies shows all seven fronts below Curse and keeps Twins out of th
  assert.match(two,/6 of 6 selected/)
  assert.match(two,/aria-label="Twins" aria-checked="false" aria-disabled="true"/)
  assert.match(two,/Needs 3\+ players/)
- r.extraPuppies.excluded=['flip4']
+ r.extraPuppies.excluded=['twins']
  assert.match(lobby(r),/Include All/)
- assert(lobby(r).includes('Deck · '+(live-1)+' cards (+5)'))
+ assert(lobby(r).includes('Deck · '+(live-1)+' cards (+6)'))
+ assert.doesNotMatch(render(DeckList,{r}),/cards\/twins\.webp/)
+})
+
+test('The guide and hand tips use the saved deck rules until the next lobby',()=>{
+ const r={...table,deckVersion:12,players:Array(10),extraPuppies:{enabled:true,excluded:[]}}
+ const saved=render(DeckList,{r})
+ assert.match(saved,/cards\/plusPlus\.webp/)
+ assert.doesNotMatch(saved,/cards\/twins\.webp|This deck supports up to|Stack up to two Plus Plus/)
+ for(const room of [{...r,phase:'lobby'},{...r,deckVersion:13}]){
+  const guide=render(DeckList,{r:room})
+  assert.match(guide,/Twins<b>×3<\/b>/)
+  assert.match(guide,/This deck supports up to 3 boosts/)
+  assert.match(guide,/Choose 2 to 5 teammates including yourself/)
+ }
+ const hand=['plusPlus','god'].map(k=>({k,id:k}))
+ const tips=deckVersion=>render(Board,{r:{...table,deckVersion,hand,legal:[false,false]},tips:true})
+ for(const version of [undefined,12])assert.doesNotMatch(tips(version),/Stack up to two Plus Plus|add one boost/)
+ assert.match(tips(13),/Stack up to two Plus Plus/)
+ assert.match(tips(13),/add one boost/)
+})
+
+test('Help explains whose hand order applies when a team is involved in a steal',()=>{
+ const teams=[{id:'pair',members:['me','a'],activeMember:'a',rotationIndex:1}]
+ const shared=render(Help,{r:{...table,teams}})
+ assert.match(shared,/Any teammate can move or sort cards/)
+ assert.match(shared,/team’s shared order/)
+ assert.doesNotMatch(shared,/My order/)
+ const solo=render(Help,{r:{...table,teams,me:'b'}})
+ assert.match(solo,/My order/)
+ for(const html of [shared,solo])assert.match(html,/and their teammates/)
+ assert.doesNotMatch(render(Help,{r:table}),/and their teammates/)
 })
 
 test('Twins uses its own print in hand, selection, reactions, discard and history and the standard hidden back',()=>{

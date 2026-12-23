@@ -352,7 +352,7 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
  return <Modal title={label(k,r.revive)} close={close} tableSheet>
    <div className="readingCard">
      <div className="facepair"><Face k={k} revive={r.revive}/></div>
-     <p>{explain(k,r.revive)}</p>
+     <p>{explain(k,r.revive,r.deckVersion??12)}</p>
      {quickPlay&&id&&<>
        <NowButton r={r} send={send} busy={busy} cardId={id} done={close}/>
        <small>If a move is in progress, your card plays right after it. Others can still Nope it.</small>
@@ -427,7 +427,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const description=incomplete?'Tap a highlighted card to boost it.':
    twinsPair?'Pick a slot from a rival’s hand. No team forms.':
    boosted==='twins'?'Choose '+(teamSize-1)+(teamSize===2?' teammate. Remove 1 Exploding Puppy.':' teammates. Remove '+(teamSize-1)+' Exploding Puppies.')+' Spend all '+sel.length+' cards, even if Noped.':
-   discardTwins?'Discard Twins and keep your turn.':boosted?boostedText(boosted,boosts):pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
+   discardTwins?'Discard Twins and keep your turn.':boosted?boostedText(boosted,boosts):pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive,r.deckVersion??12):explain(k,r.revive,r.deckVersion??12)+' '+(r.waiting?'Wait for this move to finish.':hint)
  const extra=boosted&&expanded(r)?boostSources(boosts,godBoost):k==='plusPlus'||boosted||incomplete?'':
    multi?(partners.some(i=>canMatch(r,[...sel,i]))?'Add a highlighted third card to ask by name.':''):
    k==='twins'&&r.twinsBoost===false&&!discardTwins?twinsReason(r,2,true):
@@ -781,21 +781,21 @@ function BotSpeed({r,send,busy}:Props){
 // The rack owns the listeners. These children only depend on visible card
 // properties, so a new transport snapshot never replaces a live gesture.
 type HandTile={cardId:string;k:Key;mark?:boolean;paired:boolean;highlighted:boolean;playable:boolean;available?:boolean}
-type TilesProps={tiles:HandTile[];picking:boolean;enabled:boolean;tips:boolean;revive:boolean;dragging:boolean}
-const HandCard=memo(function HandCard({cardId,k,mark,paired,highlighted,playable,available,picking,tips,enabled,revive}:HandTile&Omit<TilesProps,'tiles'|'dragging'>){
+type TilesProps={tiles:HandTile[];picking:boolean;enabled:boolean;tips:boolean;revive:boolean;version:number;dragging:boolean}
+const HandCard=memo(function HandCard({cardId,k,mark,paired,highlighted,playable,available,picking,tips,enabled,revive,version}:HandTile&Omit<TilesProps,'tiles'|'dragging'>){
  return <button data-card-id={cardId} data-available={available} aria-pressed={highlighted}
    className={'inhand '+(highlighted?'chosen':playable&&!picking?'can':paired?'comboOnly':'')}
    aria-label={spokenCard(k,revive)+(highlighted?' · selected':paired&&picking?' · add to match':playable?' · playable':paired?' · match only':'')+(mark?' · marked':'')}
-   title={tips?explain(k,revive):undefined} aria-describedby={enabled?'handHint':undefined}
+   title={tips?explain(k,revive,version):undefined} aria-describedby={enabled?'handHint':undefined}
    aria-keyshortcuts={enabled?'Alt+ArrowLeft Alt+ArrowRight':undefined}>
    <Face k={k} marked={mark} revive={revive}/>
    {(paired||highlighted)&&<span className="pairflag" title={highlighted?'Selected':'Matching cards available'}>{highlighted?<Check size={14}/>:<Layers3 size={14}/>}</span>}
  </button>
 })
-const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive}:TilesProps){
- return <>{tiles.map(tile=><HandCard key={tile.cardId} {...tile} picking={picking} tips={tips} enabled={enabled} revive={revive}/>)}</>
+const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive,version}:TilesProps){
+ return <>{tiles.map(tile=><HandCard key={tile.cardId} {...tile} picking={picking} tips={tips} enabled={enabled} revive={revive} version={version}/>)}</>
 },(a,b)=>a.tiles.length===b.tiles.length&&a.tiles.every((t,i)=>t.cardId===b.tiles[i].cardId)&&
- (b.dragging||a.picking===b.picking&&a.enabled===b.enabled&&a.tips===b.tips&&a.revive===b.revive&&
+ (b.dragging||a.picking===b.picking&&a.enabled===b.enabled&&a.tips===b.tips&&a.revive===b.revive&&a.version===b.version&&
  a.tiles.every((t,i)=>{
   const u=b.tiles[i]
   return t.k===u.k&&t.mark===u.mark&&t.paired===u.paired&&t.highlighted===u.highlighted&&t.playable===u.playable&&t.available===u.available
@@ -983,7 +983,7 @@ const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort
       const pos=tileAt(e.target)
       if(pos!==-1&&!dragging)onKey(e,pos)
      }}>
-    <HandCards tiles={tiles} enabled={enabled} picking={!!sel.length} tips={tips} revive={r.revive} dragging={dragging}/>
+    <HandCards tiles={tiles} enabled={enabled} picking={!!sel.length} tips={tips} revive={r.revive} version={r.deckVersion??12} dragging={dragging}/>
    {!r.hand.length&&<div className="nohand">No cards in hand.{!me.dead&&' Draw on your turn.'}</div>}
    </div>}
   </div>

@@ -68,7 +68,7 @@ test('ten distinct guests join, reject intruders, play a complete game and save 
  assert.deepEqual(r.extraPuppies,preview.extraPuppies)
  await api(0,'extraPuppies',{step:r.step,v:'off'},400)
  assert.equal(r.hand.length,8)
- assert.equal(r.pile,115+4+1+3+3+2)
+ assert.equal(r.pile,115+4+1+3+3+2+3)
  const old=r.step
  const ids=r.players.map(p=>p.id)
  await api(1,'draw',{step:old},400)
@@ -116,7 +116,7 @@ test('An enhanced six-card order and transferred Defuse stay private across save
  const hand=(...keys)=>keys.map(k=>({k,id:crypto.randomUUID()}))
  r.players[0].hand=hand('alter5','plusPlus','zombie')
  r.players[1].hand=hand('takeOver')
- r.players[2].hand=hand('dog4')
+ r.players[2].hand=hand('dog4','twins') // Keep the deal's physical Twins through recovery.
  r.deck=['boom','dog4','dog5','see','skip','attack']
  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
  const order=await api(0,'play',{step:start.step,slots:[0,1]})
@@ -1150,36 +1150,41 @@ test('A restart restores the latest committed checkpoint, rejects unusable rooms
  await api(0,'create',{code,name:'Wrong'},400)
  assert.equal(sqlite.prepare('SELECT count(*) n FROM rooms').get().n,2)
 })
-test('Disabled Twins preserves team saves and individual directory entries without serving or advancing play',async t=>{
+test('Only a real Twins play creates a saved team, with individual directory entries and private hands',async t=>{
  freshClock(t)
  code=(await api(0,'create',{name:'Host'})).code
  await api(1,'join',{name:'Partner'})
  const lobby=await api(2,'join',{name:'Rival'})
  const members=lobby.players.slice(0,2).map(p=>p.id)
  const id=crypto.randomUUID()
+ await api(0,'pack',{pack:'bark'})
+ await api(0,'extraPuppies',{v:'on',step:state().step})
  await api(0,'start',{teams:[{id,members}],active:id,twinsEnabled:true})
  const r=state(),[a,b]=r.players
  assert.equal(r.teams,undefined)
  assert.equal(r.active,a.id)
  const row=()=>sqlite.prepare('SELECT * FROM rooms WHERE code=?').get(code)
- const directory=directorySeats(row())
- assert.deepEqual(directory.map(s=>s.summary.name),['Host','Partner','Rival'])
- const hand=[...a.hand,...b.hand]
- a.hand=[];b.hand=[]
- r.teams=[{id,members,activeMember:a.id,rotationIndex:0,hand,layout:hand.map(c=>c.id),
-  layoutVersion:0,protection:[],dead:false,cause:null}]
- r.active=id
- r.time=0 // A view would advance this overdue turn if the gate ran after tick.
+ const names=()=>directorySeats(row()).map(s=>s.summary.name)
+ assert.deepEqual(names(),['Host','Partner','Rival'])
+ for(const p of r.players)r.deck.push(...p.hand.splice(0).map(c=>c.k))
+ for(const [p,k] of [[a,'twins'],[a,'skip'],[b,'favor']]){
+  const i=r.deck.indexOf(k)
+  assert.notEqual(i,-1,k)
+  p.hand.push({id:crypto.randomUUID(),k:r.deck.splice(i,1)[0]})
+ }
  const data=JSON.stringify(r)
  sqlite.prepare('UPDATE rooms SET data=?,checkpoint=? WHERE code=?').run(data,data,code)
- const before=row()
- assert.deepEqual(directorySeats(before),directory)
- for(const [i,action,body] of [[0,'view',{}],[1,'view',{step:r.step,version:before.version}],
-  [0,'play',{step:r.step,slots:[0]}],[2,'draw',{step:r.step}],[3,'spectate',{}]]){
-  const result=await api(i,action,body,400)
-  assert.match(result.error,/Twins/)
-  assert.deepEqual(Object.keys(result),['error'])
+ const merged=await api(0,'play',{step:r.step,slots:[0],target:b.id})
+ assert.deepEqual(merged.teams[0].members,members)
+ assert.notEqual(merged.teams[0].id,id)
+ assert.deepEqual(merged.hand,[a.hand[1],b.hand[0]])
+ assert.deepEqual((await api(1,'view')).hand,merged.hand)
+ assert.deepEqual(names(),['Host','Partner','Rival'])
+ for(const v of [await api(2,'view'),await api(3,'spectate')]){
+  for(const c of merged.hand)assert(!JSON.stringify(v).includes(c.id))
  }
+ const before=row()
+ for(const i of [1,2])await api(i,'draw',{step:merged.step},400)
  assert.deepEqual(row(),before)
 })
 test('Spectators receive the public turn, chain, discard and pending play, never seat-only data',async t=>{
@@ -1220,7 +1225,7 @@ test('Protocol 1 preserves identifier shape, defaults, sparse rules and collecti
  assert(!('extra' in parsed))
  const rules={nope:'never',see:'always'}
  assert.deepEqual((await parse({prefs:{rules}})).prefs,{rules,delay:-1})
- for(const [key,max,value] of [['slots',3,1],['order',6,0],['layout',320,'a']]){
+ for(const [key,max,value] of [['slots',4,1],['order',8,0],['layout',320,'a']]){
   const list=Array(max).fill(value)
   assert.deepEqual((await parse({[key]:list}))[key],list)
   await assert.rejects(parse({[key]:[...list,value]}),Invalid)

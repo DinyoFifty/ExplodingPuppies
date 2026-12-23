@@ -1,25 +1,12 @@
 import assert from 'node:assert/strict'
-import {registerHooks} from 'node:module'
+import {twinsEnabled} from '../game/model.ts'
+import {apply,createRoom,view,Invalid} from '../game/engine.ts'
+import {entities,entityFor} from '../game/entities.ts'
+import {inventory,checkHandIds} from '../game/integrity.ts'
+import {serializeRoom,snapshot} from '../game/lifecycle.ts'
+import {validView} from '../app/transport.ts'
 
-// Each test file runs in its own Node process. Only this copy of the model
-// enables Twins. Fail if the production gate changes or disappears.
-const model=new URL('../game/model.ts',import.meta.url).href
-const hook=registerHooks({load(url,context,next){
- const loaded=next(url,context)
- if(url!==model)return loaded
- const source=Buffer.from(loaded.source).toString()
- const flag='export const twinsEnabled=false'
- assert.equal(source.split(flag).length,2)
- return {...loaded,source:source.replace(flag,'export const twinsEnabled=true')}
-}})
-const {twinsEnabled}=await import('../game/model.ts')
-hook.deregister()
 assert.equal(twinsEnabled,true)
-const {apply,createRoom,view,Invalid}=await import('../game/engine.ts')
-const {entities,entityFor}=await import('../game/entities.ts')
-const {inventory,checkHandIds}=await import('../game/integrity.ts')
-const {serializeRoom,snapshot}=await import('../game/lifecycle.ts')
-const {validView}=await import('../app/transport.ts')
 
 function checkViews(r){
  const owners=entities(r)

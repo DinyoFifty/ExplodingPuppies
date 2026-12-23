@@ -35,8 +35,8 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  const keys=Object.keys(cards)
  const pool=counts(packList,5,true,true,false,true,undefined,{enabled:true,excluded:[]})
  const dealt=Object.keys(pool).filter(k=>pool[k]>0)
- assert(!dealt.includes('twins'))
- assert.deepEqual([...dealt,'twins','god','devil','up','defuse'].sort(),keys.sort())
+ assert.equal(pool.twins,1)
+ assert.deepEqual([...dealt,'god','devil','up','defuse'].sort(),keys.sort())
  const expected=new Set(['dogs.webp','puppies.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
   ...Object.values(backArt),...explosions,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))

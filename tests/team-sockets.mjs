@@ -2,30 +2,16 @@ import {game} from './team-fixture.mjs'
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {resolve} from 'node:path'
-import {build} from 'vite'
+import {readFileSync} from 'node:fs'
 import {Miniflare} from 'miniflare'
-import {releaseId} from '../scripts/release.mjs'
 
 const {expandTeamView}=await import('../app/transport.ts')
 const {identity}=await import('../game/service.ts')
 const origin='https://dinyofifty.github.io',base='https://worker.test/api/game'
 
-// Compile an isolated enabled Worker in memory. The production source and
-// Wrangler bundle remain disabled and are checked by the other suites.
+// Exercise the same Wrangler bundle as the other Durable Object tests.
 async function worker(){
- const flag='export const twinsEnabled=false'
- const output=await build({configFile:false,logLevel:'silent',ssr:{target:'webworker',noExternal:true},
-  build:{ssr:'worker/cloudflare.ts',write:false,minify:false,rolldownOptions:{external:['cloudflare:workers']}},
-  plugins:[{name:'test-team-room',enforce:'pre',
-   resolveId(id){if(id.endsWith('scripts/worker-tag.js'))return '\0tag'},
-   load(id){if(id==='\0tag')return 'export const tag='+JSON.stringify(releaseId())},
-   transform(source,id){
-    if(!id.endsWith('/game/model.ts'))return
-    assert.equal(source.split(flag).length,2)
-    return source.replace(flag,'export const twinsEnabled=true')
-   }
-  }]
- })
+ const bundle=readFileSync('work/worker-bundle/cloudflare.js','utf8')
  const harness=`
  import handler,{GameRoom,PlayerDirectory} from './cloudflare.js'
  export {PlayerDirectory}
@@ -48,7 +34,7 @@ async function worker(){
  }}`
  return new Miniflare({modules:[
   {type:'ESModule',path:resolve('tests/harness.js'),contents:harness},
-  {type:'ESModule',path:resolve('tests/cloudflare.js'),contents:output.output[0].code}
+  {type:'ESModule',path:resolve('tests/cloudflare.js'),contents:bundle}
  ],cf:false,compatibilityDate:'2026-05-15',durableObjects:{
   ROOMS:{className:'TestRoom',useSQLite:true},DIRECTORY:{className:'PlayerDirectory',useSQLite:true}
  }})

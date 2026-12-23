@@ -29,9 +29,9 @@ npm run test:worker
 
 The Worker tests load the bundle produced by `npm run build`. The build runs Wrangler in dry-run mode and writes the static client to `out/`.
 
-The service tests use the room and directory schemas from `worker/sqlite.ts` in memory. The Worker tests run the built code with separate SQLite Durable Objects in Miniflare. They check HTTP and WebSocket handling, saved seats, draining and restart recovery. Run `npm run simulate` to check complete games for 2–10 players. Use `npm run simulate -- --extras --curse --snapshots` to include all six playable Extra Puppies, Curse and per-move saved-state checks.
+The service tests use the room and directory schemas from `worker/sqlite.ts` in memory. The Worker tests run the built code with separate SQLite Durable Objects in Miniflare. They check HTTP and WebSocket handling, saved seats, draining and restart recovery. Run `npm run simulate` to check complete games for 2–10 players. Use `npm run simulate -- --extras --curse --snapshots` to include all eligible Extra Puppies, Curse and per-move saved-state checks. Twins enters the deal from three seats up.
 
-Run `node tests/team-simulate.mjs 0 32` for the seeded Twins simulation. The two arguments are the first seed and round count. Each set of 32 successive seeds covers every ordered pair of team sizes from two to five with Zombie mode on and off. Only the test process enables Twins. It stages two legal opening mergers, restores the remaining dealt hands, then runs nine bots and one timed host. Every move checks card counts, lethal hazards and a full room save and reload. Replay one round by supplying its seed and a count of 1.
+Run `node tests/team-simulate.mjs 0 32` for the seeded Twins simulation. The two arguments are the first seed and round count. Each set of 32 successive seeds covers every ordered pair of team sizes from two to five with Zombie mode on and off. The simulation stages two legal opening mergers, restores the remaining dealt hands, then runs nine bots and one timed host. Every move checks card counts, lethal hazards and a full room save and reload. Replay one round by supplying its seed and a count of 1.
 
 ## Hosting
 

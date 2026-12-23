@@ -21,14 +21,16 @@ export const validRoomCode=(code:string)=>/^[A-HJ-NP-Z2-9]{7}$/.test(code)
 export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normalizeCode(code)].reduce((n,c)=>n+c.charCodeAt(0),0)%3]
 export const capacity=()=>10
 // Build policy shared by the server and setup. A saved pick cannot enable Twins.
-export const twinsEnabled=false
+export const twinsEnabled=true
 export const deckVersion=twinsEnabled?13:12
 const fourCopies=(n:number)=>n<4?1:n<6?2:n<9?3:4
+const legacyPlusDescription='Play with a compatible card to increase its effect by one. A Nope cancels both. You can’t boost Clone, pairs or triples.'
+const legacyGodDescription='Imitate an eligible card, except Nope or Twins. Can save you or complete a match. Returns to the mat after use. Its back is visible.'
 export const extraCards={
  reverse2:{name:'Reverse 2x',copies:fourCopies,
   desc:'Reverse direction and end without drawing. The next player takes two turns plus any attack turns you owe.'},
  takeOver:{name:'I’ll Take It From Here',copies:()=>1,
-  desc:'When another player uses either Defuse, take over before they put the Exploding Puppy back. Only you see and choose its position.'},
+  desc:'When another player uses either Defuse, take over before they put the Exploding Puppy back. Only you choose its position. Your teammates can watch.'},
  archaeology:{name:'Amateur Archaeology',copies:(n:number)=>n<5?1:n<8?2:3,
   desc:'Choose an eligible discard, even a Defuse. Put it at a random spot in the draw pile and keep playing.'},
  flip4:{name:'Flip 4',copies:fourCopies,
@@ -36,7 +38,7 @@ export const extraCards={
  hipBat:{name:'Hip Bat',copies:(n:number)=>n<4?1:n<7?2:3,
   desc:'A living rival discards one card at the start of their next three turn sequences. Consecutive turns count once. More bats extend the effect.'},
  plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
-  desc:twinsEnabled?'Stack up to two Plus Plus cards and God Dog with a compatible card. Each adds one. A Nope cancels the whole play. Clone, pairs and triples can’t be boosted.':'Play with a compatible card to increase its effect by one. A Nope cancels both. You can’t boost Clone, pairs or triples.'},
+  desc:twinsEnabled?'Stack up to two Plus Plus cards and God Dog with a compatible card. Each adds one. A Nope cancels the whole play. Clone, pairs and triples can’t be boosted.':legacyPlusDescription},
  twins:{name:'Twins',copies:(n:number)=>n<3?0:n<6?1:n<9?2:3,
   desc:twinsEnabled?'Join another living solo player and share one hand. Each boost lets you invite one more, up to five teammates including you. Only a real Twins can start a team. With Special combos, two Twins or Twins and Clone can steal instead. Discarded Twins stay out of play.':'Join a living solo player and share one hand. Plus Plus lets you choose two. Clone and God Dog can’t copy Twins. Discarded Twins stay out of play, even with Amateur Archaeology.'}
 }
@@ -96,7 +98,7 @@ export const cards={
  grave:entry('Grave Robber','Every dead player with cards puts one into the draw pile. Shuffle it. Requires a dead player.',1,7),
  watch:entry('Clairvoyance NOW','After someone plays a Zombie Defuse, watch their secret placements. Dead players can watch too.',3,5),
  arm:entry('Armageddon','Set God Dog and Devil Dog face down for a duel. Your rival keeps or swaps. Ends one turn without drawing.',0,3),
- god:entry('God Dog',twinsEnabled?'Imitate an eligible card, save yourself or complete a match. With Plus Plus enabled, add one boost. Can’t copy Nope or Twins. Returns to the mat after use. Its back is visible.':'Imitate an eligible card, except Nope or Twins. Can save you or complete a match. Returns to the mat after use. Its back is visible.',4,4),
+ god:entry('God Dog',twinsEnabled?'Imitate an eligible card, save yourself or complete a match. With Plus Plus enabled, add one boost. Can’t copy Nope or Twins. Returns to the mat after use. Its back is visible.':legacyGodDescription,4,4),
  devil:entry('Devil Dog','The loser of Armageddon must use a save or die. Devil Dog returns to the mat, never the draw pile.',0,1),
  feral:entry('Feral Dog','Wild only for matching dog cards. Play with a dog card as a pair or a triple.',5,0),
  implode:entry('Imploding Puppy','First draw, secretly put it back face up. A face-up draw kills immediately. No Defuse, Nope or Streaking Puppy can prevent it.',2,1),
@@ -190,7 +192,11 @@ export function validTarget(kind:string,who:string,p:Pick<Player,'id'|'dead'|'to
 export const tones=['#fc806d','#87dfaa','#83d7f9','#ccabfe','#ffca56','#f6a2ca']
 export const title=(k:Key)=>cards[k].name
 export const label=(k:Key,revive:boolean)=>k==='zombie'&&!revive?'Defuse':title(k)
-export const explain=(k:Key,revive:boolean)=>!revive&&k==='zombie'?cards.defuse.desc:!revive&&k==='watch'?'Watch where another player puts an Exploding Puppy after a Defuse.':!revive&&k==='now'?'Shuffle the pile any time between actions while alive.':cards[k].desc
+export function explain(k:Key,revive:boolean,version:number=deckVersion){
+ if(version<13&&k==='plusPlus')return legacyPlusDescription
+ if(version<13&&k==='god')return legacyGodDescription
+ return !revive&&k==='zombie'?cards.defuse.desc:!revive&&k==='watch'?'Watch where another player puts an Exploding Puppy after a Defuse.':!revive&&k==='now'?'Shuffle the pile any time between actions while alive.':cards[k].desc
+}
 export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false,curse=false,version:number=deckVersion,extras?:ExtraPuppies){
  // Version 11 scales duplicates without changing saved deals or the optional
  // five-seat pool at small tables. Four seats keep all four dog families.
