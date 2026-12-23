@@ -59,14 +59,87 @@ function table(t,{ordering=false,merging=false,bot=false,queued=false,reaction=f
   assert.equal(data,checkpoint)
   return JSON.parse(data)
  }
- const request=(i,action,fields)=>dispatch(db,{code:r.code,action,...leases[i],...fields},'P'+i,now)
+ const pushes=[]
+ const sync={publish:(frame,readers)=>pushes.push({frame,to:[...readers.keys()]})}
+ const request=(i,action,fields)=>dispatch(db,{code:r.code,action,...leases[i],...fields},'P'+i,now,r.code,sync)
  const send=async(i,action,fields={},status=200)=>{
   const response=await request(i,action,fields)
   assert.equal(response.status,status,action)
   return response.json()
  }
- return {r,id,send,request,row,saved,wait:ms=>{now+=ms}}
+ return {r,id,send,request,row,saved,pushes,wait:ms=>{now+=ms}}
 }
+
+test('Racing team layouts commit one version and refresh the losing lease without replaying its write',async t=>{
+ const {r,send,saved,row,pushes}=table(t)
+ const team=r.teams[0],layout=team.layout.slice().reverse()
+ const edit={match:r.match,layout,layoutVersion:team.layoutVersion}
+ await send(2,'arrange',edit,400)
+ const result=await Promise.all([2,0].map(i=>send(i,'arrange',{...edit,actionSeq:1})))
+ assert.equal(result.filter(v=>v.conflict).length,1)
+ for(const v of result){
+  assert.deepEqual(v.layout,layout)
+  assert.equal(v.layoutVersion,team.layoutVersion+1)
+  assert.equal(v.step,r.step)
+ }
+ assert.equal(row().version,2)
+ assert.equal(saved().time,r.time)
+ assert.deepEqual(saved().teams[0].hand,team.hand)
+ assert.deepEqual(pushes,[{frame:{match:r.match,base:1,version:2,step:r.step,layout,layoutVersion:team.layoutVersion+1},
+  to:[result[0].conflict?'P2':'P0']}])
+ const query={step:r.step,version:1}
+ assert((await send(1,'view',query)).same)
+ assert.deepEqual((await send(2,'view',query)).layout,layout)
+})
+
+test('Draft conflicts return a private authoritative view without advancing the decision or leaking to opponents',async t=>{
+ const {r,send,saved,row,pushes}=table(t,{ordering:true})
+ const order=[1,2,0],draft={order,revision:1}
+ const action={match:r.match,step:r.step,revision:0,order}
+ await send(0,'preview',action,400)
+ await send(1,'preview',{...action,actionSeq:1},400)
+ await send(2,'preview',{...action,actionSeq:1},400)
+ const edit=await send(0,'preview',{...action,actionSeq:1})
+ assert.deepEqual(edit.prompt.draft,draft)
+ assert.deepEqual(pushes,[{frame:{match:r.match,step:r.step,base:1,version:2,draft},to:['P2']}])
+ const before=row()
+ for(const kind of ['preview','choose']){
+  const stale=await send(0,kind,{...action,order:[0,2,1],actionSeq:2})
+  assert(stale.conflict)
+  assert.deepEqual(stale.prompt.draft,draft)
+ }
+ assert.deepEqual(row(),before)
+ const replay=await send(0,'preview',{...action,revision:1,actionSeq:3})
+ assert.equal(replay.prompt.draft.revision,1)
+ assert.equal(row().data,before.data)
+ assert.equal(pushes.length,1)
+ assert.deepEqual(saved().deck,r.deck)
+ assert.equal(saved().queue[0].until,r.queue[0].until)
+ assert((await send(1,'view',{version:1,step:r.step})).same)
+ const watching=await send(2,'view',{version:1,step:r.step})
+ assert(watching.prompt.readOnly)
+ assert.deepEqual(watching.prompt.draft,draft)
+ assert.equal((await send(1,'view')).prompt,null)
+ const done=await send(0,'choose',{...action,revision:1,actionSeq:4})
+ assert.deepEqual(saved().deck.slice(0,3),order.map(i=>r.deck[i]))
+ assert.deepEqual(pushes.at(-1),{frame:{match:r.match,step:done.step,base:3,version:4},to:['P1','P2']})
+})
+
+test('An expired controller hands the draft to the next teammate before that teammate can edit',async t=>{
+ const {r,send,wait,saved}=table(t,{ordering:true})
+ const fields={match:r.match,step:r.step,revision:0,order:[1,2,0],actionSeq:1}
+ const first=await send(0,'preview',fields)
+ wait(presenceGraceMs-100)
+ await send(1,'view')
+ wait(101)
+ const current=await send(2,'preview',{...fields,revision:1,order:[2,0,1]})
+ assert(current.conflict)
+ assert.deepEqual(current.prompt.draft,first.prompt.draft)
+ assert.equal(saved().time,r.time)
+ assert.equal(saved().queue[0].until,r.queue[0].until)
+ const moved=await send(2,'preview',{...fields,step:current.step,revision:1,order:[2,0,1],actionSeq:2})
+ assert.deepEqual(moved.prompt.draft,{order:[2,0,1],revision:2})
+})
 
 test('Racing two teammate leases commits just one response and one physical Nope',async t=>{
  const {r,request,saved}=table(t,{reaction:true})

@@ -1,12 +1,12 @@
 import type {GameDatabase} from './database.ts'
-import {displaySeat,entityFor,queuedFor,setTeamAvailability} from './entities.ts'
+import {accessFor,displaySeat,entityFor,queuedFor,setTeamAvailability} from './entities.ts'
 import {inventory,assertInventory,checkHandIds,boundEvents} from './integrity.ts'
 import {digest} from './limits.ts'
 import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
 import {createRoom,uniquePups,apply,tick,id,Invalid,check,checkRoomEnabled,shiftClocks} from './engine.ts'
 import {report} from './rounds.ts'
-import {capacity,cards,tags,idleCapMs,validRoomCode,type Key,type Rating,type Review,type Recent} from './model.ts'
+import {capacity,cards,tags,idleCapMs,validRoomCode,type TeamUpdate,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
 import {connected,expiresAt,ownsLease,playerView,presence,quarantine,serializeRoom,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
@@ -66,6 +66,11 @@ async function recent(db:GameDatabase,guest:string,solo:boolean,match?:string){
  return result
 }
 export type Input=Awaited<ReturnType<typeof readCommand>>
+export type RoomSync={
+ // A cold Worker has no history and simply returns a fresh snapshot.
+ privateTail?:{base:number;version:number;latest:Map<string,number>}
+ publish:(update:TeamUpdate,readers:Map<string,{tab:string;epoch:number}>)=>void
+}
 export function identity(c:Input){
  // Older tabs use token. Both spellings address the same existing stats and seats.
  const player=c.playerId??c.token
@@ -80,7 +85,7 @@ export async function readPreferences(db:GameDatabase,guest:string){
 
 // The Worker validates identity and admission before routing. A room may
 // create only its own assigned code, even if another room already exists.
-export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string){
+export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string,sync?:RoomSync){
  try{
   const playerId=c.playerId??c.token
   if(c.action==='getPreferences'){
@@ -222,7 +227,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // Check after ownership, on every CAS retry, before timers or side effects.
    const numbered=c.actionSeq!=null
    const decision=['play','draw','choose','blind','bark'].includes(c.action)
-   if(member&&peer?.tab&&(decision||r.teams&&['shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle'].includes(c.action))){
+   if(member&&peer?.tab&&(decision||r.teams&&['shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','arrange','preview'].includes(c.action))){
     check(numbered,'Missing action number.')
    }
    if(numbered){
@@ -231,6 +236,23 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    const disconnect=c.action==='disconnect'
    if(disconnect&&(!peer||peer.hidden))return send({disconnected:true})
+   const owner=member&&entityFor(r,member)
+   const preview=c.action==='preview'
+   const editing=owner&&'members' in owner&&(preview||c.action==='arrange')?owner:undefined
+   const revision=()=>preview?r.queue[0]?.draft?.revision??0:editing?.layoutVersion
+   const priorRevision=editing&&revision()
+   const submitted=preview?c.revision:c.layoutVersion
+   // Revalidate after every failed CAS. Only the decision owner may compare
+   // preview revisions. A conflict returns that caller's own authoritative view.
+   const staleConfirmation=c.action==='choose'&&c.revision!==undefined&&owner&&'members' in owner&&
+    r.queue[0]?.who===owner.id&&accessFor(r,guest)?.controls&&c.revision!==(r.queue[0].draft?.revision??0)
+   if(staleConfirmation||editing&&c.match!==undefined&&submitted!==undefined&&(!preview||c.step!==undefined)&&
+     (c.match!==r.match||preview&&c.step!==r.step||submitted!==priorRevision&&
+      (!preview||r.queue[0]?.who===editing.id&&accessFor(r,guest)?.controls))){
+    return send({...playerView(r,guest,state,now,row.version),conflict:true})
+   }
+   const priorStep=r.step,priorSpeed=r.botTier
+   const wasConnected=editing&&member&&connected(state,member,now)
    const freeze=waking&&r.phase==='play'&&r.pausedAt==null&&!disconnect
    // Adjust existing clocks before assigning a fresh bot response time.
    if(freeze)shiftClocks(r,now-(state.sleep??row.touched))
@@ -243,7 +265,6 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const handoff=refreshTeams(true)
    const controllerChanged=handoff&&previousController!==deciding()
    if(repeatClaim&&!handoff)return send(playerView(r,guest,state,now,row.version,true))
-   const owner=member&&entityFor(r,member)
    const legacy=owner?.hand.some(card=>!card.id)
    const repaired=uniquePups(r)
    if(repaired)r.step++
@@ -258,7 +279,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const expected=before==='play'?inventory(r):undefined
    // A request that first reveals a lost connection cannot inherit permission
    // to decide for the team. Return the new snapshot before accepting a move.
-   const staleMove=controllerChanged&&decision&&deciding()===member?.id&&
+   const staleMove=controllerChanged&&(decision||preview)&&deciding()===member?.id&&
     !(c.action==='choose'&&['block','watch','claim'].includes(r.queue[0]?.type))
    const advanced=staleMove||!controllerChanged&&['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
    if(!advanced&&!disconnect&&c.action!=='view')apply(r,guest,c,now)
@@ -282,8 +303,12 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
       peer&&!peer.hidden&&peer.seq===(c.visibilitySeq??0)&&now-peer.at<heartbeat&&
       state.absent===previousAbsence){
     const queued=queuedFor(r,member!)?.cardId
-    return send((c.version==null||c.version===row.version)&&c.step===r.step&&(c.botTier??0)===(r.botTier??0)&&c.queuedShuffle===queued?
-     {same:true,now,version:row.version,leaseEpoch:peer.epoch}:playerView(r,guest,state,now,row.version))
+    const tail=sync?.privateTail
+    const unrelated=tail?.version===row.version&&c.version!=null&&c.version<row.version&&
+     c.version>=(tail.latest.get(owner!.id)??tail.base)
+    return send((c.version==null&&!r.teams||c.version===row.version||unrelated)&&c.step===r.step&&
+     (c.botTier??0)===(r.botTier??0)&&c.queuedShuffle===queued?
+     {same:true,now,version:unrelated?c.version:row.version,leaseEpoch:peer.epoch}:playerView(r,guest,state,now,row.version))
    }
    if(leaving&&!r.players.some(p=>!p.bot&&!p.away&&!p.removed)){
     const deleted=await db.prepare('DELETE FROM rooms WHERE code=? AND stamp=?').bind(r.code,row.stamp).run()
@@ -297,7 +322,9 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(expected)assertInventory(r,expected)
    const stamp=id()
    const at=Math.max(now,row.touched)
-   const heartbeatOnly=(c.action==='view'||disconnect)&&!advanced&&!freeze&&!repaired&&!legacy&&!transferred&&!reassigned&&row.checkpoint!=null
+   const privateOnly=editing&&wasConnected&&r.step===priorStep&&state.absent===previousAbsence
+   const changed=editing&&priorRevision!==revision()
+   const heartbeatOnly=(c.action==='view'||disconnect||privateOnly&&!changed)&&!advanced&&!freeze&&!repaired&&!legacy&&!transferred&&!reassigned&&row.checkpoint!=null
    const data=heartbeatOnly?'':serializeRoom(r)
    const writes=[heartbeatOnly?
     db.prepare('UPDATE rooms SET version=version+1,stamp=?,touched=?,expires_at=?,presence=? WHERE code=? AND stamp=?')
@@ -326,6 +353,29 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     if(i>0)await new Promise(resolve=>setTimeout(resolve,Math.random()*8*i))
     continue
    }
+   // Send only committed changes. Ordinary moves invalidate the snapshot.
+   // Shared-hand edits stay inside the current team's live seat leases.
+   if(sync&&r.teams){
+    const update:TeamUpdate={match:r.match,step:r.step,base:row.version,version:row.version+1}
+    if(privateOnly){
+     const tail=sync.privateTail?.version===row.version?sync.privateTail:
+      {base:row.version,version:row.version,latest:new Map<string,number>()}
+     tail.version=update.version
+     if(changed)tail.latest.set(editing.id,update.version)
+     sync.privateTail=tail
+     if(preview)update.draft=r.queue[0]?.draft
+     else {update.layout=editing.layout;update.layoutVersion=editing.layoutVersion}
+    }else delete sync.privateTail
+    if(changed||priorStep!==r.step||priorSpeed!==r.botTier){
+     const readers=new Map<string,{tab:string;epoch:number}>()
+     for(const p of r.players){
+      if(p.guest===guest||!connected(state,p,now)||privateOnly&&!editing.members.includes(p.id))continue
+      const {tab,epoch}=state.seats[p.id]
+      if(tab)readers.set(p.guest,{tab,epoch})
+     }
+     if(readers.size)sync.publish(update,readers)
+    }
+   }
    if(disconnect||leaving)transition('disconnect',now)
    if(startSleep==null&&state.sleep!=null||c.action==='pause')transition('pause',now)
    if(waking&&!disconnect&&state.sleep==null){
@@ -337,6 +387,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    if(transferred)transition('host',now)
    if(disconnect)return send({disconnected:true,sleeping:state.sleep!=null})
+   if(preview&&staleMove)return send({...playerView(r,guest,state,now,row.version+1),conflict:true})
    return send(leaving||c.action==='save'?{left:true}:playerView(r,guest,state,now,row.version+1,claiming||enrolling))
   }
   return send({error:'The table changed. Try again.'},409)

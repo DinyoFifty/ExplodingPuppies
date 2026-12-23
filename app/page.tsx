@@ -3,7 +3,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
-import {botPace,normalizeCode,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
+import {botPace,normalizeCode,twinsEnabled,type View,type Command,type Stats,type Recent,type SavedRoom,label} from '../game/model'
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,Avatar,CardArt,CardSet,Back,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {soundChange} from './effects'
@@ -19,7 +19,7 @@ import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
 import {SavedRooms} from './saved-rooms'
 import {supportedSchema} from './storage'
-import {acceptSnapshot,validView,boundedView,diagnostic,handshake,onRoomWake,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
+import {acceptSnapshot,validView,boundedView,teamUpdate,diagnostic,handshake,onRoomWake,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
 const fastReadMs=1200
 function savedVolume(){
@@ -149,6 +149,7 @@ function Game(){
    if(prev?.active!==next.active||prev?.turn!==next.turn)debug('turn',next.turn)
    const v={...boundedView(next),receivedAt:Date.now()}
    delete v.resumeToken
+   delete v.conflict
    if(claim){revoked.current=false;setMirror(false);setExhausted(false)}
    // A successful claim supersedes a stale local marker, never a newer
    // claim from another tab that arrived while this request was pending.
@@ -288,7 +289,7 @@ function Game(){
   const ticket=Symbol(),sentAt=sequence.current
   owner.current=ticket
   if(speed)setSpeedPending(true)
-  else{setPendingAction(c.action);setError('')}
+  else if(c.action!=='preview'){setPendingAction(c.action);setError('')}
   const prev=current.current
   const expired=()=>owner.current!==ticket||prev&&(sentAt!==sequence.current||
    current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch)
@@ -326,6 +327,7 @@ function Game(){
     if(speed||data.botTier&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
    setOffline(false)
+   if(data.conflict)return false
    return true
   }catch(e){
    if(expired())return
@@ -572,6 +574,18 @@ function Game(){
   if(!roomCode||mirror||outdated)return
   const channel=socket.current=new RoomSocket(roomCode)
   let stop=false,timer:ReturnType<typeof setTimeout>,inFlight:AbortController|undefined,failures=0,hidden=false,full=true,recover=false
+  let refresh=false
+  channel.onSync=(update,build)=>{
+   const room=current.current
+   if(!room||stop||hidden||revoked.current||recover||room.code!==roomCode||room.spectator||
+      lost(room)||update.version<=(room.version??0))return
+   const next=!full&&!lock.current&&build===workerBuild.current&&teamUpdate(room,update)
+   if(next){paint(next,true);return}
+   // Coalesce public changes and version gaps behind a single read. Never
+   // abort an outstanding socket read to process a notification.
+   refresh=true
+   if(!inFlight&&!failures&&!lock.current){clearTimeout(timer);timer=setTimeout(poll,0)}
+  }
   const poll=async()=>{
    if(stop||hidden||inFlight||revoked.current)return
    clearTimeout(timer)
@@ -582,13 +596,15 @@ function Game(){
    const read=inFlight=new AbortController()
    try{
     if((recover||!lock.current)&&!document.hidden){
+     refresh=false
      // All fast-forward tiers use the same recovery budget for a stalled read.
      const fastPoll=!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier
      const pollTimeout=fastPoll?(failures?4500:fastReadMs):undefined
      const rejoin=recover&&!old.spectator
      const data=await request(rejoin?{action:'rejoin',code:old.code,leaseEpoch:old.leaseEpoch,prefs:preferences.current?.reactions}:
       {code:old.code,version:old.version,step:full||channel.needsSnapshot()?undefined:old.step,
-       action:old.spectator?'spectate':'view',botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,pollTimeout)
+       action:old.spectator?'spectate':'view',sync:twinsEnabled&&!old.spectator||undefined,
+       botTier:old.botTier,queuedShuffle:old.queuedShuffle},read,pollTimeout)
      if(inFlight===read&&!stop&&(rejoin||!lock.current)&&seq===sequence.current&&current.current===old&&!revoked.current){
       if(data.code){
        if(rejoin&&data.me!==old.me)throw new InvalidSnapshot()
@@ -629,7 +645,7 @@ function Game(){
       const playing=!room.spectator&&room.phase==='play'&&room.pausedAt==null
       const pace=room.spectator?1500:playing?botPace(room).poll:1250
       const elapsed=playing&&room.botTier?performance.now()-started:0
-      const interval=failures?retryDelay(failures-1):pace
+      const interval=failures?retryDelay(failures-1):refresh&&!lock.current?0:pace
       timer=setTimeout(poll,Math.max(0,interval-elapsed))
      }
     }

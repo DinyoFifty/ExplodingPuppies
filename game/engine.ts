@@ -1,3 +1,4 @@
+import {initialDraft,validDraft,validOrder,type Draft} from './draft.ts'
 import {mergeTwins,twinsTargets} from './twins.ts'
 import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts'
 import {accessFor,actorFor,actors,availableMembers,displaySeat,entityFor,individual,queuedFor,rotateTeam,twinsEnabled,type Team} from './entities.ts'
@@ -10,7 +11,7 @@ import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactio
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 // One ordered queue for the table. The owner is an entity, an explicit
 // controller is an individual member of that entity.
-type Job={type:string;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
+type Job={type:string;draft?:Draft;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
 // Keep the original shuffles field so paused rooms can resume queued NOW plays.
 type NowRequest={controller?:string;plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
 export type Room=Table&{teams?:Team[];teamTurnAt?:number;retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
@@ -485,6 +486,7 @@ function resolve(r:Room,j:Job){
    if(!p.dead&&insert?.type==='insert'&&insert.k==='boom'&&insert.who===j.aim){
     insert.who=p.id
     delete insert.controller
+    delete insert.draft
     Object.assign(insert,assigned(p))
     delete insert.seen
     log(r,p.name+' controls the placement.',k)
@@ -868,6 +870,42 @@ function shareWith(r:Room,p:Seat){
  const players=actors(r),n=players.length
  return r.revive?players[(players.findIndex(q=>q.id===p.id)+r.direction+n)%n]:seat(r,next(r))
 }
+// Only the current private job may carry unfinished edits. Recompute legal
+// options on hydration so a saved partial selection cannot authorize a card.
+export function validSavedDraft(r:Room,j:Job){
+ if(j!==r.queue[0]||!r.teams?.some(t=>t.id===j.who)||!j.draft||j.draft.revision<1)return false
+ if(j.type==='order'&&!j.seq?.every((k,i)=>r.deck[i]===k))return false
+ const m=prompt(r,acting(r,j))
+ return !!m&&validDraft(m,j.draft,r.deck.length)
+}
+function preview(r:Room,p:Seat,c:Command,now:number){
+ const j=r.queue[0]
+ check(j&&j.who===p.id&&c.match===r.match&&c.step===r.step,'This decision changed.')
+ const m=prompt(r,p)
+ check(m&&(r.untimed||now<m.until),'This decision ended.')
+ const revision=j.draft?.revision??0
+ check(c.revision===revision,'This selection changed.')
+ const next:Draft={revision:revision+1}
+ if(c.order!==undefined)next.order=c.order.slice()
+ if(c.v!==undefined)next.v=c.v
+ check(validDraft(m,next,r.deck.length),'Choose an available position or card.')
+ const previous=j.draft??initialDraft(m)!
+ if(previous.v!==next.v||previous.order?.join()!==next.order?.join())j.draft=next
+}
+function visiblePrompt(r:Room,p:Seat,team:boolean,controls:boolean):Prompt|null{
+ const j=r.queue[0]
+ if(!j||r.pausedAt!=null)return null
+ if(!team||sharedResponse(j))return prompt(r,p)
+ if(j.type==='claim')return controls?prompt(r,p):null
+ if(j.who!==p.id)return null
+ const m=prompt(r,acting(r,j))
+ if(!m)return null
+ if(!controls)m.readOnly=true
+ const draft=j.draft??initialDraft(m)
+ if(draft)m.draft=draft
+ if(j.type==='peek'&&j.k!=='share')m.desc='Only your team can see this. The next draw is first.'
+ return m
+}
 function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  const j=r.queue[0], choice=prompt(r,p)
  check(j&&choice,'No action is waiting for you.')
@@ -922,7 +960,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  if(j.type==='order'){
    const n=j.seq!.length
    check(j.seq!.every((k,i)=>r.deck[i]===k),'The draw pile changed. Refresh the table.')
-   check(Array.isArray(order)&&order.length===n&&new Set(order).size===n&&order.every(i=>Number.isInteger(i)&&i>=0&&i<n),'Use each card exactly once.')
+   check(validOrder(order,n),'Use each card exactly once.')
  }
  if(j.type==='insert')check(v==='random'||(/^\d+$/.test(v)&&Number(v)<=r.deck.length),'Pick a valid position.')
  r.queue.shift()
@@ -1146,6 +1184,10 @@ function keepValue(r:Room,p:Seat,k:Key){
 }
 function autoAnswer(r:Room,p:Seat,now:number){
  const m=prompt(r,p)!
+ const draft=r.queue[0].draft
+ if(draft?.order||draft?.v&&m.kind==='insert'){
+   respond(r,p,draft.v??'',draft.order,now);return
+ }
  const safeFirst=(k:Key)=>k==='up'?3:k==='boom'?2:k==='implode'?1:0
  switch(m.kind){
   case 'order':{
@@ -1172,11 +1214,13 @@ function autoAnswer(r:Room,p:Seat,now:number){
   case 'peek':respond(r,p,'ok',[],now);return
  }
  const opts=m.options
- if(m.kind==='recover'||m.kind==='batDiscard'||m.select===2){
+ if(m.kind==='recover'||m.kind==='batDiscard'||m.select){
    const recover=m.kind==='recover'
    const ranked=opts.flatMap(o=>Array<Option>(o.quantity??1).fill(o))
    if(!p.cursed)ranked.sort((a,b)=>(recover?-1:1)*(keepValue(r,p,a.card!)-keepValue(r,p,b.card!)))
-   respond(r,p,ranked.slice(0,m.select??1).map(o=>o.v).join(','),[],now)
+   const picked=draft?.v?draft.v.split(','):[]
+   for(const v of picked)ranked.splice(ranked.findIndex(o=>o.v===v),1)
+   respond(r,p,[...picked,...ranked.map(o=>o.v)].slice(0,m.select??1).join(','),[],now)
    return
  }
  let v=pick(opts).v
@@ -1378,7 +1422,7 @@ export function tick(r:Room,now:number){
     if(!j)draw(r,p)
     else{
      const m=prompt(r,p)
-     if(m?.select||m?.kind==='batDiscard')autoAnswer(r,p,now)
+     if(j.draft||m?.select||m?.kind==='batDiscard')autoAnswer(r,p,now)
      else if(m?.kind==='order')respond(r,p,'',m.cards!.map((_,i)=>i),now)
      else if(m?.kind==='insert')respond(r,p,'random',[],now)
      else if(m?.options.length){
@@ -1500,7 +1544,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      const access=accessFor(r,guest)
      check(access,'Join this room first.')
      nowOnly=(access.pending?.controller??owner.activeMember)!==member.id
-     if(nowOnly)check(nowCommand||c.action==='choose'&&sharedResponse(r.queue[0])||
+     if(nowOnly)check(c.action==='arrange'||nowCommand||c.action==='choose'&&sharedResponse(r.queue[0])||
        c.action==='blind'||directNow(p,c),'Another teammate controls this action.')
    }
    if(c.action==='arrange'){
@@ -1512,7 +1556,19 @@ export function apply(r:Room,guest:string,c:Command,now:number){
        ids.every(key=>typeof key==='string'&&held.has(key)),'Your hand changed. Move the card again.')
      // Only the owner sees this order. Leave hand indices, timers and
      // decision steps untouched, including an already open steal.
-     p.layout=ids.slice()
+     if('members' in owner){
+       check(c.layoutVersion===owner.layoutVersion,'The shared hand changed.')
+       const next=ids.length?ids.slice():owner.hand.map(card=>card.id!)
+       if(next.some((id,i)=>owner.layout[i]!==id)){
+         owner.layout=next
+         owner.layoutVersion++
+       }
+     }else p.layout=ids.slice()
+     return
+   }
+   if(c.action==='preview'){
+     check('members' in owner&&!nowOnly,'Only the deciding teammate can edit this selection.')
+     preview(r,p,c,now)
      return
    }
    // A precise card and round ID survive bot steps. Never accept an old slot
@@ -1557,6 +1613,11 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    check(c.step===r.step||sameWindow,'The table changed. Try that move again.')
    if(r.queue.length) {
     check(c.action==='choose','Finish the current action first.')
+    if(pending.draft||c.revision!==undefined){
+      check(c.revision===(pending.draft?.revision??0),'This selection changed.')
+      if(pending.draft)check(pending.type==='order'?c.order?.join()===pending.draft.order?.join():
+       c.v===pending.draft.v,'Confirm the current selection.')
+    }
     respond(r,p,c.v??'',c.order,now)
    }else if(c.action==='play'){
     check(!p.cursed,'You must play blind while cursed.')
@@ -1643,8 +1704,9 @@ export function view(r:Room,guest:string|null,now:number):View{
    barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:q.claim,barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
   }),
   ...(showTwins?{twinsBoost:twinsTargets(r,p.id,true).length>0,twinsDiscard:live(r).length===2}:{}),
+  ...('members' in owner&&!p.cursed?{layoutVersion:owner.layoutVersion}:{}),
   now,me:member.id,layout:p.cursed?undefined:p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:queuedFor(r,member)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   steals:steals?.filter(s=>s.by===p.id||s.from===p.id)??[],
-  log:log.filter(e=>!e.for||e.for===p.id||e.for===member.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text:displayCards(text),key,revealUntil,placement}),prompt:guest!==null&&(controls||sharedResponse(j))&&r.pausedAt==null?prompt(r,p):null,waiting,focus,
+  log:log.filter(e=>!e.for||e.for===p.id||e.for===member.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text:displayCards(text),key,revealUntil,placement}),prompt:guest===null?null:visiblePrompt(r,p,'members' in owner,controls),waiting,focus,
   legal:p.cursed?[]:p.hand.map(c=>(controls||isQueuedAction(c.k))&&r.pausedAt==null&&legal(r,p,c.k)),choices:controls&&!p.cursed&&has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
 }

@@ -5,7 +5,7 @@ import {enhancedCard,plusEffects,revealMs,type Note,requestCards,botsRemaining,c
 import {createPortal} from 'react-dom'
 import {Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
-import type {Steal} from '../game/model'
+import type {Draft,Steal} from '../game/model'
 import type {GameAudio} from './audio'
 import {Chain,Flights} from './effects'
 import {GripHorizontal,Search} from 'lucide-react'
@@ -99,12 +99,38 @@ function PickerSlot({option,kind,busy,choose}:{option:Prompt['options'][number];
   {back==='god'&&<Crown aria-hidden="true"/>}
  </button>
 }
+// Keep only the newest unsent gesture. A revision comes from the server,
+// never from a slider event. Read-only viewers render the snapshot directly.
+function useDecisionEdit(r:View,m:Prompt,send:Act,busy:boolean){
+ const [edit,setEdit]=useState<Pick<Draft,'order'|'v'>>()
+ const [sending,setSending]=useState(false)
+ const last=useRef(0)
+ const draft=m.draft
+ const dirty=!!draft&&!!edit&&(edit.order?.join()!==draft.order?.join()||edit.v!==draft.v)
+ useEffect(()=>{
+  if(!draft||!dirty||sending||busy||m.readOnly)return
+  const timer=setTimeout(()=>{
+   last.current=performance.now()
+   setSending(true)
+   void send({action:'preview',step:r.step,match:r.match,revision:draft.revision,...edit}).then(ok=>{
+    setEdit(latest=>ok&&latest!==edit?latest:undefined)
+    setSending(false)
+   })
+  },Math.max(0,last.current+100-performance.now()))
+  return ()=>clearTimeout(timer)
+ },[busy,dirty,draft,edit,m.readOnly,r.match,r.step,send,sending])
+ const local=m.readOnly?undefined:edit
+ const value=local?.v??draft?.v??''
+ return {order:local?.order??draft?.order??m.cards?.map((_,i)=>i)??[],depth:Number(value),
+  picked:m.select&&value?value.split(','):[],setOrder:(order:number[])=>setEdit({order}),
+  setPos:(pos:number)=>setEdit({v:String(pos)}),setPicked:(picks:string[])=>setEdit({v:picks.join(',')}),
+  syncing:sending||dirty}
+}
 function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  const [minimized,minimize]=useState(false)
- const [order,setOrder]=useState(m.cards?.map((_,i)=>i)||[])
- const [depth,setPos]=useState(0)
+ const {order,depth,picked,setOrder,setPos,setPicked,syncing}=useDecisionEdit(r,m,send,busy)
  const pos=Number.isSafeInteger(depth)?Math.min(r.pile,Math.max(0,depth)):0
- const [picked,setPicked]=useState<string[]>([])
+ const locked=busy||!!m.readOnly
  const [query,search]=useState('')
  const asking=m.kind==='request',recover=m.kind==='recover'
  const term=cardSearch(query)
@@ -112,7 +138,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
    recover?m.options.filter(o=>!term||cardSearch(o.label).includes(term)):
    (m.kind==='give'||m.kind==='batDiscard')&&hand.length?m.options.slice().sort((a,b)=>hand.indexOf(+a.v)-hand.indexOf(+b.v)):m.options
  const insert=m.kind==='insert',sort=m.kind==='order',reaction=m.kind==='block'||m.kind==='watch'||m.kind==='claim'
- const choose=(v:string)=>send({action:'choose',step:r.step,v,order,window:m.until})
+ const choose=(v:string)=>!locked&&!syncing&&send({action:'choose',step:r.step,v,order,window:m.until,revision:m.draft?.revision})
  function pickOption(o:Prompt['options'][number]){
   if(!m.select)return choose(o.v)
   const count=picked.filter(x=>x===o.v).length
@@ -128,36 +154,37 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  return <Modal title={m.title} priority={reaction?3:2} tableSheet={reaction||m.kind==='dig'} close={()=>minimize(true)} wide={targets||m.options.length>4}>
   <div className="decision">
   <TurnStrip r={r}/>
+  {m.readOnly&&<strong role="status">Watching {r.players.find(p=>p.id===r.focus)?.name} decide</strong>}
   <div className="row intro"><p>{m.desc}</p>{(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {reaction&&<Timebar key={m.until} end={deadline(r,m.until)}/>}
   {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
   {(sort||m.kind==='peek')&&<div className="order">{order.map((o,i)=>{
    const k=m.cards![o]
    return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,r.revive)}{r.revealed?.some(x=>x.at===o)&&<small> · Face up</small>}</strong>
-   {sort&&<div className="move"><button aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
+   {sort&&!m.readOnly&&<div className="move"><button aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
   })}</div>}
   {insert&&<div className="insertion">
     <label htmlFor="depth">Position {pos+1} of {r.pile+1}{pos===0?' · Next draw':pos===r.pile?' · Bottom':''}</label>
-    <input id="depth" type="range" min={0} max={r.pile} value={pos} disabled={busy}
+    <input id="depth" type="range" min={0} max={r.pile} value={pos} disabled={locked}
      aria-valuetext={(pos+1)+' of '+(r.pile+1)} onChange={e=>setPos(e.target.valueAsNumber)}/>
-    <div className="row"><button className="pill" disabled={busy} onClick={()=>setPos(0)}>Top</button>
+    {!m.readOnly&&<div className="row"><button className="pill" disabled={busy} onClick={()=>setPos(0)}>Top</button>
     <button className="pill" disabled={busy} onClick={()=>setPos(Math.floor(Math.random()*(r.pile+1)))}><Dices/> Random</button>
-    <button className="pill" disabled={busy} onClick={()=>setPos(r.pile)}>Bottom</button></div>
+    <button className="pill" disabled={busy} onClick={()=>setPos(r.pile)}>Bottom</button></div>}
    </div>}
-  {(sort||insert)&&<div className="decisionFooter"><button className="big gold" disabled={busy} onClick={()=>choose(insert?String(pos):'ok')}><Check/>{sort?'Confirm order':'Place card'}</button></div>}
+  {(sort||insert)&&!m.readOnly&&<div className="decisionFooter"><button className="big gold" disabled={busy||syncing} onClick={()=>choose(insert?String(pos):'ok')}><Check/>{sort?'Confirm order':'Place card'}</button></div>}
   {(asking||recover)&&<div className="findCard"><Search size={19}/><input type="search" aria-label="Search cards" placeholder="Search cards" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>}
   {(asking||recover)&&!options.length&&<p role="status">No matching cards.</p>}
   <div className={'options '+(targets?'targets':options.length>4?'many':'')+(recover?' recoveryOptions':'')}>
   {options.map((o,i)=>m.kind==='steal'||m.kind==='duel'?
-   <PickerSlot key={o.v} option={o} kind={m.kind} busy={busy} choose={choose}/>:
+   <PickerSlot key={o.v} option={o} kind={m.kind} busy={locked} choose={choose}/>:
    <button key={o.v} data-cue={o.v==='pass'?'pass':undefined} aria-label={o.dog===undefined?o.label+(o.quantity?' · '+o.quantity+' available':''):undefined}
-    aria-pressed={m.select?picked.includes(o.v):undefined} disabled={busy||!!m.select&&picked.length>=m.select&&!picked.includes(o.v)} onClick={()=>pickOption(o)} className={'option '+(o.v==='die'?'die':i===0&&m.options.length<=2?'gold':'')}>
+    aria-pressed={m.select?picked.includes(o.v):undefined} disabled={locked||!!m.select&&picked.length>=m.select&&!picked.includes(o.v)} onClick={()=>pickOption(o)} className={'option '+(o.v==='die'?'die':i===0&&m.options.length<=2?'gold':'')}>
    {o.dog!==undefined?<PlayerLabel r={r} id={o.v} who={o.label} dog={o.dog}/>:<>{o.card&&<CardArt k={o.card}/>}<span>{o.label}{o.quantity&&<small> ×{o.quantity}</small>}</span>{picked.includes(o.v)&&<b>✓{picked.filter(x=>x===o.v).length}</b>}</>}
   </button>)}
   </div>
-  {m.select&&<div className="decisionFooter selectCards">
+  {m.select&&!m.readOnly&&<div className="decisionFooter selectCards">
     <button className="pill" disabled={busy||!picked.length} onClick={()=>setPicked(picked.slice(0,-1))}>Undo</button>
-    <button className="big gold" disabled={busy||picked.length!==m.select} onClick={()=>choose(picked.join(','))}>
+    <button className="big gold" disabled={busy||syncing||picked.length!==m.select} onClick={()=>choose(picked.join(','))}>
      <Check/>{recover?'Recover':'Give'} {picked.length} / {m.select}
     </button>
   </div>}
@@ -703,7 +730,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  const draw=()=>{if(drawReady)void send({action:'draw'})}
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
- const {rack,indices,enabled,dragging,custom,onKey,announcement,reset}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect)
+ const {rack,indices,enabled,dragging,custom,onKey,announcement,reset,displaySorted,sortHand}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect)
  const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'||r.prompt?.kind==='claim'
  const tiles=indices.map(i=>{
   const {id,k,mark}=r.hand[i]
@@ -780,11 +807,11 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
   <div className="hand" inert={covered||!!r.prompt&&r.prompt.kind!=='block'||!!inspect||tip&&!r.prompt}>
    <div className="row handtitle"><h3 data-spot="hand">Your hand <span>{me.count}</span></h3><div className="navgroup">
     <button className="glass" aria-label="Match preferences" title="Match preferences" onClick={()=>show('prefs')}><SlidersHorizontal/><span className="hideSm">Preferences</span></button>
-    {!me.cursed&&<button data-cue="sort" className={'glass '+(sorted?'sorted':'')} onClick={()=>{effect('sort');sort()}}><ChevronsUpDown size={16}/>{sorted?custom?'My order':'Dealt order':'Sort hand'}</button>}
+    {!me.cursed&&<button data-cue="sort" className={'glass '+(displaySorted?'sorted':'')} onClick={()=>{effect('sort');sortHand()}}><ChevronsUpDown size={16}/>{displaySorted?custom?'My order':'Dealt order':'Sort hand'}</button>}
    </div></div>
    {enabled&&<div className="arrangeHint">
     <span id="handHint"><GripHorizontal size={16}/><span className="touchHint">Hold and drag to reorder</span><span className="mouseHint">Drag to reorder</span><span className="handAssist">Or press Alt and Left or Right Arrow to move a card.</span></span>
-    {custom&&!sorted&&<button onClick={reset} aria-label="Reset hand to dealt order"><RotateCcw size={14}/>Reset order</button>}
+    {custom&&!displaySorted&&<button onClick={reset} aria-label="Reset hand to dealt order"><RotateCcw size={14}/>Reset order</button>}
     <span role="status" className="handAssist">{announcement}</span>
    </div>}
    {(me.hipBat||me.claim||me.tower||me.barking||me.barkVictim||me.god||me.marks.length>0)&&<button className="ownEffects" onClick={()=>show('players')}>
@@ -817,7 +844,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
    </div>}
   </div>
   {inspect&&<CardPreview r={r} send={send} busy={busy} card={inspect} close={()=>setInspect(null)}/>}
-  {decision&&<Decision r={r} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until}/>}
+  {decision&&<Decision r={r} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until+(decision.draft?':'+r.step+':'+r.focus:'')}/>}
   {showReaction&&r.prompt&&<Decision r={r} send={send} busy={busy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. When the top card is visible, risk reflects that card. A face-up Exploding or Imploding Puppy counts as a hazard.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>

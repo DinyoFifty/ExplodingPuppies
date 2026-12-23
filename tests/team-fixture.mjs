@@ -33,7 +33,9 @@ function checkViews(r){
   assert.equal(v.focus,r.queue[0]?.controller??visible(r.queue[0]?.who??r.active))
   const owner=seat&&entityFor(r,seat)
   assert.deepEqual(v.hand,owner?.cursed?[]:owner?.hand??[])
-  if(!seat||r.queue[0]?.type==='target'&&seat.id!==v.focus)assert.equal(v.prompt,null)
+  if(!seat||r.queue[0]?.type==='target'&&owner.id!==r.queue[0].who)assert.equal(v.prompt,null)
+  if(seat&&r.queue[0]?.type==='target'&&owner.id===r.queue[0].who&&seat.id!==v.focus)
+   assert.equal(v.prompt.readOnly,true)
   const wire=JSON.stringify(v)
   for(const p of owners)if(p!==owner||p.cursed)for(const card of p.hand)if(card.id)assert(!wire.includes(card.id))
  }

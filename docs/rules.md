@@ -68,6 +68,10 @@ The active teammate plays, draws, chooses targets and handles defenses unless so
 
 The team shares a turn clock. If the controller disconnects, an available teammate continues with the remaining time, turns and pending decisions. Rejoining does not take control away from the current teammate. Host privileges stay with the individual host under the usual host transfer rules.
 
+Any teammate can reorder a visible shared hand. Sorting or resetting it updates the whole team. If two people move cards at once, the first valid order wins. Everyone receives that order before making another change.
+
+Teammates see the same private card choices, Future cards and secret placement. Only the teammate making the decision can change or confirm it. A replacement controller resumes from the last saved selection. Share the Future shows the next player or team the confirmed order. I’ll Take It From Here transfers the private placement to the new controller’s team.
+
 ## Curse of the Dog Butt
 
 The host can turn this option on before dealing. It starts off. Add one copy for 2 to 5 players or two copies for 6 to 10 without replacing other cards. Choose a living opponent who has no curse. Give them a chance to play Nope first.

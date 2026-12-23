@@ -7,6 +7,29 @@ export function moveSlot<T>(items:T[],from:number,to:number){
  return next
 }
 
+// A second drag can finish before the first write returns. Keep its preview
+// local until the server confirms exactly the order it was based on.
+export type OrderEdit={layout:string[];layoutVersion?:number;after?:string[]}
+export function editOrder(layout:string[],version:number|undefined,writing:OrderEdit|undefined,dealt:string[]):OrderEdit{
+ if(version!==undefined&&writing?.layoutVersion===version){
+  return {layout,layoutVersion:version+1,after:writing.layout.length?writing.layout:dealt}
+ }
+ return {layout,layoutVersion:version}
+}
+export function orderStatus(edit:OrderEdit|undefined,version:number|undefined,server:string[]|undefined){
+ if(!edit)return
+ if(edit.after&&version!==undefined&&edit.layoutVersion===version+1)return 'waiting'
+ if(edit.layoutVersion!==version)return
+ if(edit.after&&(edit.after.length!==server?.length||edit.after.some((id,i)=>id!==server[i])))return
+ return 'ready'
+}
+export function finishOrder(sent:OrderEdit,next:OrderEdit|undefined,ok:boolean){
+ if(!next||next===sent)return
+ if(!ok&&next.after&&sent.layoutVersion!==undefined&&next.layoutVersion===sent.layoutVersion+1)return
+ // Trigger the next send even if busy and the response were batched.
+ return {...next}
+}
+
 // Save just opaque hand IDs for the most recent layouts on this device.
 type Layout={match:string;seat:string;ids:string[]}
 const key='ep.handLayouts'

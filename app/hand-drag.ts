@@ -169,11 +169,12 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  },{signal})
  document.addEventListener('visibilitychange',cancel,{signal})
  window.addEventListener('keydown',e=>{if(e.key==='Escape')cancel()},{signal})
- return ()=>{
+ function dispose(){
   listeners.abort()
   cancel()
   if(settling!==undefined)cancelAnimationFrame(settling)
   delete rack.dataset.settling
   release?.()
  }
+ return {dispose,cancel}
 }

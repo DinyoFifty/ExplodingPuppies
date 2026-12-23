@@ -1,4 +1,6 @@
 import {socketUrl,debug} from '../game/build.ts'
+import {validDraft} from '../game/draft.ts'
+import type {TeamUpdate} from '../game/model.ts'
 import {cards,capacity,normalizeCode,packList,validRoomCode,validExtras,type View} from '../game/model.ts'
 import {validAvatar,validPlayerId} from '../game/profile.ts'
 import {supportedSchema} from './storage.ts'
@@ -73,6 +75,7 @@ export function onRoomWake(wake:()=>void){
 type Reply={status:number;data:unknown;protocol?:string;build?:string}
 export class RoomSocket{
  private code:string
+ onSync?:(update:TeamUpdate,build:string)=>void
  constructor(code=''){this.code=code}
  private socket?:WebSocket
  private failed=0
@@ -97,6 +100,13 @@ export class RoomSocket{
     if(event.data==='pong')return
     try{
      const response=JSON.parse(event.data)
+     // A team notification may arrive in the middle of a pending read.
+     // Only its regular response may settle that promise.
+     if(response.sync){
+      if(response.protocol!=='1'||!validPlayerId(response.build)||!count(response.sync.version))throw Error()
+      this.onSync?.(response.sync,response.build)
+      return
+     }
      if(!Number.isInteger(response.status)||!response.data)throw Error()
      this.failed=0
      this.pending?.resolve(response)
@@ -161,6 +171,24 @@ function validHand(hand:View['hand']){
  }
  return true
 }
+function exactLayout(hand:View['hand'],layout?:string[]){
+ if(!Array.isArray(layout)||layout.length!==hand.length)return false
+ const held=new Set(hand.map(c=>c.id))
+ return layout.every(id=>typeof id==='string'&&held.delete(id))
+}
+// A delta is useful only against the exact snapshot it was computed from.
+// Missing versions, changed prompts and public events require a fresh read.
+export function teamUpdate<T extends View>(v:T,u:TeamUpdate):T|undefined{
+ if(v.spectator||!v.turnSeats||v.phase!=='play'||v.pausedAt!=null||v.match!==u.match||
+    v.step!==u.step||u.base!==v.version||u.version!==u.base+1)return
+ if(u.layout!==undefined&&u.draft===undefined&&v.layoutVersion!==undefined&&
+    u.layoutVersion===v.layoutVersion+1&&exactLayout(v.hand,u.layout))
+  return {...v,version:u.version,layout:u.layout,layoutVersion:u.layoutVersion}
+ const m=v.prompt
+ if(u.draft&&u.layout===undefined&&m?.readOnly&&m.draft&&
+    u.draft.revision===m.draft.revision+1&&validDraft(m,u.draft,v.pile))
+  return {...v,version:u.version,prompt:{...m,draft:u.draft}}
+}
 // Reject incomplete snapshots as a failed read. Never invent a hand, a
 // deadline or a placement bound to make a damaged response render.
 export function validView(v:View){
@@ -193,6 +221,7 @@ export function validView(v:View){
     !validHand(v.hand)||
     v.legal.length!==v.hand.length||!v.legal.every(flag=>typeof flag==='boolean')||
     v.layout!=null&&(!Array.isArray(v.layout)||!v.layout.every(id=>typeof id==='string'))||
+    v.layoutVersion!==undefined&&(v.spectator||!v.turnSeats||!count(v.layoutVersion)||!exactLayout(v.hand,v.layout))||
     !v.history.every(card)||!v.choices.every(card)||
     v.top!=null&&!card(v.top)||v.reactionUntil!=null&&!count(v.reactionUntil)||
     !v.log.every(e=>e&&typeof e.text==='string'&&count(e.seq)&&(e.key==null||card(e.key))&&
@@ -204,9 +233,11 @@ export function validView(v:View){
      typeof c.from==='string'&&typeof c.to==='string'&&(c.k==null||card(c.k)))))return false
  const m=v.prompt
  if(m&&(typeof m.kind!=='string'||typeof m.title!=='string'||typeof m.desc!=='string'||
-    m.select!=null&&![1,2].includes(m.select)||!count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
+    m.select!=null&&![1,2,3,4].includes(m.select)||!count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
     !m.options.every(o=>o&&(o.quantity==null||count(o.quantity)&&o.quantity>0)&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
-    m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))))return false
+    m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))||
+    m.readOnly!==undefined&&(m.readOnly!==true||!v.turnSeats||v.me===v.focus)||
+    m.draft!==undefined&&(!v.turnSeats||!validDraft(m,m.draft,v.pile))))return false
  // A stale view must never offer a merger by imitation or put a spent
  // Twins back into play. Requests for a physical card in a hand are fine.
  if(v.choices.includes('twins')||v.top==='twins'&&v.hand.some((c,i)=>c.k==='clone'&&v.legal[i])||

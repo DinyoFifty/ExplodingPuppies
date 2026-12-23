@@ -2,44 +2,56 @@
 import type {Act} from './ui'
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react'
 import {label,type View} from '../game/model'
-import {handSlots,loadLayout,moveSlot,saveLayout} from './hand-order'
+import {editOrder,finishOrder,handSlots,loadLayout,moveSlot,orderStatus,saveLayout,type OrderEdit} from './hand-order'
 import {bindHandDrag} from './hand-drag'
 import type {GameAudio} from './audio'
 
 export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,busy:boolean,covered:boolean,motion:boolean,effect:GameAudio['effect']){
  const cursed=!!r.players.find(p=>p.id===r.me)?.cursed
+ const version=r.layoutVersion,shared=version!==undefined
+ const displaySorted=sorted&&!shared
  const [dragging,setDragging]=useState(false)
  // Import layouts from games that only remembered this browser's order.
- const [pending,setPending]=useState<string[]|undefined>(()=>{
-   if(cursed||r.layout||!r.hand.length)return
+ const [pending,setPending]=useState<OrderEdit|undefined>(()=>{
+   if(shared||cursed||r.layout||!r.hand.length)return
    const old=loadLayout(r.match,r.me)
    if(old.length&&r.hand.every(c=>c.id)&&r.hand.some(c=>old.includes(c.id!)))
-     return handSlots(r.hand,r.revive,false,old).map(i=>r.hand[i].id!)
+     return {layout:handSlots(r.hand,r.revive,false,old).map(i=>r.hand[i].id!)}
  })
- const order=pending??r.layout??[]
- const writing=useRef(false)
+ const status=orderStatus(pending,version,r.layout)
+ const order=status?pending!.layout:r.layout??[]
+ const unchanged=shared&&status==='ready'&&r.hand.every((c,i)=>(order.length?order[i]:c.id)===r.layout?.[i])
+ const writing=useRef<OrderEdit|undefined>(undefined)
  // Keep rapid drags responsive. Only the latest unsent order needs saving.
  useEffect(()=>{
-   if(cursed||!pending||busy||writing.current)return
-   writing.current=true
-   void send({action:'arrange',match:r.match,layout:pending}).then(ok=>{
-     if(ok)saveLayout(r.match,r.me,pending)
-     writing.current=false
-     setPending(next=>next===pending?undefined:next)
+   if(cursed||!pending||status!=='ready'||unchanged||busy||writing.current)return
+   writing.current=pending
+   void send({action:'arrange',match:r.match,layout:pending.layout,...(shared&&{layoutVersion:version})}).then(ok=>{
+     if(ok&&!shared)saveLayout(r.match,r.me,pending.layout)
+     writing.current=undefined
+     setPending(next=>finishOrder(pending,next,!!ok))
    })
- },[cursed,pending,busy,send,r.match,r.me])
+ },[cursed,pending,status,unchanged,busy,send,r.match,r.me,shared,version])
  const [announcement,announce]=useState('')
  const rack=useRef<HTMLDivElement>(null)
- const indices=handSlots(r.hand,r.revive,sorted,order)
+ const indices=handSlots(r.hand,r.revive,displaySorted,order)
  const ids=indices.map(i=>r.hand[i].id)
- const custom=ids.some(id=>id&&order.includes(id))
+ const custom=shared?indices.some((slot,i)=>slot!==i):ids.some(id=>id&&order.includes(id))
  const enabled=!cursed&&ids.length>1&&ids.every(Boolean)
  // The same mounted set survives a drop, including its click suppression
  // and settling frames. A new hand membership still cancels an active drag.
  const visible=enabled&&!covered&&(!r.prompt||r.prompt.kind==='block')?ids.slice().sort().join(','):''
- function change(next:string[]){
-  if(sorted)toggleSort()
-  setPending(next)
+ function change(layout:string[]){
+  if(displaySorted)toggleSort()
+  if(status==='waiting')setPending({...pending,layout})
+  else setPending(editOrder(layout,version,writing.current,r.hand.map(c=>c.id!)))
+ }
+ function sortHand(){
+  if(!shared)return toggleSort()
+  if(!enabled)return
+  const layout=handSlots(r.hand,r.revive,true,[]).map(i=>r.hand[i].id!)
+  if(layout.some((id,i)=>id!==ids[i]))change(layout)
+  announce('Shared hand sorted.')
  }
  function move(from:number,to:number){
   if(!enabled||from===to||to<0||to>=ids.length)return
@@ -50,13 +62,20 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
  // change to the visible hand itself or a private decision cancels a drag.
  const latest=useRef(move)
  useLayoutEffect(()=>{latest.current=move})
+ const gesture=useRef<ReturnType<typeof bindHandDrag>|undefined>(undefined)
  useLayoutEffect(()=>{
-  if(visible&&rack.current)return bindHandDrag(rack.current,(from,to)=>latest.current(from,to),setDragging,effect)
+  if(!visible||!rack.current)return
+  const drag=bindHandDrag(rack.current,(from,to)=>latest.current(from,to),setDragging,effect)
+  gesture.current=drag
+  return ()=>{gesture.current=undefined;drag.dispose()}
  },[visible,effect])
  // Read the entire layout before writing any transforms. A bot-only
  // snapshot has the same ID list and does no geometry work here.
  const positions=useRef(new Map<string,{x:number;y:number}>())
  const signature=ids.join(',')
+ // A teammate can move the same cards during a drag. Cancel the captured
+ // indices, but keep the listeners and post-drop click suppression in place.
+ useLayoutEffect(()=>{if(shared)gesture.current?.cancel()},[shared,signature])
  const fast=r.botTier===3
  useLayoutEffect(()=>{
   const root=rack.current
@@ -98,7 +117,7 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
   if(focusFrame.current!==undefined)cancelAnimationFrame(focusFrame.current)
   focusFrame.current=requestAnimationFrame(()=>{if(card.isConnected)card.focus({preventScroll:true})})
  }
- return {indices,rack,enabled,dragging,custom,onKey,announcement,reset:()=>{
+ return {indices,rack,enabled,dragging,custom,displaySorted,sortHand,onKey,announcement,reset:()=>{
   change([])
   announce('Hand restored to dealt order.')
  }}

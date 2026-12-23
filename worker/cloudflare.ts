@@ -6,7 +6,7 @@ import {savedRoom} from '../game/profile.ts'
 import {commandBytes,readCommand} from '../game/protocol.ts'
 import {permitted,slowDown} from '../game/limits.ts'
 import {expiresAt,directorySeats,type Row} from '../game/lifecycle.ts'
-import {dispatch,failure,identity,readPreferences,type Input} from '../game/service.ts'
+import {dispatch,failure,identity,readPreferences,type Input,type RoomSync} from '../game/service.ts'
 import {allowedOrigin,gameResponse} from './origin.ts'
 import {ObjectDatabase} from './sqlite.ts'
 import {deliver,enabled,invariant,notice,receive,record,type TelemetryEnv} from './telemetry.ts'
@@ -20,7 +20,7 @@ type SeatIndex={guest:string;summary:SavedRoom}
 type Score={guest:string;match:string;win:number;score:number;draws:number;blasts:number;tricks:number;review:string;finished:number}
 type Change={code:string;touched:number;expires:number;seats:SeatIndex[];scores:Score[]}
 type Connection={code:string;build:string;since:number;frames:number;
- binding?:{guest:string;watch:boolean;tab?:string;epoch?:number}}
+ binding?:{guest:string;watch:boolean;tab?:string;epoch?:number;sync?:boolean}}
 const gameProtocol='1'
 const directory=(env:Env)=>env.DIRECTORY.getByName('players-v1')
 // Dedicated instance, separate from player state and every room's alarm.
@@ -86,6 +86,21 @@ export class GameRoom extends DurableObject<Env>{
  private tail:Promise<void>=Promise.resolve()
  private lastPublished=''
  private lastSync=0
+ // Each hibernating reader must still own its original authenticated lease.
+ // No push is required for correctness. A missed frame falls back to a poll.
+ private readonly teamSync:RoomSync={publish:(sync,readers)=>{
+  const frame=JSON.stringify({protocol:gameProtocol,build:tag,sync})
+  for(const ws of this.ctx.getWebSockets()){
+   if(ws.readyState!==1)continue
+   try{
+    const state=ws.deserializeAttachment() as Connection|null
+    const bound=state?.binding
+    if(state?.build!==tag||!bound?.sync||bound.watch)continue
+    const peer=readers.get(bound.guest)
+    if(peer&&peer.tab===bound.tab&&peer.epoch===bound.epoch)ws.send(frame)
+   }catch{warn(this.env,this.ctx,'worker.attachment')}
+  }
+ }}
  constructor(ctx:DurableObjectState,env:Env){
   super(ctx,env)
   ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'))
@@ -142,6 +157,7 @@ export class GameRoom extends DurableObject<Env>{
   await this.ctx.storage.deleteAll()
   this.store=undefined
   this.lastPublished=''
+  delete this.teamSync.privateTail
  }
  async alarm(){
   await this.serial(async()=>{
@@ -173,7 +189,7 @@ export class GameRoom extends DurableObject<Env>{
     if(before)return json({error:'Room code in use.'},409)
     await this.ctx.storage.setAlarm(expiresAt('lobby',now))
    }else if(!before)return missing()
-   const answer=await dispatch(this.database(),c,guest,now,code)
+   const answer=await dispatch(this.database(),c,guest,now,code,this.teamSync)
    const after=this.row()
    if(!after){await this.purge(code);return answer}
    if(after.quarantined&&!before?.quarantined)warn(this.env,this.ctx,'worker.quarantine')
@@ -194,7 +210,9 @@ export class GameRoom extends DurableObject<Env>{
     if(!scheduled&&before)warn(this.env,this.ctx,'worker.alarm')
     if(!scheduled||scheduled>deadline||before&&after.expires_at!-after.touched!==before.expires_at!-before.touched)
      await this.ctx.storage.setAlarm(deadline)
-    await this.flush(code,after)
+    // Private edits change neither the directory summaries nor scores.
+    if(this.teamSync.privateTail?.version!==after.version||!this.lastPublished||after.touched-this.lastSync>=60000)
+     await this.flush(code,after)
    }
    return answer
   })
@@ -246,7 +264,17 @@ export class GameRoom extends DurableObject<Env>{
     delete c.step // A new reader always starts with a complete snapshot.
    }
    const response=await this.command(state.code,c,guest)
-   if(ws.readyState===1)ws.send(JSON.stringify({protocol:gameProtocol,build:tag,status:response.status,data:await response.json()}))
+   if(ws.readyState!==1)return
+   const data=await response.json() as {leaseEpoch?:number}
+   // Binding a guest name alone never subscribes a socket to private state.
+   if(response.ok&&!watch&&c.sync===true&&c.tabId&&c.leaseEpoch&&data.leaseEpoch===c.leaseEpoch){
+    const current=ws.deserializeAttachment() as Connection
+    if(current.binding&&!current.binding.sync){
+     current.binding.sync=true
+     ws.serializeAttachment(current)
+    }
+   }
+   ws.send(JSON.stringify({protocol:gameProtocol,build:tag,status:response.status,data}))
   }catch{ws.close(1008,'Invalid message')}
  }
  webSocketClose(ws:WebSocket,code:number){ws.close(code===1000?1000:1001)}

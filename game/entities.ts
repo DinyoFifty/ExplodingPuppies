@@ -8,7 +8,7 @@ export {twinsEnabled} from './model.ts'
 // The first member anchors table position even when another member controls
 // play. The rotation cursor survives a temporary change of controller.
 export type Team=Pick<Seat,'id'|'hand'|'dead'|'cause'|'outTurn'|'cursed'|'curseUntilDraw'|'hipBat'|'barking'|'claim'>&{
- members:[string,string]|[string,string,string]
+ members:[string,string,...string[]]
  activeMember:string
  rotationIndex:number
  botSince?:number

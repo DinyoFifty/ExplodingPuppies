@@ -3,7 +3,7 @@ import {boundEvents,checkHandIds} from './integrity.ts'
 import {entities,type Entity,type Team} from './entities.ts'
 import {spentTwins,twinsTargets} from './twins.ts'
 import {enhancedCard,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
-import {view,type Room,type Seat} from './engine.ts'
+import {validSavedDraft,view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
 export type Row={version:number;code:string;data:string;stamp:string;touched:number;expires_at:number|null;checkpoint:string|null;presence:string|null;quarantined:number}
@@ -40,6 +40,7 @@ function validTwinsPrompt(r:Room,j:Job){
 }
 function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeof registered){
  if(!jobs.has(j.type)||!owners.has(j.who)||j.to&&!owners.has(j.to)||j.aim&&!owners.has(j.aim))return false
+ if(j.draft!==undefined&&!validSavedDraft(r,j))return false
  if(j.controller!==undefined){
   const owner=players.find(p=>p.id===j.who)
   if(!owner||!('members' in owner)||!owner.members.includes(j.controller))return false
@@ -93,7 +94,7 @@ function validTeams(r:Room,seats:Set<string>,card:typeof registered){
  const remaining=new Set(seats),ids=new Set<string>()
  for(const t of teams){
   if(Object.keys(t).some(key=>!teamFields.has(key))||typeof t.id!=='string'||!t.id||seats.has(t.id)||ids.has(t.id)||!Array.isArray(t.members)||
-    ![2,3].includes(t.members.length)||!t.members.every(id=>remaining.delete(id))||
+    t.members.length<2||t.members.length>5||!t.members.every(id=>remaining.delete(id))||
     !t.members.includes(t.activeMember)||!Number.isSafeInteger(t.rotationIndex)||
     t.rotationIndex<0||t.rotationIndex>=t.members.length||t.botSince!==undefined&&!Number.isFinite(t.botSince))return false
   ids.add(t.id)

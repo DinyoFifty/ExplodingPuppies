@@ -1,6 +1,6 @@
 import * as z from 'zod/mini'
 import {Invalid,check} from './engine.ts'
-import {normalizeCode,type Command} from './model.ts'
+import {normalizeCode,twinsEnabled,type Command} from './model.ts'
 import {type PlayerProfile} from './profile.ts'
 
 export const maxBytes=16384
@@ -18,15 +18,16 @@ const reactions=z.object({
 const schema=z.object({
  action:z.enum(['getPreferences','savePreferences','profile','saveProfile','stats','rate','report','saved','create','join','rejoin','view','spectate','disconnect','pups','leave','forget','save',
   'pause','resume','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
-  'botSpeed','arrange','shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','play','choose','draw','blind','bark']),
+  'botSpeed','arrange','preview','shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','play','choose','draw','blind','bark']),
  playerId:text,token:text,code:text,tabId:identifier,
+ sync:z.optional(z.boolean()),layoutVersion:counter,revision:counter,
  reclaim:z.optional(z.boolean()),resumeToken:identifier,resumeEpoch:counter,
  version:counter,actionSeq:z.optional(z.int().check(z.positive())),visibilitySeq:counter,leaseEpoch:counter,step:counter,window:counter,
  name:text,dog:counter,nickname:text,avatarId:counter,
  v:text,pack:text,target:text,match:text,cardId:text,plusId:text,
  botTier:z.optional(number.check(z.lte(3))),queuedShuffle:text,
  slots:z.optional(z.array(number).check(z.maxLength(3))),
- order:z.optional(z.array(number).check(z.maxLength(6))),
+ order:z.optional(z.array(number).check(z.maxLength(twinsEnabled?8:6))),
  layout:z.optional(z.array(short).check(z.maxLength(320))),
  rating:z.nullish(z.object({card:short,tag:short})),
  prefs:z.optional(reactions),
