@@ -1,6 +1,6 @@
 import type {GameDatabase} from './database.ts'
 import {boundEvents,checkHandIds} from './integrity.ts'
-import {roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View} from './model.ts'
+import {roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
 import {view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
@@ -10,18 +10,6 @@ export type Presence={next:number;seats:Record<string,Peer>;sleep?:number;absent
 export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,roomHours[phase]*hourMs)
 export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|'host'|'quarantine',now:number){
  console.info('room',JSON.stringify({event,at:now}))
-}
-// Old rows have no deadline. Guard JSON functions so one partial row cannot
-// poison the sweep. The same absolute deadline is used by direct reads.
-const deadline=`min(touched+${idleCapMs},coalesce(expires_at,touched+CASE
- WHEN json_valid(data) THEN CASE json_extract(data,'$.phase')
- WHEN 'lobby' THEN ${roomHours.lobby*hourMs} WHEN 'play' THEN ${roomHours.play*hourMs} ELSE ${idleCapMs} END
- ELSE ${idleCapMs} END))`
-export async function sweep(db:GameDatabase,now:number){
- const removed=await db.prepare(`DELETE FROM rooms WHERE code IN
-  (SELECT code FROM rooms WHERE touched<=? AND ${deadline}<=? ORDER BY touched LIMIT 100) RETURNING code`)
-  .bind(now-roomHours.lobby*hourMs,now).all<{code:string}>()
- if(removed.results.length)transition('delete',now)
 }
 const jobs=new Set('block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
 const card=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
@@ -89,6 +77,20 @@ function decode(value:string|null,code:string){
 export function snapshot(row:Row){
  const primary=decode(row.data,row.code)
  return {room:primary??decode(row.checkpoint,row.code),recovered:!primary}
+}
+// Only public seat metadata crosses from a room to the player directory.
+export function directorySeats(row:Row|undefined){
+ const seats:{guest:string;summary:SavedRoom}[]=[]
+ const room=row&&!row.quarantined?snapshot(row).room:null
+ if(room&&row){
+  const state=presence(row)
+  const {phase,turn,round,pausedAt,players}=room
+  for(const p of players)if(!p.bot&&!p.away&&!p.removed)seats.push({guest:p.guest,summary:{
+   code:row.code,phase,turn,round,pausedAt,total:players.length,name:p.name,dog:p.dog,
+   leaseEpoch:state.seats[p.id]?.epoch,sleeping:state.sleep!=null
+  }})
+ }
+ return seats
 }
 export async function quarantine(db:GameDatabase,row:Row,now:number){
  const out=await db.prepare('UPDATE rooms SET quarantined=1 WHERE code=? AND stamp=? AND quarantined=0').bind(row.code,row.stamp).run()

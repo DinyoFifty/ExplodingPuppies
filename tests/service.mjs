@@ -1,16 +1,52 @@
 import {DatabaseSync} from 'node:sqlite'
-import {readFileSync} from 'node:fs'
-import {botPaces} from '../game/model.ts'
-import {handle} from '../game/service.ts'
+import {tsImport} from 'tsx/esm/api'
+import {botPaces,presenceGraceMs} from '../game/model.ts'
+import {dispatch,failure,identity,readPreferences} from '../game/service.ts'
+import {permitted,slowDown} from '../game/limits.ts'
+import {directorySeats} from '../game/lifecycle.ts'
+import {savedRoom} from '../game/profile.ts'
+import {readCommand,Oversize} from '../game/protocol.ts'
+import {check,Invalid,roomCode} from '../game/engine.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-const sqlite=new DatabaseSync(':memory:')
-for(const entry of JSON.parse(readFileSync('./tests/d1/drizzle/meta/_journal.json','utf8')).entries){
- sqlite.exec(readFileSync('./tests/d1/drizzle/'+entry.tag+'.sql','utf8'))
+// Service tests use both Durable Object schemas on one connection. The Worker
+// suite exercises their isolation, persisted alarms and cross-object RPCs.
+const {schema}=await tsImport('../worker/sqlite.ts',import.meta.url)
+const database=(rooms=schema.room)=>{
+ const connection=new DatabaseSync(':memory:')
+ connection.exec(rooms+schema.directory)
+ return connection
 }
+let sqlite=database()
 const db={
  prepare(sql){const q=sqlite.prepare(sql);return {bind(...args){return {first:async()=>q.get(...args),all:async()=>({results:q.all(...args)}),run:()=>({meta:q.run(...args)})}}}},
  async batch(ops){sqlite.exec('BEGIN');try{const rows=ops.map(q=>q.run());sqlite.exec('COMMIT');return rows}catch(e){sqlite.exec('ROLLBACK');throw e}}
+}
+// Drive the service with the test clock, including expiry and seat publication
+// that the Worker normally runs in separate Durable Objects.
+async function handle(request,db){
+ try{
+  check(request.headers.get('content-type')==='application/json','JSON required.')
+  const c=await readCommand(request)
+  const guest=await identity(c)
+  const now=Date.now()
+  if(!['view','spectate'].includes(c.action)&&
+    !await permitted(db,c.action,guest,request.headers.get('CF-Connecting-IP'),now))return slowDown()
+  if(!c.prefs&&['create','join','rejoin'].includes(c.action))c.prefs=(await readPreferences(db,guest))?.reactions
+  if(c.action==='saved'){
+   sqlite.prepare('DELETE FROM rooms WHERE expires_at<=?').run(now)
+   const rooms=[]
+   for(const row of sqlite.prepare('SELECT * FROM rooms ORDER BY touched DESC').all()){
+    const seat=directorySeats(row).find(s=>s.guest===guest)
+    if(!seat)continue
+    const summary=savedRoom(seat.summary)
+    assert(summary)
+    rooms.push({...summary,sleeping:summary.sleeping||now-row.touched>=presenceGraceMs})
+   }
+   return Response.json({rooms,invites:[]})
+  }
+  return await dispatch(db,c,guest,now,c.action==='create'?roomCode():c.code)
+ }catch(error){return failure(error)}
 }
 const tokens=Array.from({length:11},()=>crypto.randomUUID())
 let code
@@ -1049,17 +1085,58 @@ test('Spectators receive the public turn, chain, discard and pending play, never
  assert.equal(seat.hand[0].id,'private-card')
  assert.deepEqual(seat.chain,r.chain)
 })
+test('Protocol 1 preserves identifier shape, defaults, sparse rules and collection bounds',async()=>{
+ const parse=fields=>readCommand(new Request('https://game.test/',{method:'POST',body:JSON.stringify({action:'view',...fields})}))
+ const id='01234567-89AB-CDEF-0123-456789ABCDEF'
+ const parsed=await parse({tabId:id,resumeToken:id,prefs:{},extra:'ignored'})
+ assert.equal(parsed.tabId,id)
+ assert.equal(parsed.resumeToken,id)
+ assert.deepEqual(parsed.prefs,{rules:{},delay:-1})
+ assert(!('extra' in parsed))
+ const rules={nope:'never',see:'always'}
+ assert.deepEqual((await parse({prefs:{rules}})).prefs,{rules,delay:-1})
+ for(const [key,max,value] of [['slots',3,1],['order',5,0],['layout',320,'a']]){
+  const list=Array(max).fill(value)
+  assert.deepEqual((await parse({[key]:list}))[key],list)
+  await assert.rejects(parse({[key]:[...list,value]}),Invalid)
+ }
+ for(const fields of [{tabId:'bad'},{resumeToken:'bad'},{step:1.1},{step:-1},{step:2**53},
+  {actionSeq:0},{botTier:4},{name:'a'.repeat(101)},{prefs:{rules:{nope:'sometimes'}}},{prefs:{delay:0.5}}])
+  await assert.rejects(parse(fields),Invalid)
+})
+test('Chunked commands enforce byte limits with a missing or misleading Content-Length',async()=>{
+ const read=(text,length)=>{
+  const bytes=Buffer.from(text)
+  const body=new ReadableStream({start(controller){
+   for(let i=0;i<bytes.length;i+=31)controller.enqueue(bytes.subarray(i,i+31))
+   controller.close()
+  }})
+  return readCommand(new Request('https://game.test/',{method:'POST',body,duplex:'half',
+   headers:length==null?{}:{'Content-Length':String(length)}}))
+ }
+ for(const [action,limit] of [['view',2048],['arrange',16384]]){
+  const name='ü'.repeat(100)
+  const data=JSON.stringify({action,name})
+  const text=data+' '.repeat(limit-Buffer.byteLength(data))
+  for(const length of [undefined,1]){
+   assert.equal((await read(text,length)).name,name)
+   await assert.rejects(read(text+' ',length),Oversize)
+  }
+ }
+ await assert.rejects(read('{"action":"view"}',16385),Oversize)
+})
 test('Malformed and oversized requests fail without changing durable state',async t=>{
  freshClock(t)
  code=(await api(0,'create',{name:'Host'})).code
- const original=state()
+ const row=()=>sqlite.prepare('SELECT * FROM rooms WHERE code=?').get(code)
+ const original=row()
  await api(0,'unknown',{},400)
  await api(0,'bot',{step:'one'},400)
  await api(0,'view',{tabId:[]},400)
  await api(0,'play',{slots:[{}]},400)
  await api(0,'view',{pad:'ü'.repeat(1200)},413)
  await api(0,'arrange',{pad:'x'.repeat(17000)},413)
- assert.deepEqual(state(),original)
+ assert.deepEqual(row(),original)
 })
 test('Dismissing one seat while everyone is asleep shifts the clock exactly once per interval',async t=>{
  const wait=freshClock(t)
@@ -1082,6 +1159,10 @@ test('Dismissing one seat while everyone is asleep shifts the clock exactly once
  assert.equal(back.active,started.active)
 })
 test('The 48 hour idle ceiling for results resets on a heartbeat, never on a listing or a spectator read',async t=>{
+ // Only this historical save predates mandatory room deadlines.
+ const current=sqlite
+ sqlite=database(schema.room.replace('expires_at INTEGER NOT NULL','expires_at INTEGER'))
+ t.after(()=>{sqlite.close();sqlite=current})
  const wait=freshClock(t)
  code=(await api(0,'create',{name:'Host'})).code
  await api(0,'bot')

@@ -1,13 +1,13 @@
 import type {GameDatabase} from './database.ts'
 import {inventory,assertInventory,checkHandIds,boundEvents} from './integrity.ts'
-import {digest,permitted,slowDown} from './limits.ts'
+import {digest} from './limits.ts'
 import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
-import {createRoom,roomCode,uniquePups,apply,tick,id,Invalid,check,shiftClocks} from './engine.ts'
+import {createRoom,uniquePups,apply,tick,id,Invalid,check,shiftClocks} from './engine.ts'
 import {report} from './rounds.ts'
-import {capacity,cards,tags,idleCapMs,validRoomCode,type Key,type Rating,type Review,type Recent,type SavedRoom} from './model.ts'
+import {capacity,cards,tags,idleCapMs,validRoomCode,type Key,type Rating,type Review,type Recent} from './model.ts'
 import {readCommand,Oversize} from './protocol.ts'
-import {connected,expiresAt,ownsLease,playerView,presence,quarantine,sleeping,snapshot,sweep,touch,transition,updateHost,type Row} from './lifecycle.ts'
+import {connected,expiresAt,ownsLease,playerView,presence,quarantine,sleeping,snapshot,touch,transition,updateHost,type Row} from './lifecycle.ts'
 const send=(body:unknown,status=200)=>Response.json(body,{status,headers:{'cache-control':'private, no-store','x-content-type-options':'nosniff'}})
 type Entry={match:string;review:string;finished:number;feedback:string|null;votes:string}
 function stored(raw:string){
@@ -65,19 +65,16 @@ async function recent(db:GameDatabase,guest:string,solo:boolean,match?:string){
  return result
 }
 export type Input=Awaited<ReturnType<typeof readCommand>>
-export async function handle(request:Request,db:GameDatabase){
- try{
-  check(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/json','JSON required.')
-  const c=await readCommand(request)
-  // Older tabs use token. Both spellings address the same existing stats and seats.
-  const playerId=c?.playerId??c?.token
-  check(validPlayerId(playerId)&&(!c.token||c.token===playerId),'Missing guest key.')
-  const guest=await digest(playerId)
-  const now=Date.now()
-  if(!['view','spectate'].includes(c.action)&&
-    !await permitted(db,c.action,guest,request.headers.get('CF-Connecting-IP'),now))return slowDown()
-  return await dispatch(db,c,guest,now)
- }catch(e){return failure(e)}
+export function identity(c:Input){
+ // Older tabs use token. Both spellings address the same existing stats and seats.
+ const player=c.playerId??c.token
+ check(validPlayerId(player)&&(!c.token||c.token===player),'Missing guest key.')
+ return digest(player)
+}
+export async function readPreferences(db:GameDatabase,guest:string){
+ const row=await db.prepare('SELECT settings FROM player_preferences WHERE guest=?').bind(guest).first<{settings:string}>()
+ // Distinguish a missing preference record from a damaged or unsupported one.
+ return row?decodeOptions(row.settings):null
 }
 
 // The Worker validates identity and admission before routing. A room may
@@ -85,12 +82,10 @@ export async function handle(request:Request,db:GameDatabase){
 export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string){
  try{
   const playerId=c.playerId??c.token
-  if(!assignedCode&&(c.action==='getPreferences'||(!c.prefs&&['create','join','rejoin'].includes(c.action)))){
-   const row=await db.prepare('SELECT settings FROM player_preferences WHERE guest=?').bind(guest).first<{settings:string}>()
-   const settings=row&&decodeOptions(row.settings)
-   if(c.action==='getPreferences'&&row&&!settings)return send({error:'Unsupported saved preferences.'},422)
-   if(c.action==='getPreferences')return send(settings?{playerId,settings}:null)
-   if(settings)c.prefs=settings.reactions
+  if(c.action==='getPreferences'){
+   const settings=await readPreferences(db,guest)
+   if(settings===undefined)return send({error:'Unsupported saved preferences.'},422)
+   return send(settings?{playerId,settings}:null)
   }
   if(c.action==='savePreferences'){
    check(c.settings,'Missing preferences.')
@@ -111,28 +106,6 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     ON CONFLICT(guest) DO UPDATE SET nickname=excluded.nickname,avatar_id=excluded.avatar_id`)
     .bind(guest,nickname,c.avatarId).run()
    return send({playerId,nickname,avatarId:c.avatarId})
-  }
-  if(c.action==='saved'){
-   // A room code or matching nickname is never proof of seat ownership.
-   // List metadata only, without running the game clock or waking bots.
-   await sweep(db,now)
-   const found=await db.prepare(`SELECT * FROM rooms WHERE quarantined=0
-     AND (instr(data,?) OR instr(checkpoint,?))
-     AND NOT EXISTS (SELECT 1 FROM room_dismissals d WHERE d.code=rooms.code AND d.guest=?)
-    ORDER BY touched DESC`).bind(guest,guest,guest).all<Row>()
-   const rooms:SavedRoom[]=[]
-   for(const row of found.results){
-    const {room:r}=snapshot(row)
-    if(!r){await quarantine(db,row,now);continue}
-    if(now>=expiresAt(r.phase,row.touched))continue
-    const seat=r.players.find(s=>s.guest===guest&&!s.removed&&!s.bot&&!s.away)
-    if(!seat)continue
-    const {code,phase,turn,round}=r
-    const state=presence(row)
-    rooms.push({code,phase,turn,round,pausedAt:r.pausedAt??undefined,total:r.players.length,
-     name:seat.name,dog:seat.dog,leaseEpoch:state.seats[seat.id]?.epoch,sleeping:sleeping(state,row.touched,now)})
-   }
-   return send({rooms,invites:[]})
   }
   if(c.action==='report'){
    check(typeof c.match==='string'&&c.match.length===36,'Choose a completed game.')
@@ -162,18 +135,14 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
      recent:[...friends,...solo].sort((a,b)=>b.finished-a.finished)})
   }
   if(c.action==='create'){
-   check(!c.code,'Choose Create room from the home screen.')
-   if(!assignedCode)await sweep(db,now)
-   for(let n=0;n<(assignedCode?1:4);n++){
-    const r=createRoom(assignedCode??roomCode(),guest,c,now),state=presence()
-    touch(r,state,r.players[0],c,now)
-    const json=JSON.stringify(r)
-    const result=await db.prepare(`INSERT OR IGNORE INTO rooms(code,stamp,data,checkpoint,touched,expires_at,presence)
-      VALUES(?,?,?,?,?,?,?)`).bind(r.code,id(),json,json,now,expiresAt(r.phase,now),JSON.stringify(state)).run()
-    if(result.meta.changes)return send(playerView(r,guest,state,now,1,true))
-   }
-   if(assignedCode)return send({error:'Room code in use.'},409)
-   throw new Invalid('Try creating the room again.')
+   check(assignedCode&&!c.code,'Choose Create room from the home screen.')
+   const r=createRoom(assignedCode,guest,c,now),state=presence()
+   touch(r,state,r.players[0],c,now)
+   const json=JSON.stringify(r)
+   const result=await db.prepare(`INSERT OR IGNORE INTO rooms(code,stamp,data,checkpoint,touched,expires_at,presence)
+     VALUES(?,?,?,?,?,?,?)`).bind(r.code,id(),json,json,now,expiresAt(r.phase,now),JSON.stringify(state)).run()
+   if(!result.meta.changes)return send({error:'Room code in use.'},409)
+   return send(playerView(r,guest,state,now,1,true))
   }
   check(c.code&&validRoomCode(c.code),'Enter a valid 7-character room code.')
   const broken=()=>send({error:'This save is damaged. Choose another room or create a new one.'},422)

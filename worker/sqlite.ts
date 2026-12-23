@@ -40,11 +40,13 @@ const directory=`
  CREATE INDEX IF NOT EXISTS by_guest ON seats(guest,touched DESC);
 `
 
+export const schema={room:results+rooms,directory:results+directory}
+
 export class ObjectDatabase implements GameDatabase{
  readonly sql:SqlStorage
  constructor(private storage:DurableObjectStorage,kind:'room'|'directory'){
   this.sql=storage.sql
-  storage.transactionSync(()=>this.sql.exec(results+(kind==='room'?rooms:directory)))
+  storage.transactionSync(()=>this.sql.exec(schema[kind]))
  }
  prepare(text:string){return new Query(this.sql,text)}
  async batch(ops:Query[]){

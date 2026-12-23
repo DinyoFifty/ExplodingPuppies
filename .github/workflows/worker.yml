@@ -2,14 +2,12 @@ name: Cloudflare Worker
 on:
   push:
     branches: [main]
-    # Match the production Git integration's build watch paths.
+    # Check the deployed tag on dependency updates too. Only Cloudflare deploys.
     paths:
       - 'worker/**'
       - 'game/**'
       - '!game/build.ts'
-      - 'app/api/**'
-      - 'db/**'
-      - 'drizzle/**'
+      - 'package*.json'
       - 'wrangler.toml'
       - 'scripts/write-release.mjs'
       - 'scripts/release.mjs'

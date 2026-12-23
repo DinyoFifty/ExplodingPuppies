@@ -514,15 +514,21 @@ test('Landing and lobby panels start opaque before room data arrives',async()=>{
 test('Pages service worker cleans up legacy caches without serving old CSS',async()=>{
  const {cleanupScript}=await import('../worker/cache.ts')
  const {runInNewContext}=await import('node:vm')
- const handlers={},deleted=[]
+ const handlers={},deleted=[],messages=[]
+ let installed=false,claimed=false
  runInNewContext(cleanupScript('current'),{
-  self:{addEventListener:(event,fn)=>{handlers[event]=fn},clients:{claim:async()=>{},matchAll:async()=>[]}},
+  self:{addEventListener:(event,fn)=>{handlers[event]=fn},skipWaiting:async()=>{installed=true},
+   clients:{claim:async()=>{claimed=true},matchAll:async()=>[{postMessage:m=>messages.push([m.type,m.build])}]}},
   caches:{keys:async()=>['ep-v1','exploding-puppies:css','other-app'],delete:async key=>deleted.push(key)}
  })
  assert.equal(handlers.fetch,undefined)
- let activation
- handlers.activate({waitUntil:task=>{activation=task}})
- await activation
+ for(const event of ['install','activate']){
+  let task
+  handlers[event]({waitUntil:promise=>{task=promise}})
+  await task
+ }
+ assert(installed&&claimed)
+ assert.deepEqual(messages,[['ep-build','current']])
  assert.deepEqual(deleted,['ep-v1','exploding-puppies:css'])
 })
 

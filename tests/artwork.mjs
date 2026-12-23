@@ -72,7 +72,7 @@ test('46 different fronts and two backs, with three stable Exploding Puppy scene
 test('Published text and asset names stay free of external marks and affiliation claims',()=>{
  const banned=/exploding[\W_]*kittens?|here[\W_]*be[\W_]*kittens?|the[\W_]*oatmeal|explodi\.ng|\bofficial(?:ly)?\s+(?:game|app|edition|partner|licensed|endorsed|exploding)|\b(?:affiliated with|endorsed by|licensed by|in partnership with)\b/i
  for(const sample of ['exploding-kittens.png','https://explodi.ng','officially licensed'])assert.match(sample,banned)
- const sources=globSync(['{app,game,worker,tests/d1/app,tests/d1/worker}/**/*.{ts,tsx,css,js,svg}','public/**/*.svg','index.html','README.md'])
+ const sources=globSync(['{app,game,worker}/**/*.{ts,tsx,css,js,svg}','public/**/*.svg','index.html','README.md'])
  assert(sources.includes('app/ui.tsx') && sources.includes('app/main.tsx'))
  for(const file of sources)assert(!banned.test(readFileSync(file,'utf8')),'check marks in '+file)
  for(const file of globSync('public/**/*'))assert.doesNotMatch(file,banned)

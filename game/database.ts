@@ -1,4 +1,4 @@
-// Shared subset of D1 and the synchronous SQLite store inside a room.
+// SQLite operations shared by the game service and its in-memory tests.
 type Result={meta:{changes:number}}
 export interface Statement{
  bind(...args:unknown[]):Statement

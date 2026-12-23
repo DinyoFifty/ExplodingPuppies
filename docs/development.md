@@ -29,7 +29,7 @@ npm run test:worker
 
 The Worker tests load the bundle produced by `npm run build`. The build runs Wrangler in dry-run mode and writes the static client to `out/`.
 
-The [D1 tests](../tests/d1/) exercise the older server against a local database. Run `npm run build:legacy` followed by `npm run test:legacy` to check socket recovery and persistence. The service tests also use the SQL migrations in that directory. The live game uses Durable Objects.
+The service tests use the room and directory schemas from `worker/sqlite.ts` in memory. The Worker tests run the built code with separate SQLite Durable Objects in Miniflare. They check HTTP and WebSocket handling, saved seats, draining and restart recovery. Run `npm run simulate` to check complete games for 2–10 players.
 
 ## Hosting
 
@@ -39,7 +39,9 @@ Cloudflare runs `worker/cloudflare.ts`. Each room code selects a SQLite GameRoom
 
 GitHub Pages and Cloudflare Workers publish independently from `main`. The Pages workflow builds the static client for frontend changes, checks its HTML, CSS and service worker, then publishes it. Set the Actions variable `VITE_BACKEND_URL` to the HTTPS Worker origin. A missing origin stops a CI build. A local static build without an origin shows an offline message. Use `npm run dev` for a local client and Worker.
 
-Cloudflare’s Git integration deploys backend changes. The Worker workflow checks the deployed Worker’s health, CORS and release tag. Shared files can trigger both workflows. The Pages client uses API protocol 1. Its `game-build` meta tag and service worker identify the frontend release. The Worker reports its own release through `/health` and `X-Game-Build`. The two IDs can differ. Running `npm run build` locally builds Pages and performs a Wrangler dry run without publishing either target.
+Cloudflare’s Git integration deploys backend changes. The Worker workflow checks health, CORS and the live release tag after backend or package changes. The tag includes the locked versions and integrity hashes of Zod and Wrangler. Cloudflare watches backend paths, so a package-only update can trigger verification without starting a deployment. Check the build watch paths before a standalone Worker dependency upgrade.
+
+The Pages client uses API protocol 1. Its `game-build` meta tag and service worker identify the frontend release. The Worker reports its own release through `/health` and `X-Game-Build`. The two IDs can differ. Running `npm run build` locally builds Pages and performs a Wrangler dry run without publishing either target.
 
 For local diagnostics, set `EP_DEBUG=1` when starting development or building a local Pages preview with `--mode development`. Phase, turn, visibility and audio transitions appear in the debug console. Release builds disable these logs.
 

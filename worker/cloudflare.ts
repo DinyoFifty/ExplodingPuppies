@@ -2,12 +2,11 @@ import {DurableObject} from 'cloudflare:workers'
 import {tag} from '../scripts/worker-tag.js'
 import {check,roomCode} from '../game/engine.ts'
 import {normalizeCode,validRoomCode,presenceGraceMs,type SavedRoom} from '../game/model.ts'
-import {savedRoom,validPlayerId} from '../game/profile.ts'
-import {decodeOptions} from '../game/preferences.ts'
-import {readCommand} from '../game/protocol.ts'
-import {digest,permitted,slowDown} from '../game/limits.ts'
-import {expiresAt,presence,snapshot,type Row} from '../game/lifecycle.ts'
-import {dispatch,failure,type Input} from '../game/service.ts'
+import {savedRoom} from '../game/profile.ts'
+import {commandBytes,readCommand} from '../game/protocol.ts'
+import {permitted,slowDown} from '../game/limits.ts'
+import {expiresAt,directorySeats,type Row} from '../game/lifecycle.ts'
+import {dispatch,failure,identity,readPreferences,type Input} from '../game/service.ts'
 import {allowedOrigin,gameResponse} from './origin.ts'
 import {ObjectDatabase} from './sqlite.ts'
 import {deliver,enabled,invariant,notice,receive,record,type TelemetryEnv} from './telemetry.ts'
@@ -32,12 +31,6 @@ const globalActions=new Set(['profile','saveProfile','getPreferences','savePrefe
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Game-Build':tag}})
 const missing=()=>json({error:'Room not found or expired. Check the code or choose Create room.'},404)
 
-async function identity(c:Input){
- const player=c.playerId??c.token
- check(validPlayerId(player)&&(!c.token||c.token===player),'Missing guest key.')
- return digest(player)
-}
-
 // Only the Worker and bound room objects can invoke these RPC methods.
 // The directory contains player data and public room summaries, never a hand or deck.
 export class PlayerDirectory extends DurableObject<Env>{
@@ -51,10 +44,7 @@ export class PlayerDirectory extends DurableObject<Env>{
  }
  async admit(action:string,guest:string|undefined,ip:string|null,needsPreferences:boolean){
   if(!await permitted(this.db,action,guest,ip,Date.now()))return {ok:false}
-  if(needsPreferences&&guest){
-   const row=await this.db.prepare('SELECT settings FROM player_preferences WHERE guest=?').bind(guest).first<{settings:string}>()
-   if(row)return {ok:true,prefs:decodeOptions(row.settings)?.reactions}
-  }
+  if(needsPreferences&&guest)return {ok:true,prefs:(await readPreferences(this.db,guest))?.reactions}
   return {ok:true}
  }
  async account(c:Input,guest:string):Promise<Response>{
@@ -126,16 +116,7 @@ export class GameRoom extends DurableObject<Env>{
  private async sync(code:string,row:Row|undefined){
   const sql=this.database().sql
   const scores=sql.exec<Score>('SELECT guest,match,win,score,draws,blasts,tricks,review,finished FROM results').toArray()
-  const seats:SeatIndex[]=[]
-  const room=row&&!row.quarantined?snapshot(row).room:null
-  if(room){
-   const state=presence(row)
-   const {phase,turn,round,pausedAt,players}=room
-   for(const p of players)if(!p.bot&&!p.away&&!p.removed)seats.push({guest:p.guest,summary:{
-    code,phase,turn,round,pausedAt,total:players.length,name:p.name,dog:p.dog,
-    leaseEpoch:state.seats[p.id]?.epoch,sleeping:state.sleep!=null
-   }})
-  }
+  const seats=directorySeats(row)
   const key=JSON.stringify(seats)
   if(row&&key===this.lastPublished&&!scores.length&&row.touched-this.lastSync<60000)return
   await directory(this.env).publish({code,seats,scores,touched:row?.touched??0,expires:row?.expires_at??0})
@@ -242,7 +223,7 @@ export class GameRoom extends DurableObject<Env>{
    return
   }
   if(state.build!==tag||this.env.GAME_DRAIN==='1'){ws.close(1012,'Reconnect');return}
-  if(typeof message!=='string'||message.length>2048||new TextEncoder().encode(message).length>2048){
+  if(typeof message!=='string'||message.length>commandBytes||new TextEncoder().encode(message).length>commandBytes){
    ws.close(1009,'Payload too large');return
   }
   const now=Date.now()

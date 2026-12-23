@@ -150,7 +150,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
 }
 function matches(r:View,sel:number[]){
  if(r.active!==r.me||r.waiting||!r.players.some(p=>p.id!==r.me&&!p.dead&&(p.count||p.tower)))return []
- return r.hand.map((it,i)=>i).filter(i=>{
+ return r.hand.map((_,i)=>i).filter(i=>{
    if(sel.includes(i))return false
    const ks=[...sel,i].map(j=>r.hand[j].k)
    return match(ks,r.combos)

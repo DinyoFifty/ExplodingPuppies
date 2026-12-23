@@ -18,11 +18,6 @@
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
     "types": [
       "node",
       "@cloudflare/workers-types"
@@ -31,18 +26,12 @@
   "include": [
     "app",
     "game",
-    "tests/d1",
     "scripts",
     "worker",
     "vite.pages.ts"
   ],
   "exclude": [
     "node_modules",
-    "tests/d1/node_modules",
-    "tests/d1/dist",
-    "tests/d1/.vinext",
-    "tests/d1/.wrangler",
-    "tests/d1/.next",
     "work"
   ]
 }

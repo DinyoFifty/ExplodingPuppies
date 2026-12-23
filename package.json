@@ -6,48 +6,39 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "install:ci": "npm ci",
     "dev": "node scripts/dev.mjs",
     "build:pages": "vite build --config vite.pages.ts",
     "build": "npm run build:worker && npm run build:pages",
     "start": "npm run dev",
     "lint": "eslint .",
-    "db:generate": "cd tests/d1 && drizzle-kit generate",
     "test": "node --test tests/artwork.mjs tests/board-ui.mjs tests/cards.mjs tests/identity.mjs tests/profile-ui.mjs tests/release.mjs tests/resilience.mjs tests/rules.mjs tests/service.mjs tests/telemetry.mjs",
     "test:worker": "node --test tests/durable.mjs tests/telemetry-worker.mjs",
     "simulate": "node tests/simulate.mjs",
     "downtime": "node tests/downtime.mjs",
-    "db:local": "node scripts/db-local.mjs",
-    "db:reviews": "node scripts/db-local.mjs 0001_round_reviews",
     "dev:worker": "node scripts/wrangler-local.mjs dev --config wrangler.toml --local",
-    "build:worker": "node scripts/wrangler-local.mjs deploy --config wrangler.toml --dry-run --outdir work/worker-bundle",
-    "build:legacy": "cd tests/d1 && vinext build",
-    "test:legacy": "node --test tests/worker.mjs"
+    "build:worker": "node scripts/wrangler-local.mjs deploy --config wrangler.toml --dry-run --outdir work/worker-bundle"
   },
   "dependencies": {
     "lucide-react": "^1.31.0",
     "react": "19.2.9",
     "react-dom": "19.2.9",
-    "zod": "^3.25.76"
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.42.0",
     "@cloudflare/workers-types": "4.20260617.1",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.2",
-    "@vitejs/plugin-rsc": "0.5.34",
-    "drizzle-kit": "0.31.10",
-    "drizzle-orm": "0.45.2",
     "eslint": "9.39.4",
-    "eslint-config-next": "16.3.4",
+    "eslint-plugin-import": "2.32.0",
+    "eslint-plugin-jsx-a11y": "6.10.2",
+    "eslint-plugin-react": "7.37.5",
+    "eslint-plugin-react-hooks": "7.1.1",
     "miniflare": "4.20260617.0",
-    "next": "16.4.5",
-    "react-server-dom-webpack": "19.2.9",
     "tsx": "4.22.1",
     "typescript": "5.9.3",
-    "vinext": "1.0.0",
+    "typescript-eslint": "8.76.0",
     "vite": "8.1.7",
     "wrangler": "4.102.0"
   },
@@ -57,12 +48,6 @@
       "sharp": "0.35.5",
       "ws@8.21.0": "8.23.0",
       "undici@7.28.0": "7.30.1"
-    },
-    "satori": {
-      "fflate": "0.7.5"
-    },
-    "@cloudflare/vite-plugin": {
-      "ws@8.21.0": "8.23.0"
     }
   },
   "license": "UNLICENSED"

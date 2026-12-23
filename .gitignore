@@ -11,10 +11,7 @@
 
 # Generated builds and framework state
 /dist/
-/.next/
-/.vinext/
 /out/
-next-env.d.ts
 *.tsbuildinfo
 
 # Test output
@@ -41,10 +38,6 @@ yarn-error.log*
 /STATUS.md
 /NEXT_BATCH.md
 /.openai/
-/tests/d1/dist/
-/tests/d1/.vinext/
-/tests/d1/.wrangler/
-/tests/d1/.next/
 
 # Local workspace files
 /.agents/

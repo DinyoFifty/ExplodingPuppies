@@ -10,7 +10,6 @@ import {releaseId} from '../scripts/release.mjs'
 const origin='https://dinyofifty.github.io'
 const build=releaseId(),base='https://worker.test/api/game'
 const url=base+'?protocol=1'
-const dir=mkdtempSync(join(tmpdir(),'ep-rooms-'))
 const bundle=readFileSync('work/worker-bundle/cloudflare.js','utf8')
 const harness=`
 import handler,{GameRoom,PlayerDirectory} from './cloudflare.js'
@@ -31,6 +30,9 @@ export class TestDirectory extends PlayerDirectory{
  }
 }
 export class TestRoom extends GameRoom{
+ async storedRoom(){
+  return this.ctx.storage.sql.exec('SELECT * FROM rooms').one()
+ }
  async inspect(expire){
   if(expire)this.ctx.storage.sql.exec('UPDATE rooms SET expires_at=1')
   await this.alarm()
@@ -42,6 +44,7 @@ export class TestRoom extends GameRoom{
 export default {
  async fetch(req,env,ctx){
   const u=new URL(req.url)
+  if(u.pathname==='/stored')return Response.json(await env.ROOMS.getByName(u.searchParams.get('code')).storedRoom())
   if(u.pathname==='/samples'){
    await env.DIRECTORY.getByName('players-v1').insertSamples(u.searchParams.get('code'))
    return new Response('ok')
@@ -50,12 +53,12 @@ export default {
   return handler.fetch(req,env,ctx)
  }
 }`
-const start=()=>new Miniflare({modules:[
+const start=(dir,drain=false)=>new Miniflare({modules:[
  {type:'ESModule',path:resolve('work/worker-bundle/harness.js'),contents:harness},
  {type:'ESModule',path:resolve('work/worker-bundle/cloudflare.js'),contents:bundle}
 ],cf:false,compatibilityDate:'2026-05-15',durableObjects:{
  ROOMS:{className:'TestRoom',useSQLite:true},DIRECTORY:{className:'TestDirectory',useSQLite:true}
-},durableObjectsPersist:dir})
+},durableObjectsPersist:dir,bindings:{GAME_DRAIN:drain?'1':'0'}})
 let mf
 const alice={playerId:crypto.randomUUID(),tabId:crypto.randomUUID()}
 const bob={playerId:crypto.randomUUID(),tabId:crypto.randomUUID()}
@@ -80,7 +83,8 @@ const send=(ws,data,event='message')=>new Promise((resolve,reject)=>{
  ws.send(data)
 })
 test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms and restarts',async()=>{
- mf=start()
+ const dir=mkdtempSync(join(tmpdir(),'ep-rooms-'))
+ mf=start(dir)
  try{
   for(const site of [origin,'http://localhost:4173','http://127.0.0.1:5173']){
    const pre=await mf.dispatchFetch(url,{method:'OPTIONS',headers:{origin:site}})
@@ -140,7 +144,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
    assert.equal(next.time,play.time)
   }
   await mf.dispose()
-  mf=start()
+  mf=start(dir)
   assert.equal((await call(alice,'profile')).nickname,'Luna')
   assert.equal((await call(alice,'getPreferences')).settings.tips,false)
   const fresh={...alice,tabId:crypto.randomUUID()}
@@ -170,7 +174,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   await call(bob,'join',{code:nextCode,name:'B',dog:1,reclaim:true})
   const started=await call(alice,'start',keys)
   await mf.dispose()
-  mf=start()
+  mf=start(dir)
   const reader=await socket(nextCode)
   const read=async(ws,who,extra={})=>JSON.parse(await send(ws,JSON.stringify({...who,action:'view',...keys,...extra})))
   const first=await read(reader,alice,{step:started.step,version:started.version})
@@ -198,5 +202,64 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   assert(!JSON.stringify(spectator.data).includes('resumeToken'))
   assert.equal(await send(audience,JSON.stringify({...fresh,...keys,leaseEpoch:one.leaseEpoch,action:'view'}),'close'),1008)
   assert.equal(await send(rebound,JSON.stringify({...fresh,...keys,leaseEpoch:one.leaseEpoch,action:'spectate'}),'close'),1008)
+ }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
+})
+
+test('Rejected commands preserve the room, and a drained Worker restores the full saved seat',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ep-restart-'))
+ mf=start(dir)
+ try{
+  const lobby=await call(alice,'create',{name:'Host',reclaim:true})
+  const {code,leaseEpoch}=lobby
+  const key={code,leaseEpoch}
+  const settings={sorted:false,tips:false,motion:true,reactions:{rules:{nope:'always',see:'never'},delay:5}}
+  await call(alice,'savePreferences',{settings})
+  const member=await call(bob,'join',{code,name:'Guest',dog:1})
+  const game=await call(alice,'start',key)
+  const stored=async()=>(await mf.dispatchFetch('https://worker.test/stored?code='+code)).json()
+  const before=await stored()
+  const view=JSON.stringify({...alice,...key,action:'view'})
+  const bad=await mf.dispatchFetch(url,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:'{'})
+  assert.equal(bad.status,400)
+  await call(alice,'play',{...key,step:game.step,actionSeq:1,slots:[99]},400)
+  await call(bob,'draw',{code,leaseEpoch:member.leaseEpoch,step:game.step,actionSeq:1},400)
+  await call(alice,'view',{...key,pad:'ü'.repeat(1025)},413)
+  await call(alice,'arrange',{...key,layout:Array(321).fill('x')},400)
+  await call(alice,'arrange',{...key,pad:'x'.repeat(16384)},413)
+  await call(alice,'savePreferences',{settings:{...settings,extra:true}},400)
+  for(const [data,close] of [['{',1008],[JSON.stringify({...alice,...key,action:'leave'}),1008],
+   [new Uint8Array([1]),1009],['ü'.repeat(1025),1009],[view.padEnd(2049),1009]]){
+   assert.equal(await send(await socket(code),data,'close'),close)
+  }
+  assert.deepEqual(await stored(),before)
+  for(let i=0;i<2;i++){
+   const ws=await socket(code)
+   const reply=JSON.parse(await send(ws,view.padEnd(2048)))
+   assert.equal(reply.status,200)
+   assert.equal(reply.data.code,code)
+   assert.equal(reply.data.me,lobby.me)
+   assert(reply.data.version>=game.version)
+   assert.deepEqual(reply.data.hand,game.hand)
+   assert.equal(reply.data.palette,lobby.palette)
+   ws.close()
+  }
+  const played=await call(alice,'draw',{...key,step:game.step,actionSeq:1})
+  assert(played.version>game.version)
+  await call(alice,'disconnect',{...key,visibilitySeq:1})
+  await mf.dispose()
+  mf=start(dir,true)
+  await socket(code,origin,503)
+  await call(alice,'view',key,503)
+  await mf.dispose()
+  mf=start(dir)
+  assert.deepEqual(await call(alice,'getPreferences'),{playerId:alice.playerId,settings})
+  assert.deepEqual((await call(alice,'saved')).rooms.map(r=>r.code),[code])
+  const fresh={...alice,tabId:crypto.randomUUID()}
+  const restored=await call(fresh,'rejoin',{code,reclaim:true,resumeToken:lobby.resumeToken,resumeEpoch:leaseEpoch})
+  for(const field of ['code','me','host','palette','match','hand','players'])assert.deepEqual(restored[field],played[field],field)
+  assert(restored.leaseEpoch>leaseEpoch)
+  const resumed=await stored()
+  await call(alice,'view',key,409)
+  assert.deepEqual(await stored(),resumed)
  }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
 })
