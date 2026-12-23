@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {game,checkRecovery} from './team-fixture.mjs'
+import {game,opponents,checkRecovery} from './team-fixture.mjs'
 
 const {tick}=await import('../game/engine.ts')
 const {setTeamAvailability}=await import('../game/entities.ts')
@@ -228,6 +228,90 @@ test('An uncursed merger preserves a queued Alter NOW and its original controlle
  assert.equal(show(2).prompt,null)
 })
 
+test('Ultra shows only teammates the actual bot order through a late poll, then shares only the confirmed cards',()=>{
+ for(const share of [false,true]){
+  const g=opponents(5),{r,deal,take,show,act,reject,reload}=g
+  botLeader(g)
+  r.players[1].bot=true
+  r.playedTurn=0 // Fresh turn after the two fixture mergers.
+  if(share)deal(0,'share')
+  else deal(0,'alter5','plusPlus','plusPlus','god')
+  r.deck.unshift(take('boom'),take('dog4'),take('dog5'))
+  assert(tick(r,r.time+100))
+  const pile=r.deck.slice(),m=show(2).prompt
+  assert.equal(m.readOnly,true)
+  assert.equal(m.previewUntil,r.time+(share?1400:2400))
+  assert.deepEqual(m.cards,pile.slice(0,share?3:8))
+  assert.deepEqual(show(8).prompt,m)
+  assert.equal(show(3).prompt,null)
+  const expected=m.draft.order.map(i=>m.cards[i])
+  assert.equal(expected[0],'dog4')
+  reject(()=>act(2,'choose',{order:m.draft.order}))
+  assert(!tick(r,m.previewUntil-1))
+  reload()
+  assert.deepEqual(show(2).prompt,m)
+  assert.deepEqual(r.deck,pile)
+  assert(tick(r,share?m.previewUntil:r.time+6000))
+  assert.deepEqual(r.deck.slice(0,expected.length),expected)
+  assert.equal(show(2).prompt,null)
+  if(share){
+   assert.deepEqual(show(3).prompt.cards,expected)
+   assert.equal(show(3).prompt.previewUntil,r.time+1400)
+   assert(!tick(r,r.time+1399))
+   assert(tick(r,r.time+1400))
+  }
+  reload()
+ }
+})
+
+test('An Ultra bot takeover gives teammates time to read the inherited order without resetting the turn',()=>{
+ const {r,deal,id,act,show,play,reload}=opponents(3)
+ r.players[2].bot=true
+ r.host=id(4)
+ r.botTier=3
+ deal(0,'alter')
+ play(0)
+ const order=[2,0,1],expected=order.map(i=>r.deck[i])
+ act(0,'preview',{match:r.match,revision:0,order})
+ const start=show(4).time,handoff=r.time+7000
+ assert(setTeamAvailability(r,p=>p.id!==id(0),handoff))
+ const m=show(4).prompt
+ assert.equal(m.previewUntil,handoff+1400)
+ assert.deepEqual(m.draft,{revision:1,order})
+ assert.equal(show(4).time,start)
+ reload()
+ assert(!tick(r,m.previewUntil-1))
+ assert(tick(r,m.previewUntil))
+ assert.deepEqual(r.deck.slice(0,3),expected)
+})
+
+test('Only Ultra with a human teammate watching slows private bot reveals',()=>{
+ for(const [k,ms] of [['dig',900],['heck',900],['danger',750],['peek',1400]]){
+  const g=pair([k==='danger'?'zombie':k==='peek'?'see':k]),{r,show,take}=g
+  botLeader(g)
+  if(k==='danger')r.deck.unshift(take('boom'))
+  assert(tick(r,r.time+100))
+  assert.equal(show(1).prompt.kind,k)
+  assert.equal(show(1).prompt.previewUntil,r.time+ms)
+  assert.equal(show(2).prompt,null)
+  assert(!tick(r,r.time+ms-1))
+  assert(tick(r,r.time+ms))
+ }
+ for(const mode of [0,1,2,'offline','bot']){
+  const g=pair(['see']),{r,show,id}=g
+  botLeader(g)
+  if(mode==='offline')setTeamAvailability(r,p=>p.id!==id(1))
+  else if(mode==='bot')r.players[1].bot=true
+  else r.botTier=mode
+  const {move}=botPaces[r.botTier]
+  assert(tick(r,r.time+move))
+  assert.equal(show(1).prompt.kind,'peek')
+  assert.equal(show(1).prompt.previewUntil,undefined)
+  assert(!tick(r,r.time+move-1))
+  assert(tick(r,r.time+move))
+ }
+})
+
 test('A queued Alter NOW follows the human who reserved it, even behind a bot and through a Nope window',()=>{
  const {r,give,play,show,act,id,reject,choose,reload}=pair(['see','alterNow','plusPlus'],3,true)
  // Deal before the reveal so taking a Nope cannot change the shown pile.
@@ -240,7 +324,9 @@ test('A queued Alter NOW follows the human who reserved it, even behind a bot an
  assert.equal(show(0).queuedShuffle,undefined)
  assert.equal(show(1).queuedShuffle,cardId)
  reload()
- assert(tick(r,r.time+botPaces[3].move))
+ assert(!tick(r,r.time+botPaces[3].move))
+ assert.equal(show(1).queuedShuffle,cardId)
+ assert(tick(r,r.time+1400))
  assert.equal(show(2).prompt.kind,'block')
  choose(2,'pass')
  assert.equal(show(1).prompt.kind,'order')

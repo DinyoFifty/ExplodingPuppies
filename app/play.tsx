@@ -220,6 +220,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
    recover?m.options.filter(o=>!term||cardSearch(o.label).includes(term)):
    (m.kind==='give'||m.kind==='batDiscard')&&hand.length?m.options.slice().sort((a,b)=>hand.indexOf(+a.v)-hand.indexOf(+b.v)):m.options
  const insert=m.kind==='insert',sort=m.kind==='order',reaction=m.kind==='block'||m.kind==='watch'||m.kind==='claim'
+ const barUntil=reaction?m.until:m.previewUntil
  const choose=(v:string)=>!locked&&!syncing&&send({action:'choose',step:r.step,v,order,window:m.until,revision:m.draft?.revision})
  function pickOption(o:Prompt['options'][number]){
   if(!m.select)return choose(o.v)
@@ -238,10 +239,10 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   <TurnStrip r={r}/>
   {m.readOnly?<Watching r={r} m={m}/>:
    teamOf(r,r.me)&&r.focus===r.me&&!reaction&&<strong role="status">You decide for your team</strong>}
-  <div className="row intro"><p>{m.desc}</p>{(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
-  {reaction&&<Timebar key={m.until} end={deadline(r,m.until)}/>}
+  <div className="row intro"><p>{m.desc}</p>{!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
+  {barUntil!=null&&<Timebar key={barUntil} end={deadline(r,barUntil)}/>}
   {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
-  {(sort||m.kind==='peek')&&<div className="order">{order.map((o,i)=>{
+  {(sort||m.kind==='peek')&&<div className={m.previewUntil?'order botPreview':'order'}>{order.map((o,i)=>{
    const k=m.cards![o]
    return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,r.revive)}{r.revealed?.some(x=>x.at===o)&&<small> · Face up</small>}</strong>
    {sort&&!m.readOnly&&<div className="move"><button aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
@@ -258,7 +259,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   {(asking||recover)&&<div className="findCard"><Search size={19}/><input type="search" aria-label="Search cards" placeholder="Search cards" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>}
   {(asking||recover)&&!options.length&&<p role="status">No matching cards.</p>}
   <div className={'options '+(targets?'targets':options.length>4?'many':'')+(recover?' recoveryOptions':'')}>
-  {options.map((o,i)=>m.kind==='steal'||m.kind==='duel'?
+  {!(m.previewUntil&&m.kind==='peek')&&options.map((o,i)=>m.kind==='steal'||m.kind==='duel'?
    <PickerSlot key={o.v} option={o} kind={m.kind} busy={locked} choose={choose}/>:
    <button key={o.v} data-cue={o.v==='pass'?'pass':undefined} aria-label={o.dog===undefined?o.label+(o.quantity?' · '+o.quantity+' available':''):undefined}
     aria-pressed={m.select?picked.includes(o.v):undefined} disabled={locked||!!m.select&&picked.length>=m.select&&!picked.includes(o.v)} onClick={()=>pickOption(o)} className={'option '+(o.v==='die'?'die':i===0&&m.options.length<=2?'gold':'')}>

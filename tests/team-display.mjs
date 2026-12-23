@@ -96,6 +96,26 @@ test('A team prompt separates the assigned decision from watching, reaction and 
  assert.match(text(render(Board,next)),/You control · Next Pup 4/)
 })
 
+test('An Ultra teammate sees a preview bar and the planned order without a decision clock or controls',()=>{
+ const {r,show,deal,play}=opponents(2)
+ deal(0,'see')
+ play(0)
+ r.players[0].bot=true
+ r.botTier=3
+ const v=show(2)
+ const decision=prompt=>render(Board,{...v,prompt,untimed:false}).split('class="decision"')[1]
+ const peek=decision(v.prompt)
+ assert.match(peek,/class="timebar"/)
+ assert.doesNotMatch(peek,/class="clock|Got it/)
+ assert.equal(count(peek,'class="orderline"'),3)
+ const order=decision({...v.prompt,kind:'order',options:[],cards:['attack','skip'],draft:{revision:0,order:[1,0]}})
+ assert.match(text(order),/1Skip2Attack/)
+ assert.doesNotMatch(order,/Move card|Confirm order/)
+ const normal=decision({...v.prompt,previewUntil:undefined})
+ assert.match(normal,/class="clock/)
+ assert.doesNotMatch(normal,/class="timebar"/)
+})
+
 test('A takeover watcher sees the interceptor, never controls the claim or confuses the saver with the controller',()=>{
  const {show,id}=opponents(3)
  const prompt={kind:'claim',title:'Take over?',desc:'Pup 1 used a save.',until:3000,

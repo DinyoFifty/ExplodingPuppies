@@ -982,10 +982,18 @@ function visiblePrompt(r:Room,p:Seat,team:boolean,controls:boolean):Prompt|null{
   return claim
  }
  if(j.who!==p.id)return null
- const m=prompt(r,acting(r,j))
+ const actor=acting(r,j),m=prompt(r,actor)
  if(!m)return null
  if(!controls)m.readOnly=true
- const draft=j.draft??initialDraft(m)
+ const until=!controls&&teamPreviewUntil(r,actor)
+ if(until)m.previewUntil=until
+ let draft=j.draft
+ if(until&&j.type==='order'){
+  // Show the same permutation autoAnswer will use, without editing the pile or a saved draft.
+  draft??={revision:0,order:arrange(actor,j.seq!,r.debt)}
+  m.desc='Your team’s order, next draw first.'+(j.k==='share'?' '+shareWith(r,actor).name+' will see this order.':'')
+ }
+ draft??=initialDraft(m)
  if(draft)m.draft=draft
  if(j.type==='peek'&&j.k!=='share')m.desc='Only your team can see this. The next draw is first.'
  if(j.type==='heck'&&!p.claim)m.desc='Only your team can see the bottom card. Take it or put it on top. Either choice ends one turn.'
@@ -1547,12 +1555,33 @@ export function shiftClocks(r:Room,ms:number){
 }
 // Human choices and automatic passes keep their own deadlines. This gate
 // applies only to AI work, including a bot answering a pending prompt.
+function botStart(r:Room,team?:Team){
+ return Math.max(r.time,team?.botSince??r.time)
+}
 function botAge(r:Room,p:Seat,now:number){
- const since=r.teams?.find(t=>t.id===p.id)?.botSince
- return now-Math.max(r.time,since??r.time)
+ return now-botStart(r,r.teams?.find(t=>t.id===p.id))
+}
+// Only slow private information a human teammate can actually see. Reuse
+// the move clock so polling and reconnects cannot restart a preview.
+function teamPreviewUntil(r:Room,p:Seat){
+ if(r.botTier!==3||!r.teams||!bot(p))return
+ const j=r.queue[0]
+ if(j?.who!==p.id)return
+ let ms:number
+ switch(j.type){
+  case 'peek':case 'order':ms=botPaces[1].move+200*Math.max(0,j.seq!.length-3);break
+  case 'dig':case 'heck':ms=900;break
+  case 'danger':
+   if(p.cursed)return // A blind save can require many consecutive flips.
+   ms=750;break
+  default:return
+ }
+ const team=r.teams.find(t=>t.id===p.id)
+ if(team&&availableMembers(r,team).some(member=>!bot(member)))return botStart(r,team)+ms
 }
 function botReady(r:Room,p:Seat,now:number,kind:'move'|'response',humanResponding=false){
  if(r.log.some(note=>(note.revealUntil??0)>now)&&r.players.some(p=>!bot(p)))return false
+ if(kind==='move'&&now<(teamPreviewUntil(r,p)??0))return false
  // A queued NOW play can interrupt at any speed. Only a live human response needs the normal delay.
  const pace=humanResponding?botPaces[0]:botPace(r)
  return botAge(r,p,now)>=pace[kind]
@@ -1607,7 +1636,8 @@ export function tick(r:Room,now:number){
     if(!j)draw(r,p)
     else{
      const m=prompt(r,p)
-     if(j.draft||m?.select||m?.kind==='batDiscard')autoAnswer(r,p,now)
+     const previewedOrder=m?.kind==='order'&&teamPreviewUntil(r,p)
+     if(j.draft||m?.select||m?.kind==='batDiscard'||previewedOrder)autoAnswer(r,p,now)
      else if(m?.kind==='order')respond(r,p,'',m.cards!.map((_,i)=>i),now)
      else if(m?.kind==='insert')respond(r,p,'random',[],now)
      else if(m?.options.length){

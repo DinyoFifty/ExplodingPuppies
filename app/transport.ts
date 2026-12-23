@@ -277,6 +277,7 @@ export function validView(v:View){
     !m.options.every(o=>o&&(o.quantity==null||count(o.quantity)&&o.quantity>0)&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
     m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))||
     m.readOnly!==undefined&&(m.readOnly!==true||!v.turnSeats||v.me===v.focus)||
+    m.previewUntil!=null&&(!m.readOnly||!count(m.previewUntil))||
     m.draft!==undefined&&(!v.turnSeats||!validDraft(m,m.draft,v.pile))))return false
  // A stale view must never offer a merger by imitation or put a spent
  // Twins back into play. Requests for a physical card in a hand are fine.
