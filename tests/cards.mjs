@@ -33,7 +33,7 @@ function table(revive=true){
 test('Extra Puppies deals six selected cards at each table size and keeps Twins in preview',()=>{
  assert.deepEqual(extraIds,['reverse2','takeOver','archaeology','flip4','hipBat','plusPlus','twins'])
  for(const id of extraIds){
-  assert.equal(Object.hasOwn(cards,id),id!=='twins')
+  assert(Object.hasOwn(cards,id))
   assert.equal(reactionTypes.includes(id),!['twins','plusPlus'].includes(id))
  }
  for(let n=2;n<=10;n++)for(const revive of [false,true]){

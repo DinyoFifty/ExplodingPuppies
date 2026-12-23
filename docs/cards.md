@@ -2,18 +2,19 @@
 
 Use `game/model.ts` for names and quantities, `game/engine.ts` for visibility
 and `app/artwork.ts` for printed faces and backs.
-The project owner supplied 46 fronts and two backs. Six additional fronts use
+The project owner supplied 46 fronts and two backs. Seven additional fronts use
 original dog illustrations generated from the owner’s directions and references.
 See the [copyright notice](../LICENSE) for the scope of use.
 
 ## What can appear
 
-There are 51 registered IDs. A five-seat deal with all packs, revivals, the
-optional curse and all six playable Extra Puppies has 47 distinct deck IDs. The two mat cards, the face-up state
-and a compatibility ID account for the rest. Smaller rooms and switches change
+There are 52 registered IDs. A five-seat deal with all packs, revivals, the
+optional curse and all six released Extra Puppies has 47 distinct deck IDs.
+Twins has a registered front and remains disabled in production. The two
+mat cards, the face-up state and a compatibility ID account for the rest. Smaller rooms and switches change
 the pool. The row and column numbers below refer to the earlier inventory.
 
-The 51 game keys use 50 base faces. The face-up key `up` displays the same
+The 52 game keys use 51 base faces. The face-up key `up` displays the same
 `implode.webp` as the first draw, with an orientation marker. The three
 Exploding Puppy prints are `boom.webp` (lab), `boom-house.webp` and
 `boom-car.webp`. A match selects its starting scene. Repeated hazards in
@@ -73,6 +74,7 @@ rows. These are cosmetic variants. They do not encode hidden card IDs.
 | Extra | Extra Puppies | `flip4` | Flip 4 | 1 to 4 |
 | Extra | Extra Puppies | `hipBat` | Hip Bat | 1 to 3 |
 | Extra | Extra Puppies | `plusPlus` | Plus Plus | 1 to 2 |
+| Extra | Extra Puppies | `twins` | Twins | Preview in production, 0 to 3 in enabled deals |
 
 Shuffle NOW (`now`) is the only shuffle card. Other effects can also shuffle the deck. Catomic Bomb, Bury and Reveal the Future have
 no active entries and no assets here. Turning off revivals displays
@@ -80,13 +82,14 @@ the regular Defuse illustration and name for `zombie` without changing the deal.
 
 ## Web exports and visibility
 
-The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 52 fronts, two backs and card guide.
+The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 53 fronts, two backs and card guide.
 
 ImageMagick exported the original 500 × 700 WebP images at quality 89, method 6, with
 metadata stripped. Attack and Zombie Defuse had their outer black padding
-trimmed before scaling. The six new 500 × 700 WebP fronts use quality 88.
+trimmed before scaling. The seven new 500 × 700 WebP fronts use quality 88.
 They follow Potluck’s frame, emblem and margins. The title starts at about
-(128, 49) and the illustration panel at (45, 153). Keep all 54 card images in the hash list.
+(128, 49) and the illustration panel at (45, 153). Keep all 55 card images in the hash list.
+The Twins front uses an original conjoined-puppy illustration with the reference title and emblem. Hidden Twins use the regular blue back.
 The guide and game use the same prints. Small hand and discard cards add a
 readable caption. The image retry and offline recovery paths remain shared.
 

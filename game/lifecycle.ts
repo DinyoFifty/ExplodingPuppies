@@ -1,7 +1,8 @@
 import type {GameDatabase} from './database.ts'
 import {boundEvents,checkHandIds} from './integrity.ts'
 import {entities,type Entity,type Team} from './entities.ts'
-import {enhancedCard,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
+import {spentTwins,twinsTargets} from './twins.ts'
+import {enhancedCard,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
 import {view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
@@ -13,9 +14,31 @@ export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|
  console.info('room',JSON.stringify({event,at:now}))
 }
 const jobs=new Set('batDiscard claim recover block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
-const card=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
+const registered=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
+const beforeTwins=(k:string)=>k!=='twins'&&registered(k)
+// A newer deal may be stored while a build with Twins disabled is running.
+// Validate the saved format here and enforce the release flag at dispatch.
+const cardCheck=(r:Room)=>Number.isSafeInteger(r.deckVersion)&&r.deckVersion!>=13?registered:beforeTwins
 const strings=(list:unknown)=>Array.isArray(list)&&list.every(x=>typeof x==='string')
-function validPrompt(j:Room['queue'][number],players:Entity[],owners:Set<string>){
+type Job=Room['queue'][number]
+function validTwinsPrompt(r:Room,j:Job){
+ const picks=j.twins,needed=j.enhanced?2:1
+ if(!picks||!strings(picks)||new Set(picks).size!==picks.length)return false
+ if(j.type==='block'){
+  // A cursed responder may be resolving a save or may already have died.
+  // Live targets and hazards are checked again once all responses finish.
+  const solos=new Set(entities(r).filter(p=>!('members' in p)).map(p=>p.id))
+  return !!j.pass&&spentTwins(r,j)&&solos.delete(j.who)&&picks.length===needed&&
+   j.aim===picks[0]&&picks.every(id=>solos.has(id))
+ }
+ if(j.type!=='target'||j.v!=='twins'||picks.length>=needed||j.aim!==undefined||j.ids?.length!==needed||j.as!==undefined)return false
+ const eligible=twinsTargets(r,j.who,!!j.enhanced)
+ if(!eligible.length||!picks.every(id=>eligible.some(p=>p.id===id)))return false
+ const hand=r.players.find(p=>p.id===j.who)!.hand
+ const held=j.ids.map(id=>String(Number(id))===id?hand[Number(id)]?.k:undefined)
+ return held.includes('twins')&&(!j.enhanced||held.includes('plusPlus'))
+}
+function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeof registered){
  if(!jobs.has(j.type)||!owners.has(j.who)||j.to&&!owners.has(j.to)||j.aim&&!owners.has(j.aim))return false
  if(j.controller!==undefined){
   const owner=players.find(p=>p.id===j.who)
@@ -25,9 +48,14 @@ function validPrompt(j:Room['queue'][number],players:Entity[],owners:Set<string>
    (j.until!=null&&!Number.isFinite(j.until))||(j.v!=null&&typeof j.v!=='string')||
    [j.pass,j.eligible,j.seen,j.ids].some(list=>list!=null&&!strings(list))||
    (j.auto!=null&&(typeof j.auto!=='object'||!Object.values(j.auto).every(Number.isFinite))))return false
- if(j.enhanced!=null&&(typeof j.enhanced!=='boolean'||j.enhanced&&(!j.k||!plusEffects[j.k]||
-   j.type==='block'&&enhancedCard(j.seq??[])!==j.k)))return false
+ if(r.teams||j.k==='twins'){
+  for(const ids of [j.pass,j.eligible,j.seen,Object.keys(j.auto??{})])if(ids?.some(id=>!owners.has(id)))return false
+ }
  if(j.cloneOK!=null&&typeof j.cloneOK!=='boolean')return false
+ if(j.enhanced!=null&&typeof j.enhanced!=='boolean')return false
+ if(j.k==='twins')return validTwinsPrompt(r,j)
+ if(j.twins!==undefined||j.type==='target'&&j.v==='twins')return false
+ if(j.enhanced&&(!j.k||!plusEffects[j.k]||j.type==='block'&&enhancedCard(j.seq??[])!==j.k))return false
  switch(j.type){
   case 'claim':return !!j.pass&&(j.k==='defuse'||j.k==='zombie')
   case 'batDiscard':return j.k==='hipBat'
@@ -49,9 +77,9 @@ function validPrompt(j:Room['queue'][number],players:Entity[],owners:Set<string>
 // belong in a team's saved state.
 const teamFields=new Set<string>([
  'id','members','activeMember','rotationIndex','hand','layout','layoutVersion','protection',
- 'dead','cause','outTurn','cursed','curseUntilDraw','barking','hipBat','claim'
+ 'dead','cause','outTurn','cursed','curseUntilDraw','barking','extraBarking','hipBat','claim','inheritedClaims'
 ] satisfies (keyof Team)[])
-function validSharedHand(t:Team){
+function validSharedHand(t:Team,card:typeof registered){
  if(!Array.isArray(t.hand)||!t.hand.every(c=>typeof c.id==='string'&&c.id&&card(c.k)&&(c.mark===undefined||typeof c.mark==='boolean'))||
    !Array.isArray(t.protection)||!t.protection.every(card)||!strings(t.layout)||
    !Number.isSafeInteger(t.layoutVersion)||t.layoutVersion<0)return false
@@ -59,7 +87,7 @@ function validSharedHand(t:Team){
  const held=new Set(t.hand.map(c=>c.id))
  return !t.layout.length||t.layout.length===t.hand.length&&t.layout.every(id=>held.delete(id))
 }
-function validTeams(r:Room,seats:Set<string>){
+function validTeams(r:Room,seats:Set<string>,card:typeof registered){
  const teams=r.teams
  if(!Array.isArray(teams)||!teams.length||teams.length*2>seats.size||r.phase==='lobby'||!r.match)return false
  const remaining=new Set(seats),ids=new Set<string>()
@@ -69,46 +97,72 @@ function validTeams(r:Room,seats:Set<string>){
     !t.members.includes(t.activeMember)||!Number.isSafeInteger(t.rotationIndex)||
     t.rotationIndex<0||t.rotationIndex>=t.members.length)return false
   ids.add(t.id)
-  if(!validSharedHand(t)||typeof t.dead!=='boolean'||t.cause!==null&&!card(t.cause)||
-    [t.cursed,t.curseUntilDraw,t.barking].some(x=>x!==undefined&&typeof x!=='boolean')||
+  if(!validSharedHand(t,card)||typeof t.dead!=='boolean'||t.cause!==null&&!card(t.cause)||
+    [t.cursed,t.curseUntilDraw,t.barking,t.extraBarking].some(x=>x!==undefined&&typeof x!=='boolean')||
+    t.extraBarking&&!t.barking||
     t.outTurn!==undefined&&(!Number.isSafeInteger(t.outTurn)||t.outTurn<0))return false
  }
  // Empty seat defaults must never turn into a second hand or status store.
- return r.players.every(p=>!('members' in p)&&!('protection' in p)&&(remaining.has(p.id)||
+ return r.players.every(p=>!('members' in p)&&!('protection' in p)&&!('inheritedClaims' in p)&&!('extraBarking' in p)&&(remaining.has(p.id)||
   !p.hand.length&&p.dead===false&&p.cause===null&&
   [p.layout,p.tower,p.claim,p.cursed,p.curseUntilDraw,p.barking,p.hipBat,p.outTurn].every(x=>x===undefined)))
 }
 function validOwnership(r:Room){
+ const card=cardCheck(r)
  const seats=new Set(r.players.map(p=>p.id))
  if(seats.size!==r.players.length||new Set(r.players.map(p=>p.guest)).size!==r.players.length||
    !seats.has(r.host)||!r.players.some(p=>p.id===r.host&&!p.bot&&!p.away))return false
- if(r.teams!==undefined&&!validTeams(r,seats))return false
+ if(r.teams!==undefined&&!validTeams(r,seats,card))return false
  const players=entities(r)
  const owners=r.teams?new Set(players.map(p=>p.id)):seats
+ if((r.retiredBoom!==undefined||r.teams&&(r.deckVersion??0)>=13)&&r.retiredBoom!==seats.size-owners.size)return false
+ if((r.deckVersion??0)>=13&&r.phase!=='lobby'){
+  // The starting roster fixes supply. Neither a merger nor a refill can
+  // create a new copy. Quick Game and Tower never set Extra Puppies aside.
+  const extras=r.extraPuppies
+  const dealt=extras?.enabled&&!extras.excluded.includes('twins')?extraCards.twins.copies(seats.size):0
+  const spent=r.discard.filter(k=>k==='twins').length
+  const held=players.reduce((n,p)=>n+p.hand.filter(c=>c.k==='twins').length,0)
+  if(r.choices.includes('twins')!==!!dealt||spent+held+r.deck.filter(k=>k==='twins').length!==dealt||
+    r.stash?.includes('twins')||r.teams?.some(t=>t.protection.includes('twins'))||
+    spent<(r.teams?.length??0)+r.queue.filter(j=>j.type==='block'&&j.k==='twins').length)return false
+ }
  if(r.phase==='play'&&!owners.has(r.active))return false
- if(!players.every(p=>(p.hipBat==null||!p.dead&&Number.isSafeInteger(p.hipBat)&&p.hipBat>0)&&
-   (!p.claim||owners.has(p.claim.by)&&card(p.claim.card)&&(p.claim.remaining==null||[1,2].includes(p.claim.remaining)))))return false
- if(!r.queue.every(j=>validPrompt(j,players,owners))||
+ const validClaim=(c:NonNullable<Seat['claim']>)=>owners.has(c.by)&&card(c.card)&&(c.remaining==null||[1,2].includes(c.remaining))
+ if(!players.every(p=>p.cause!=='twins'&&(p.hipBat==null||!p.dead&&Number.isSafeInteger(p.hipBat)&&p.hipBat>0)&&
+   (!p.claim||validClaim(p.claim))))return false
+ if(!r.queue.every(j=>validPrompt(r,j,players,owners,card))||
    (r.shuffles&&!r.shuffles.every(q=>owners.has(q.who)&&typeof q.cardId==='string'&&
+    (q.controller===undefined||r.teams?.some(t=>t.id===q.who&&t.members.includes(q.controller!)))&&
     (q.plusId==null||typeof q.plusId==='string'&&!!q.plusId&&!!plusEffects[q.kind??'now']))))return false
  if(r.teams){
-  for(const j of r.queue){
-   for(const ids of [j.pass,j.eligible,j.seen,Object.keys(j.auto??{})])if(ids?.some(id=>!owners.has(id)))return false
+  for(const t of r.teams){
+   if(t.inheritedClaims===undefined)continue
+   const members=new Set(t.members)
+   if(t.claim||!Array.isArray(t.inheritedClaims)||!t.inheritedClaims.length||
+     !t.inheritedClaims.every(c=>members.delete(c.target)&&validClaim(c)))return false
   }
-  // Only one queued play per entity. Stale IDs may expire in drain, but
-  // an ID still held by another entity must never authorize a queued play.
-  const queued=new Set<string>()
-  for(const q of r.shuffles??[]){
-   if(queued.has(q.who)||q.target!==undefined&&!owners.has(q.target)||
-     players.some(p=>p.id!==q.who&&p.hand.some(c=>c.id===q.cardId||q.plusId!==undefined&&c.id===q.plusId)))return false
-   queued.add(q.who)
+  // A merge can preserve one reservation per original member. A card ID
+  // can belong to only one reservation, including a queued Plus Plus.
+  const requests=r.shuffles??[],queued=new Set<string>(),reserved=new Set<string>()
+  for(const q of requests){
+   const controller=q.controller??q.who
+   if(queued.has(controller)||q.target!==undefined&&!owners.has(q.target)||
+     !q.controller&&requests.some(other=>other.who===q.who&&other.controller!==undefined))return false
+   queued.add(controller)
+   for(const id of [q.cardId,q.plusId]){
+    if(id===undefined)continue
+    if(!id||reserved.has(id)||players.some(p=>p.id!==q.who&&p.hand.some(c=>c.id===id)))return false
+    reserved.add(id)
+   }
   }
  }
  return true
 }
 export function serializeRoom(r:Room){
+ if(((r.deckVersion??0)>=13||r.teams!==undefined||r.retiredBoom!==undefined||r.queue.some(j=>j.k==='twins'||j.twins!==undefined))&&
+   !validOwnership(r))throw Error('Invalid team ownership')
  if(r.teams!==undefined){
-  if(!validOwnership(r))throw Error('Invalid team ownership')
   // JSON would silently duplicate aliased piles, including face-only cards
   // that have no hand IDs to check.
   const piles=r.teams.flatMap(t=>[t.hand,t.layout,t.protection])
@@ -122,6 +176,7 @@ function decode(value:string|null,code:string){
  if(!value)return
  try{
   const r=JSON.parse(value) as Room
+  const card=cardCheck(r)
   if(r.schemaVersion==null||r.schemaVersion===0){
    r.schemaVersion=roomSchema
    r.palette??=paletteFor(code)

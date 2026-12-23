@@ -244,13 +244,12 @@ function Switch({name,hint,on,disabled,click,children,saving}:{saving:boolean;na
  return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled} aria-describedby={description} onClick={disabled?undefined:click} disabled={disabled&&!saving}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={on?'on':''}></i></button>
 }
-// Only Twins remains a preview. The six playable rows use the in-game fronts.
 function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;locked:boolean;saving:boolean}){
  const enabled=!!r.extraPuppies?.enabled
  const rows=extraPreview(r.extraPuppies,r.players.length)
  const eligible=rows.filter(row=>row.eligible)
  const all=eligible.every(row=>row.selected)
- const total=rows.reduce((sum,row)=>sum+(row.id==='twins'?0:row.quantity),0)
+ const total=rows.reduce((sum,row)=>sum+(row.preview?0:row.quantity),0)
  const set=(on:boolean,target?:ExtraId|'all')=>send({action:'extraPuppies',v:on?'on':'off',target})
  return <>
   <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} disabled={locked} saving={saving} click={()=>set(!enabled)}>
@@ -264,13 +263,13 @@ function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;loc
     </span>
     <button className="pill" disabled={locked&&!saving} aria-disabled={locked} onClick={locked?undefined:()=>set(!all,'all')}>{all?'Exclude All':'Include All'}</button>
    </div>
-   <small>Twins is a preview. Its selection is saved for later.</small>
+   {rows.some(row=>row.preview)&&<small>Twins is a preview. Its selection is saved for later.</small>}
    <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}>
-    {rows.map(({id,eligible,selected,quantity})=>{
+    {rows.map(({id,eligible,selected,quantity,preview})=>{
      const card=extraCards[id]
      return <Switch key={id} name={card.name} on={selected} disabled={locked||!eligible} saving={saving&&eligible}
-      click={()=>set(!selected,id)} hint={<><b>{eligible?id==='twins'?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
-      {id==='twins'?<span className="extraBadge" aria-hidden="true"><UsersRound/></span>:<CardArt k={id}/>}
+      click={()=>set(!selected,id)} hint={<><b>{eligible?preview?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
+      <CardArt k={id}/>
      </Switch>
     })}
    </div>

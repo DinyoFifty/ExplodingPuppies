@@ -1,5 +1,6 @@
+import {mergeTwins,twinsTargets} from './twins.ts'
 import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts'
-import {accessFor,twinsEnabled,type Team} from './entities.ts'
+import {accessFor,actorFor,actors,displaySeat,entityFor,twinsEnabled,type Team} from './entities.ts'
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,recoverable,removeDiscard} from './pile.ts'
@@ -9,26 +10,26 @@ import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactio
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 // One ordered queue for the table. The owner is an entity, an explicit
 // controller is an individual member of that entity.
-type Job={type:string;enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
+type Job={type:string;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
 // Keep the original shuffles field so paused rooms can resume queued NOW plays.
-type NowRequest={plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
-export type Room=Table&{teams?:Team[];exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
+type NowRequest={controller?:string;plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
+export type Room=Table&{teams?:Team[];retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
 export class Invalid extends Error {}
 export function check(value:unknown, why:string): asserts value {if(!value) throw new Invalid(why)}
 export function checkRoomEnabled(r:Room){
- check(r.teams===undefined||twinsEnabled,'Twins is disabled for this room.')
+ check(twinsEnabled||r.teams===undefined&&(r.deckVersion??0)<13,'Twins is disabled for this room.')
 }
 const rand=(n:number)=>Math.floor(crypto.getRandomValues(new Uint32Array(1))[0]/4294967296*n)
 const pick=<T,>(a:T[]):T=>a[rand(a.length)]
 export const id=()=>crypto.randomUUID()
 export const roomCode=()=>Array.from({length:7},()=>pick([...'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'])).join('')
 function mix<T>(a:T[]){for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
-const seat=(r:Room,s:string)=>r.players.find(p=>p.id===s)!
-const live=(r:Room)=>r.players.filter(p=>!p.dead)
-const dead=(r:Room)=>r.players.filter(p=>p.dead)
+const seat=(r:Room,s:string)=>actors(r).find(p=>p.id===s)!
+const live=(r:Room)=>actors(r).filter(p=>!p.dead)
+const dead=(r:Room)=>actors(r).filter(p=>p.dead)
 const has=(p:Seat,k:Key)=>p.hand.some(c=>c.k===k)
 const bot=(p:Seat)=>p.bot||p.away
-const wild=(r:Room)=>!r.players.some(p=>has(p,'god'))&&!r.deck.includes('god')
+const wild=(r:Room)=>!actors(r).some(p=>has(p,'god'))&&!r.deck.includes('god')
 const job=(type:string,who:string,more:Partial<Job>={}):Job=>({type,who,...more})
 const push=(r:Room,...jobs:Job[])=>r.queue.unshift(...jobs)
 const top=(r:Room)=>r.discard.at(-1)
@@ -92,8 +93,8 @@ function start(r:Room,now:number){
  for(const k of Object.keys(pool) as Key[]) for(let j=0;j<pool[k]!;j++)pile.push(k)
  pile.push(...saves)
  mix(pile)
- // The six hidden cards belong to the Tower, never to a player's hand. Keep
- // both barking cards, the Tower and the only Streaking Puppy in circulation.
+ // The six hidden cards belong to the Tower. Keep the protected faces,
+ // including all Extra Puppies, in circulation.
  if(pool.tower){
    r.stash=[]
    for(let i=pile.length-1;i>=0&&r.stash.length<towerSize;i--){
@@ -123,9 +124,9 @@ function start(r:Room,now:number){
  log(r,seat(r,r.active).name+' goes first. '+total+' hazards in the pile.')
 }
 function next(r:Room,direction=r.direction){
- const i=r.players.findIndex(p=>p.id===r.active)
- for(let j=1;j<=r.players.length;j++){
-  const p=r.players[(i+j*direction+r.players.length)%r.players.length]
+ const order=actors(r),i=order.findIndex(p=>p.id===r.active)
+ for(let j=1;j<=order.length;j++){
+  const p=order[(i+j*direction+order.length)%order.length]
   if(!p.dead)return p.id
  }
  return ''
@@ -176,7 +177,7 @@ function finish(r:Room,winner?:Seat){
  log(r,winner?winner.name+' is the last pup standing!':'No cards left to draw. The round ends in a tie.')
 }
 function kill(r:Room,p:Seat,k:Key){
- for(const q of r.players)if(q.claim&&(q===p||q.claim.by===p.id)){
+ for(const q of actors(r))if(q.claim&&(q===p||q.claim.by===p.id)){
    releaseClaim(r,q)
    log(r,'The claim on '+q.name+'’s next draw expired.','take')
  }
@@ -232,6 +233,14 @@ function liftCurse(r:Room,p:Seat){
 }
 function get(r:Room,p:Seat,k:Key,draw=false,interceptedFrom?:string,silent=false){
  if(draw)p.draws++
+ // Intercepted draws pay the drawing seat's turn. A private hand transfer
+ // is not a draw and still follows its own card's rules.
+ if(k==='twins'&&(draw||interceptedFrom)&&r.teams?.some(t=>t.id===p.id)){
+   discard(r,k)
+   if(draw)liftCurse(r,p)
+   log(r,p.name+' discarded Twins because the team is already formed.',k)
+   return
+ }
  if(k==='implode'){log(r,p.name+' found the Imploding Puppy.','implode');push(r,job('insert',p.id,{k:'up',to:interceptedFrom,lift:draw&&p.cursed||undefined}));return}
  if(k==='up'){kill(r,p,k);return}
  p.hand.push({k})
@@ -253,10 +262,13 @@ function shuffle(r:Room){
 }
 function refill(r:Room){
  if(r.deck.length)return true
- if(!r.discard.length){finish(r);return false}
+ // Every spent Twins stays in discard, even after a Nope or a blind loss.
+ const available=r.discard.filter(k=>k!=='twins')
+ if(!available.length){finish(r);return false}
  const before=inventory(r)
  delete r.exposed;delete r.archaeologyClones
- r.deck=r.discard.splice(0)
+ r.deck=available
+ r.discard=r.discard.filter(k=>k==='twins')
  shuffle(r)
  assertInventory(r,before)
  log(r,'The empty draw pile was refilled from the discard pile.')
@@ -296,7 +308,7 @@ function recordSteal(r:Room,by:Seat,from:Seat,kind:Steal['kind'],card:Key,result
  if(r.steals.length>128)r.steals.length=128
 }
 function logTower(r:Room,by:Seat,from:Seat){
- log(r,by.name+' took a card from '+from.name+'’s Tower. '+from.tower+' left.','tower')
+ log(r,by.name+' took a card from '+from.name+'’s Tower. '+(from.tower??0)+' left.','tower')
 }
 function steal(r:Room,source:Seat,to:Seat,i:number,kind:Steal['kind']|'favor'|'feed'){
  const k=source.hand.splice(i,1)[0].k
@@ -320,21 +332,23 @@ const rivals=(r:Room,p:Seat)=>live(r).filter(q=>q!==p&&(q.hand.length||q.tower))
 function usable(r:Room,p:Seat,k?:Key):boolean{
  if(!k||k.startsWith('dog')||['god','clone','up','boom','implode','devil','zombie','defuse','feral','watch','streak','nope'].includes(k))return false
  if(k==='takeOver'||k==='plusPlus')return false
+ if(k==='twins')return twinsEnabled&&r.choices.includes(k)&&!r.teams?.some(t=>t.id===p.id)&&
+   (live(r).length===2||twinsTargets(r,p.id,false).length>0)
  if(k==='archaeology')return recoverable(r).size>0
  if(k==='flip4')return r.deck.length>0
  if(['feed','haunt','grave'].includes(k))return r.revive&&!!dead(r).length
  if(k==='curse')return !!r.curse&&live(r).some(q=>q!==p&&!q.cursed)
  if(k==='arm')return wild(r)
- if(k==='take')return r.players.some(q=>validTarget('take',p.id,q,q.hand.length))
+ if(k==='take')return actors(r).some(q=>validTarget('take',p.id,q,q.hand.length))
  if(['heck','see','see5','share','alter','alterNow','alter5','dig','swap'].includes(k))return !!r.deck.length
- if(k==='tower')return !!r.stash?.length&&!r.players.some(q=>q.tower!=null)
+ if(k==='tower')return !!r.stash?.length&&!actors(r).some(q=>q.tower!=null)
  if(k==='mark')return rivals(r,p).some(q=>q.hand.length)
  if(k==='favor')return !!rivals(r,p).length
  return true
 }
 // Check timing on the physical Clone before looking at the copied effect.
 const onTurn=(r:Room,p:Seat)=>!p.dead&&p.id===r.active
-const copyable=(k?:Key)=>k!=='tower'&&k!=='bark'
+const copyable=(k?:Key)=>k!=='tower'&&k!=='bark'&&k!=='twins'
 function godOptions(r:Room,p:Seat){return r.choices.filter(k=>copyable(k)&&usable(r,p,k))}
 function legal(r:Room,p:Seat,k:Key){
  if(r.phase!=='play'||r.queue.length||(p.dead&&!r.revive))return false
@@ -374,7 +388,7 @@ function playBark(r:Room,p:Seat,aim?:string){
  log(r,p.name+' triggered both Barking Puppies on '+rival.name+'!','bark').revealUntil=0
  push(r,job('danger',rival.id,{k:'bark'}))
 }
-function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string){
+function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string,selected:string[]=[]){
  check(Array.isArray(slots)&&slots.length>0&&slots.length<=3&&new Set(slots).size===slots.length&&slots.every(i=>Number.isInteger(i)&&p.hand[i]),'Select cards from your hand.')
  const ks=stackOrder(p.hand,slots,top(r)).map(i=>p.hand[i].k)
  const boosted=enhancedCard(ks)
@@ -397,22 +411,43 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string){
  }else{
   check(onTurn(r,p)&&match(ks,r.combos)&&rivals(r,p).length,'Choose a matching pair or triple and a rival with cards.')
  }
+ let twins:string[]|undefined
  const needs=targetKind(k,count)
- if(needs){
+ if(k==='twins'){
+   check(!as&&ks.includes('twins'),'A physical Twins card is required.')
+   if(live(r).length===2){
+    check(!boosted&&aim===undefined&&!selected.length,'Twins can only be discarded now.')
+    p.hand.splice(slots[0],1)
+    discard(r,k)
+    cue(r,p.id,'discard','play',k)
+    log(r,p.name+' discarded Twins.',k)
+    return
+   }
+   const eligible=twinsTargets(r,p.id,!!boosted)
+   twins=aim===undefined?selected:[...selected,aim]
+   const required=boosted?2:1
+   check(eligible.length>=required&&twins.length<=required&&new Set(twins).size===twins.length&&
+    twins.every(id=>eligible.some(q=>q.id===id)),'Choose eligible living solo players for Twins.')
+   if(twins.length<required){
+    push(r,job('target',p.id,{k,v:k,twins,ids:slots.map(String),enhanced:!!boosted}))
+    return
+   }
+   aim=twins[0]
+ }else if(needs){
   if(!aim){
    // Bots and clients that didn't preselect a target must still declare it
    // before anybody spends a Nope. No card has been spent yet.
    push(r,job('target',p.id,{k,v:needs,ids:slots.map(String),as}))
    return
   }
-  check(r.players.some(q=>q.id===aim&&validTarget(needs,p.id,q,q.hand.length)),'Choose an eligible player.')
+  check(actors(r).some(q=>q.id===aim&&validTarget(needs,p.id,q,q.hand.length)),'Choose an eligible player.')
  }else {
    if(boosted)check(!aim,'This play has no selectable target.')
    aim=k==='reverse2'?next(r,-r.direction):k==='attack'||k==='haunt'?next(r):undefined
  }
  slots.slice().sort((a,b)=>b-a).forEach(i=>p.hand.splice(i,1))
  const reserve=!boosted&&count===1&&k==='take'&&ks[0]!=='god'
- const discardAt=reserve?r.discard.length:undefined
+ const discardAt=reserve||k==='twins'?r.discard.length:undefined
  // A discarded hidden bomb goes into the explosion decision, not both piles.
  if(k==='archaeology'&&ks[0]==='clone'&&count===1)(r.archaeologyClones??=[]).push(r.discard.length)
  ks.forEach(x=>{if(x!=='boom')discard(r,x)});p.played+=ks.length
@@ -421,8 +456,9 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string){
  if(p.id===r.active)r.playedTurn++
  const kind=count===3?'Three of a Kind':'Two of a Kind'
  const action=boosted?'Plus Plus + '+label(k,r.revive):count>1?kind+' ('+ks.map(x=>label(x,r.revive)).join(' + ')+')':(ks[0]!==k?title(ks[0])+' as ':'')+label(k,r.revive)
- log(r,p.name+' played '+action+(aim?' on '+seat(r,aim).name:'')+'.',ks.at(-1))
- push(r,job('block',p.id,{k,n:0,to:p.id,pass:[],v:action,seq:ks,aim,discardAt,enhanced:!!boosted}))
+ const names=twins?.map(id=>seat(r,id).name).join(' and ')??(aim?seat(r,aim).name:'')
+ log(r,p.name+' played '+action+(names?' on '+names:'')+'.',ks.at(-1))
+ push(r,job('block',p.id,{k,n:0,to:p.id,pass:[],v:action,seq:ks,aim,discardAt,enhanced:!!boosted,...(twins&&{twins})}))
  // Losing a Streaking Puppy or discarding a held hazard is never countered by Nope.
  if(ks.includes('boom'))push(r,job('danger',p.id,{k:'boom'}))
  hazards(r,p)
@@ -443,6 +479,13 @@ function resolve(r:Room,j:Job){
  }
  if(k==='watch'&&j.seq?.length===1){r.queue[0]?.seen?.push(p.id);return}
  if(p.dead&&!isQueuedAction(k))return
+ if(k==='twins'){
+   check(twinsEnabled&&j.twins&&j.twins.length===(j.enhanced?2:1),'Invalid Twins selection.')
+   const names=[p.name,...j.twins.map(key=>seat(r,key).name)]
+   if(mergeTwins(r,j,rand,id()))log(r,names.join(' + ')+' formed a team.',k)
+   else log(r,'Twins could no longer form a team. The play ends.',k)
+   return
+ }
  const kind=targetKind(k,j.enhanced?1:j.seq?.length||1)
  if(kind&&j.aim){
    const q=seat(r,j.aim)
@@ -470,12 +513,15 @@ function resolve(r:Room,j:Job){
   case 'personal':
    stackAttack(r,p.id,amount(j,3),k)
    log(r,p.name+' now owes '+r.debt+' turns, including this one.',k);break
-  case 'tower':
-   p.tower=r.stash!.length
+  case 'tower':{
+   const team=r.teams?.find(t=>t.id===p.id)
+   if(team){team.protection=r.stash!;delete r.stash}
+   else p.tower=r.stash!.length
    log(r,p.name+' raised the Tower. The next six steals come from its stash.',k);break
+  }
   case 'potluck':{
-    const start=r.players.indexOf(p),n=r.players.length
-    const order=Array.from({length:n},(_,i)=>r.players[(start+i*r.direction+n)%n])
+    const players=actors(r),start=players.indexOf(p),n=players.length
+    const order=Array.from({length:n},(_,i)=>players[(start+i*r.direction+n)%n])
     push(r,...order.filter(q=>!q.dead&&q.hand.some(c=>c.k!=='god')).map(q=>job('give',q.id,{k,enhanced:j.enhanced})))
     break
   }
@@ -506,15 +552,18 @@ function collect(r:Room,list:Seat[],{k,enhanced}:Job,to?:string){
  push(r,...jobs)
 }
 function targets(r:Room,p:Seat,j:Job){
- return r.players.filter(q=>validTarget(j.v!,p.id,q,q.hand.length))
+ if(j.k==='twins')return twinsTargets(r,p.id,!!j.enhanced).filter(q=>!j.twins?.includes(q.id))
+ return actors(r).filter(q=>validTarget(j.v!,p.id,q,q.hand.length))
 }
 function target(r:Room,p:Seat,to:Seat,j:Job){
- if(to.tower&&r.stash?.length&&['favor','two','three'].includes(j.v!)){
+ const team=r.teams?.find(t=>t.id===to.id)
+ const stash=team?.protection??r.stash
+ if(to.tower&&stash?.length&&['favor','two','three'].includes(j.v!)){
    const kind=j.v,combo=kind==='two'||kind==='three'
-   const total=Math.min(r.stash.length,amount(j))
+   const total=Math.min(stash.length,amount(j))
    for(let i=0;i<total;i++){
-    const card=r.stash.splice(rand(r.stash.length),1)[0]
-    to.tower=r.stash.length
+    const card=stash.splice(rand(stash.length),1)[0]
+    if(!team)to.tower=stash.length
     cue(r,to.id,p.id)
     if(combo)recordSteal(r,p,to,kind,card,'tower')
     else logTower(r,p,to)
@@ -676,7 +725,7 @@ function reactionChoices(r:Room,p:Seat,j:Job){
 function openResponses(r:Room,j:Job,now:number){
  j.eligible=[];j.auto={}
  const kind=(j.n?'nope':j.enhanced?j.k:j.seq?.length===2?'two':j.seq?.length===3?'three':j.k) as ReactionType
- for(const q of r.players){
+ for(const q of actors(r)){
    if(q.id===j.to||(!r.revive&&q.dead))continue
    const mode=q.prefs?.rules[kind]
    if(mode==='never')continue
@@ -690,7 +739,7 @@ function openResponses(r:Room,j:Job,now:number){
 }
 function responders(r:Room,j:Job){
  const except=j.type==='block'?j.to:j.who
- return r.players.filter(q=>q.id!==except&&(r.revive||!q.dead)&&!j.pass?.includes(q.id)&&
+ return actors(r).filter(q=>q.id!==except&&(r.revive||!q.dead)&&!j.pass?.includes(q.id)&&
    (j.eligible?j.eligible.includes(q.id):reactionChoices(r,q,j).length>0))
 }
 function option(v:string,label:string,card?:Key):Option{return {v,label,card}}
@@ -719,7 +768,8 @@ function prompt(r:Room,p:Seat):Prompt|null{
   if(j.type==='claim')return make('Take over placement?',seat(r,j.who).name+' used '+label(j.k!,r.revive)+'. You can take over the secret placement before they confirm.',opts)
   if(j.type==='watch')return make('Watch the placement?',seat(r,j.who).name+' used a '+label('zombie',r.revive)+'.'+(p.cursed?' Try a random card. A miss costs that card.':''),opts)
   const n=j.n||0
-  const desc=seat(r,j.who).name+' played '+displayCards(j.v)+(j.aim?' on '+seat(r,j.aim).name:'')+'.'+(n%2?' It’s currently blocked.':'')
+  const names=j.twins?.map(id=>seat(r,id).name).join(' and ')??(j.aim?seat(r,j.aim).name:'')
+  const desc=seat(r,j.who).name+' played '+displayCards(j.v)+(names?' on '+names:'')+'.'+(n%2?' It’s currently blocked.':'')
   return {...make(opts.length===1?'Pass this play?':n?'Nope the Nope?':'Play a Nope?',desc+(p.cursed?' A blind miss costs one card.':''),opts),passAt:j.auto?.[p.id]}
  }
  if(p.id!==j.who)return null
@@ -735,7 +785,11 @@ function prompt(r:Room,p:Seat):Prompt|null{
      [option('keep',name?'Give to '+name:'Take the card'),option('top','Put on top')],[r.deck.at(-1)!])
  }
  case 'dig':return make('Dig Deeper','Keep this card or draw the second card sight unseen.',[option('keep','Keep this card'),option('second','Draw the second')],[r.deck[0]])
- case 'target':return make(j.v==='two'?'Two of a Kind':j.v==='three'?'Three of a Kind':title(j.k!),
+ case 'target':
+ if(j.k==='twins')return make(j.enhanced?'Plus Plus + Twins':'Twins',
+   j.enhanced?(j.twins?.length?'Choose your second teammate.':'Choose your first teammate.'):'Choose a teammate.',
+   people(targets(r,p,j)),j.enhanced?['plusPlus','twins']:['twins'])
+ return make(j.v==='two'?'Two of a Kind':j.v==='three'?'Three of a Kind':title(j.k!),
  j.v==='feed'?'Who gets the cards?':j.v==='self'?'Who takes the attack?':j.v==='arm'?'Who do you challenge?':'Choose a player.',people(targets(r,p,j)))
  case 'batDiscard':
   return make('Hip Bat','Discard one card before you play or draw. '+p.hipBat+' sequences left, including this one.',
@@ -781,8 +835,8 @@ function prompt(r:Room,p:Seat):Prompt|null{
  return null
 }
 function shareWith(r:Room,p:Seat){
- const n=r.players.length
- return r.revive?r.players[(r.players.indexOf(p)+r.direction+n)%n]:seat(r,next(r))
+ const players=actors(r),n=players.length
+ return r.revive?players[(players.indexOf(p)+r.direction+n)%n]:seat(r,next(r))
 }
 function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  const j=r.queue[0], choice=prompt(r,p)
@@ -867,7 +921,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    break
  case 'dig':remember(r,p,[r.deck[0]]);draw(r,p,v==='second'?1:0);break
  case 'target':
-   if(j.ids)play(r,p,j.ids.map(Number),j.as,v)
+   if(j.ids)play(r,p,j.ids.map(Number),j.as,v,j.twins)
    else target(r,p,seat(r,v),j)
    break
  case 'batDiscard':{
@@ -1003,7 +1057,7 @@ function drain(r:Room,now:number){
      if(!next)return
      const owner=seat(r,next.who),slot=nowSlot(owner,next.cardId,next.kind)
      // Never redirect a queued gift if its recipient was revived.
-     if(next.kind==='feed'&&!r.players.some(q=>q.id===next.target&&q.dead))continue
+     if(next.kind==='feed'&&!actors(r).some(q=>q.id===next.target&&q.dead))continue
      const plus=next.plusId?nowSlot(owner,next.plusId,'plusPlus'):-1
      if(next.plusId&&plus<0)continue
      if(slot>=0&&legal(r,owner,next.kind??'now'))play(r,owner,plus<0?[slot]:[plus,slot],undefined,next.target)
@@ -1148,7 +1202,7 @@ function shouldBlock(r:Room,p:Seat,j:Job){
 function botPlay(r:Room,p:Seat,i:number,target?:string){
  const k=p.hand[i].k
  const plus=p.hand.findIndex(c=>c.k==='plusPlus')
- const boost=plus>=0&&!!plusEffects[k]&&(k!=='skip'||r.debt>1)
+ const boost=plus>=0&&!!plusEffects[k]&&(k!=='skip'||r.debt>1)&&(k!=='twins'||twinsTargets(r,p.id,true).length>0)
  play(r,p,boost?[plus,i]:[i],undefined,target)
 }
 function botTurn(r:Room,p:Seat){
@@ -1172,6 +1226,8 @@ function botTurn(r:Room,p:Seat){
  const as=(i:number)=>p.hand[i].k==='clone'?top(r)!:p.hand[i].k
  const prefer=(...keys:Key[])=>keys.map(k=>slots.find(i=>as(i)===k)).find(i=>i!==undefined)
  const send=(i:number)=>botPlay(r,p,i)
+ const twins=prefer('twins')
+ if(twins!==undefined)return send(twins)
  const counter=prefer('haunt','reverse2','attack','self')
  const dodge=prefer('skip','reverse','super')
  const change=prefer('alter5','alter','alterNow','share','dig','heck','bottom','swap','now','garbage','grave')
@@ -1287,7 +1343,9 @@ export function tick(r:Room,now:number){
    else if(bot(p))botTurn(r,p)
    else {log(r,p.name+' timed out.');draw(r,p)}
  }
- drain(r,now);boundEvents(r);measure(r,now);r.time=now;r.step++;return true
+ drain(r,now)
+ if(r.teams)checkHandIds(r,true)
+ boundEvents(r);measure(r,now);r.time=now;r.step++;return true
 }
 // One host command per change, including bulk selection. Recompute eligibility
 // from the current seats. Never accept a list or copy counts from a client.
@@ -1314,23 +1372,23 @@ function configureExtras(r:Room,c:Command){
 }
 export function apply(r:Room,guest:string,c:Command,now:number){
  checkRoomEnabled(r)
- const p=r.players.find(q=>q.guest===guest)
+ const member=r.players.find(q=>q.guest===guest)
  if(c.action==='join'||c.action==='rejoin'){
-   if(c.action==='rejoin')check(p&&!p.bot&&!p.removed&&!p.away,'This browser has no saved seat in this room.')
-   const returning=p?.away||!r.host
-   if(!p)join(r,guest,c)
-   else {p.away=false;delete p.removed;if(c.prefs)p.prefs=readReactions(c.prefs)}
+   if(c.action==='rejoin')check(member&&!member.bot&&!member.removed&&!member.away,'This browser has no saved seat in this room.')
+   const returning=member?.away||!r.host
+   if(!member)join(r,guest,c)
+   else {member.away=false;delete member.removed;if(c.prefs)member.prefs=readReactions(c.prefs)}
    if(!r.host)r.host=r.players.find(q=>!bot(q))!.id
-   if(!p||returning)r.step++
+   if(!member||returning)r.step++
    return
  }
- check(p&&!p.away&&!p.removed,'Join this room first.')
+ check(member&&!member.away&&!member.removed,'Join this room first.')
  if(c.action==='save'){
    check(r.phase!=='play','Pause the game before saving.')
    return
  }
- if(c.action==='preferences'){p.prefs=readReactions(c.prefs);return}
- const isHost=p.id===r.host
+ if(c.action==='preferences'){member.prefs=readReactions(c.prefs);return}
+ const isHost=member.id===r.host
  if(c.action==='pause'||c.action==='resume'){
    check(isHost&&r.phase==='play','Only the host can pause or resume a game.')
    check(c.step===r.step,'The table changed. Try again.')
@@ -1345,8 +1403,8 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    r.step++;return
  }
  if(['leave','kick','forget'].includes(c.action)){
-   const out=c.action==='kick'?r.players.find(q=>q.id===c.target):p
-   check(out&&(c.action!=='kick'||(isHost&&r.phase==='lobby'&&out!==p)),'Cannot remove this player.')
+   const out=c.action==='kick'?r.players.find(q=>q.id===c.target):member
+   check(out&&(c.action!=='kick'||(isHost&&r.phase==='lobby'&&out!==member)),'Cannot remove this player.')
    if(r.phase==='lobby'){
      r.players=r.players.filter(q=>q!==out)
    }else{
@@ -1366,7 +1424,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    if(c.action==='botSpeed'){
      // A bot can move in transit. Bind the tap to this round and the
      // displayed tier without extending a turn or a human response timer.
-     check(c.match===r.match&&canChangeSpeed(r,p.id),'Bot speed is unavailable now.')
+     check(c.match===r.match&&canChangeSpeed(r,member.id),'Bot speed is unavailable now.')
      const tier=r.botTier??0
      if(c.v==='+'||c.v==='-'){
        check(c.botTier===tier,'Bot speed changed. Try again.')
@@ -1377,6 +1435,13 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      }
      return
    }
+   const owner=entityFor(r,member)
+   if('members' in owner){
+     const access=accessFor(r,guest)
+     check(access,'Join this room first.')
+     check((access.pending?.controller??owner.activeMember)===member.id,'Another teammate controls this action.')
+   }
+   const p=actorFor(r,owner)
    if(c.action==='arrange'){
      check(!p.cursed&&c.match===r.match,'You can only arrange your visible hand in this round.')
      const ids=c.layout
@@ -1409,18 +1474,19 @@ export function apply(r:Room,guest:string,c:Command,now:number){
        check((kind==='feed'||!c.target)&&usable(r,p,kind),'That combination is unavailable.')
      }
      const target=kind==='feed'?c.target:undefined
-     if(kind==='feed')check(r.revive&&r.players.some(q=>q.id===target&&q.dead),'Choose a dead player.')
+     if(kind==='feed')check(r.revive&&actors(r).some(q=>q.id===target&&q.dead),'Choose a dead player.')
      if(queued?.cardId===c.cardId&&queued.target===target&&queued.plusId===c.plusId)return
      check(!queued,'You already have a NOW play queued.')
      r.shuffles??=[]
      r.shuffles.push({who:p.id,cardId:c.cardId,kind,target,plusId:c.plusId})
      // Private queue changes must not restart anyone’s timer or decision.
      if(r.queue.length)return
-     drain(r,now);measure(r,now)
+     drain(r,now)
+     if(r.teams)checkHandIds(r,true)
+     measure(r,now)
      r.step++;r.time=now
      return
    }
-   if(r.teams)check(accessFor(r,guest)?.controls,'Another player controls this action.')
    const pending=r.queue[0]
    if(c.action==='choose'&&pending?.until!=null){
     check(now<pending.until&&(c.window==null||pending.until===c.window),'That reaction window closed.')
@@ -1440,6 +1506,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
     draw(r,p)
    }
    drain(r,now)
+   if(r.teams)checkHandIds(r,true)
  }else{
    check(isHost,'Only the host can change the table.')
    if(r.phase==='end'){
@@ -1448,7 +1515,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
     for(const q of r.players){q.hand=[];q.dead=false;delete q.layout;delete q.barking;delete q.tower;delete q.claim;delete q.hipBat;q.cause=null}
     delete r.stash;delete r.barkSpent;delete r.chain;delete r.known;delete r.cues;delete r.study;delete r.steals
     for(const q of r.players){delete q.outTurn;delete q.cursed;delete q.curseUntilDraw}
-    delete r.exposed;delete r.archaeologyClones
+    delete r.exposed;delete r.archaeologyClones;delete r.teams;delete r.retiredBoom
     r.deck=[];r.discard=[];r.log=[];r.queue=[];r.winner='';r.first=r.host
    }else switch(c.action){
     case 'bot':{
@@ -1474,21 +1541,24 @@ export function apply(r:Room,guest:string,c:Command,now:number){
 }
 export function view(r:Room,guest:string|null,now:number):View{
  checkRoomEnabled(r)
- const p=guest===null?{...r.players[0],id:'',hand:[],layout:undefined,cursed:false}:r.players.find(x=>x.guest===guest&&!x.away)
- check(p,'Join this room first.')
+ const member=guest===null?{...r.players[0],id:'',hand:[],layout:undefined,cursed:false}:r.players.find(x=>x.guest===guest&&!x.away)
+ check(member,'Join this room first.')
+ const owner=entityFor(r,member),p=actorFor(r,owner)
+ const j=r.queue[0]
+ const controls=!('members' in owner)||member.id===(j?.who===owner.id&&j.controller||owner.activeMember)
  // Only listed fields are public. Adding a private property to Room or Seat
  // must never make it visible to another player.
- const {players,queue,shuffles,deck,discard,log,steals}=r
+ const {shuffles,deck,discard,log,steals}=r
+ const players=actors(r)
  const table:Table={
   code:r.code,palette:r.palette??paletteFor(r.code),host:r.host,phase:r.phase,match:r.match,step:r.step,round:r.round,pausedAt:r.pausedAt,
-  first:r.first,active:r.active,direction:r.direction,debt:r.debt,attacked:r.attacked,
-  turn:r.turn,winner:r.winner,time:r.time,chain:r.chain,cues:r.cues,botTier:r.botTier,
+  first:r.first,active:displaySeat(r,r.active),direction:r.direction,debt:r.debt,attacked:r.attacked,
+  turn:r.turn,winner:displaySeat(r,r.winner),time:r.time,chain:r.chain,cues:r.cues,botTier:r.botTier,
   balanced:r.balanced,deckVersion:r.deckVersion,packs:r.packs,full:r.full,quick:r.quick,
   extraPuppies:r.phase==='lobby'||(r.deckVersion??0)>=12?r.extraPuppies:undefined,
   revive:r.revive,curse:r.curse,meter:r.meter,combos:r.combos,untimed:r.untimed,reaction:r.reaction
  }
- const j=queue[0]
- const focus=(j?.who||r.active)
+ const focus=displaySeat(r,j?.who||r.active)
  let waiting=''
  if(j)waiting=j.type==='block'?'Waiting for Nopes…':j.type==='watch'?'Clairvoyance window…':j.type==='claim'?'Defuse reaction…':seat(r,j.who).name+' is deciding…'
  const up=deck[0]==='up'
@@ -1499,13 +1569,19 @@ export function view(r:Room,guest:string|null,now:number):View{
  const percent=(v:number)=>Math.max(0,Math.min(100,Math.round(100*v/(deck.length||1))))
  const a=percent(possible-Number(unknown)),b=percent(possible)
  const risk=up||visibleTop==='boom'?'100%':visibleTop?'0%':(a===b?b:a+'–'+b)+'%'
- const pending=j?.type==='block'?{who:j.who,target:j.aim,name:displayCards(j.v),cards:j.seq||[],n:j.n||0,last:j.n?j.to:undefined,until:j.until!}:undefined
- return {...table,revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&r.pausedAt==null&&canBark(r,p),players:players.map(({hand,cause,...q})=>({
-   id:q.id,name:q.name,dog:q.dog,bot:q.bot,away:q.away,dead:q.dead,wins:q.wins,draws:q.draws,
-   saves:q.saves,played:q.played,cursed:q.cursed,curseUntilDraw:q.curseUntilDraw,outTurn:q.outTurn,
-   barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:q.claim,barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')})),
-  now,me:p.id,layout:p.cursed?undefined:p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:shuffles?.find(x=>x.who===p.id)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
+ const pending=j?.type==='block'?{who:displaySeat(r,j.who),target:j.aim&&displaySeat(r,j.aim),
+  ...(j.twins?.[1]&&{secondTarget:j.twins[1]}),name:displayCards(j.v),cards:j.seq||[],n:j.n||0,
+  last:j.n&&j.to?displaySeat(r,j.to):undefined,until:j.until!}:undefined
+ const showTwins=twinsEnabled&&controls&&!p.cursed&&has(p,'twins')&&legal(r,p,'twins')
+ return {...table,revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
+   const q=actorFor(r,entityFor(r,person)),{hand,cause}=q
+   return {id:person.id,name:person.name,dog:person.dog,bot:person.bot,away:person.away,dead:q.dead,wins:person.wins,draws:person.draws,
+   saves:person.saves,played:person.played,cursed:q.cursed,curseUntilDraw:q.curseUntilDraw,outTurn:q.outTurn,
+   barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:q.claim,barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
+  }),
+  ...(showTwins?{twinsBoost:twinsTargets(r,p.id,true).length>0,twinsDiscard:live(r).length===2}:{}),
+  now,me:member.id,layout:p.cursed?undefined:p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:shuffles?.find(x=>x.who===p.id)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   steals:steals?.filter(s=>s.by===p.id||s.from===p.id)??[],
-  log:log.filter(e=>!e.for||e.for===p.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text:displayCards(text),key,revealUntil,placement}),prompt:guest!==null&&r.pausedAt==null?prompt(r,p):null,waiting,focus,
-  legal:p.cursed?[]:p.hand.map(c=>r.pausedAt==null&&legal(r,p,c.k)),choices:!p.cursed&&has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
+  log:log.filter(e=>!e.for||e.for===p.id||e.for===member.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text:displayCards(text),key,revealUntil,placement}),prompt:guest!==null&&controls&&r.pausedAt==null?prompt(r,p):null,waiting,focus,
+  legal:p.cursed?[]:p.hand.map(c=>controls&&r.pausedAt==null&&legal(r,p,c.k)),choices:controls&&!p.cursed&&has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
 }

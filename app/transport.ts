@@ -204,6 +204,12 @@ export function validView(v:View){
     m.select!=null&&![1,2].includes(m.select)||!count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
     !m.options.every(o=>o&&(o.quantity==null||count(o.quantity)&&o.quantity>0)&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
     m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))))return false
+ // A stale view must never offer a merger by imitation or put a spent
+ // Twins back into play. Requests for a physical card in a hand are fine.
+ if(v.choices.includes('twins')||v.top==='twins'&&v.hand.some((c,i)=>c.k==='clone'&&v.legal[i])||
+    (m?.kind==='wild'||m?.kind==='recover')&&m.options.some(o=>o.card==='twins'||o.v==='twins'))return false
+ if([v.twinsBoost,v.twinsDiscard].some(x=>x!==undefined&&typeof x!=='boolean')||
+    v.twinsBoost&&v.twinsDiscard||(v.twinsBoost||v.twinsDiscard)&&!v.hand.some(c=>c.k==='twins'))return false
  return !v.pending||typeof v.pending.name==='string'&&count(v.pending.until)&&count(v.pending.n)&&Array.isArray(v.pending.cards)&&v.pending.cards.every(card)
 }
 

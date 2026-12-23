@@ -170,6 +170,7 @@ function matches(r:View,sel:number[]){
    const ks=[...sel,i].map(j=>r.hand[j].k)
    const base=enhancedCard(ks)
    if(base){
+    if(base==='twins'&&!r.twinsBoost)return false
     const slot=[...sel,i].find(j=>r.hand[j].k===base)!
     return r.legal[slot]||!r.queuedShuffle&&canQueue(r,base)
    }
@@ -184,7 +185,7 @@ function cloneHint(r:View){
  if(!top)return 'There’s no discard to copy yet.'
  if(top==='clone')return 'You can’t copy another Clone.'
  if(top==='take')return 'Every living rival’s next draw is already claimed.'
- if(top==='bark'||top==='tower')return 'You can’t copy '+label(top,r.revive)+'.'
+ if(top==='bark'||top==='tower'||top==='twins')return 'You can’t copy '+label(top,r.revive)+'.'
  if(top==='arm'&&!r.godFree)return 'Armageddon needs God Dog back on the mat.'
  if(['haunt','feed','grave'].includes(top)&&!r.players.some(p=>p.dead))return label(top,r.revive)+' needs a dead player.'
  if(!r.combos&&(top.startsWith('dog')||top==='feral'))return 'Clone needs Special combos to complete a match.'
@@ -276,7 +277,8 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const me=r.players.find(p=>p.id===r.me)!
  const nowCard=r.hand[boosted?order[1]:slot]
  const quickPlay=canQueue(r,nowCard.k)&&(!multi||!!boosted)&&!!nowCard.id
- const playable=multi||r.legal[slot]||quickPlay
+ const playable=effect==='twins'?(boosted?!!r.twinsBoost:k==='twins'&&r.legal[slot]):multi||r.legal[slot]||quickPlay
+ const discardTwins=k==='twins'&&!multi&&r.twinsDiscard
  const pairBark=k==='bark'&&(me.barking||sel.length===2)
  const kind=playable&&!quickPlay?(pairBark?'bark':targetKind(effect,boosted?1:sel.length)):undefined
  const targets=kind?r.players.filter(q=>validTarget(kind,r.me,q,q.count)):[]
@@ -285,9 +287,9 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const dangerous=multi&&(stack.includes('boom')||(stack.includes('streak')&&r.hand.some(c=>c.k==='boom')))
  const hint=k==='archaeology'?'There are no eligible discards.':k==='plusPlus'?(partners.length?'Tap a highlighted card to enhance it.':'No compatible card available.'):k==='takeOver'?'You’ll get a prompt after another player defuses.':k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='curse'?'No uncursed rival is available.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
  const heading=boosted?'Plus Plus + '+label(boosted,r.revive):pairBark?'Barking Puppies':sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
- const action=boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
+ const action=discardTwins?'Discard Twins':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
  const targetLabel=kind==='curse'?'Choose a rival to curse':kind==='feed'?'Choose a dead player':kind==='take'?'Whose next draw?':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
- const description=boosted?plusEffects[boosted]!.desc:pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
+ const description=discardTwins?'Discard Twins and keep your turn.':boosted?plusEffects[boosted]!.desc:pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive):explain(k,r.revive)+' '+(r.waiting?'Wait for this move to finish.':hint)
  const extra=k==='plusPlus'||boosted?'':partners.some(i=>r.hand[i].k==='plusPlus')?'Tap Plus Plus to enhance this play.':multi?(partners.length?'Add a highlighted third card to ask by name.':''):partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
  return <div className="actionDock" ref={dock}>
   <div className="selectedInfo">
@@ -304,7 +306,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
   </div>
   {playable&&<div className="actrow">
     {k==='god'&&!multi&&<select aria-label="Play God Dog as" value={as} onChange={e=>{setAs(e.target.value as Key);setAim('')}}>
-      <option value="" disabled>Play God Dog as…</option>{r.choices.map(c=><option value={c} key={c}>{label(c,r.revive)}</option>)}
+      <option value="" disabled>Play God Dog as…</option>{r.choices.filter(c=>c!=='twins').map(c=><option value={c} key={c}>{label(c,r.revive)}</option>)}
     </select>}
     {kind&&<TargetPicker r={r} title={targetLabel} players={targets} chosen={chosen} tower={['favor','two','three'].includes(kind)} pick={setAim}/>}
     {quickPlay?<NowButton r={r} send={send} busy={busy} cardId={nowCard.id!} plusId={boosted?r.hand[order[0]].id:undefined} done={clear}/>:
@@ -350,7 +352,7 @@ const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boo
  return <div className={'reactionBar '+(m?'respond':'')}>
    <div className="row">
     <div className="playedCards">{pending.cards.map((k,i)=><CardArt key={i} k={k}/>)}</div>
-    <div className="declared" aria-live="polite"><h3>{name(pending.who)}{pending.target?' → '+name(pending.target):''}</h3>
+    <div className="declared" aria-live="polite"><h3>{name(pending.who)}{pending.target?' → '+name(pending.target):''}{pending.secondTarget?' + '+name(pending.secondTarget):''}</h3>
      <p>{pending.name}</p>
      <small>{pending.last?name(pending.last)+' played '+(r.top==='clone'?'Clone as ':'')+'Nope. '+(blocked?'Blocked.':'Back in play.'):'Waiting for Nopes…'}</small>
     </div>

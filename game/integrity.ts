@@ -13,10 +13,16 @@ export function inventory(r:Room){
   counts[k]=(counts[k]??0)+n
  }
  for(const pile of [r.deck,r.discard,r.stash??[]])for(const k of pile)add(k)
+ // A merger takes bombs out of circulation permanently, including on refill.
+ if(r.retiredBoom)add('boom',r.retiredBoom)
  if(r.barkSpent)add('bark',2)
  for(const p of entities(r)){
   for(const c of p.hand)add(c.k)
-  if('protection' in p)for(const k of p.protection)add(k)
+  if('protection' in p){
+   for(const k of p.protection)add(k)
+   if(p.extraBarking)add('bark')
+   for(const c of p.inheritedClaims??[])if(!c.remaining)add(c.card)
+  }
   if(p.barking)add('bark')
   if(p.claim&&!p.claim.remaining)add(p.claim.card)
   if(p.cause&&p.dead){
@@ -41,6 +47,14 @@ export function checkHandIds(r:Room,assign=false){
   if(card.id==null)continue
   if(typeof card.id!=='string'||!card.id||seen.has(card.id))throw Error('Invalid or duplicate card ID')
   seen.add(card.id)
+ }
+ if(assign&&r.teams)for(const team of r.teams){
+  const held=new Set(team.hand.map(c=>c.id!))
+  const kept=team.layout.filter(id=>held.delete(id))
+  if(held.size||kept.length!==team.layout.length){
+   team.layout=[...kept,...held]
+   team.layoutVersion++
+  }
  }
 }
 export function boundEvents(r:Room){

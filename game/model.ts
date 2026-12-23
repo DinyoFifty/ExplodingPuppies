@@ -20,7 +20,9 @@ export const normalizeCode=(code:unknown)=>typeof code==='string'?code.trim().to
 export const validRoomCode=(code:string)=>/^[A-HJ-NP-Z2-9]{7}$/.test(code)
 export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normalizeCode(code)].reduce((n,c)=>n+c.charCodeAt(0),0)%3]
 export const capacity=()=>10
-// Twins keeps its saved selection until team play is available.
+// Build policy shared by the server and setup. A saved pick cannot enable Twins.
+export const twinsEnabled=false
+export const deckVersion=twinsEnabled?13:12
 const fourCopies=(n:number)=>n<4?1:n<6?2:n<9?3:4
 export const extraCards={
  reverse2:{name:'Reverse 2x',copies:fourCopies,
@@ -36,7 +38,7 @@ export const extraCards={
  plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
   desc:'Play with a compatible card to increase its effect by one. A Nope cancels both. You can’t boost Clone, pairs or triples.'},
  twins:{name:'Twins',copies:(n:number)=>n<3?0:n<6?1:n<9?2:3,
-  desc:'Team up with another living solo player. Share one hand and take turns as a team. Clone can’t copy Twins.'}
+  desc:'Join a living solo player and share one hand. Plus Plus lets you choose two. Clone and God Dog can’t copy Twins. Discarded Twins stay out of play, even with Amateur Archaeology.'}
 }
 export type ExtraId=keyof typeof extraCards
 export const extraIds=Object.keys(extraCards) as ExtraId[]
@@ -46,12 +48,13 @@ export function validExtras(value:ExtraPuppies|undefined){
  return value===undefined||!!value&&typeof value.enabled==='boolean'&&Array.isArray(value.excluded)&&
   value.excluded.length<=extraIds.length&&value.excluded.every(k=>extraIds.includes(k))&&new Set(value.excluded).size===value.excluded.length
 }
-export function extraPreview(settings:ExtraPuppies|undefined,players:number){
+export function extraPreview(settings:ExtraPuppies|undefined,players:number,version:number=deckVersion){
  const n=Math.max(2,players) // Same two-seat minimum as the lobby deck guide.
  return extraIds.map(id=>{
   const copies=extraCards[id].copies(n)
   const selected=!!settings?.enabled&&copies>0&&!settings.excluded.includes(id)
-  return {id,eligible:copies>0,selected,quantity:selected?copies:0}
+  const preview=id==='twins'&&(!twinsEnabled||version<13)
+  return {id,eligible:copies>0,selected,quantity:selected?copies:0,preview}
  })
 }
 // Name, effect, card family, illustrated pup
@@ -63,6 +66,7 @@ export const cards={
  flip4:entry(extraCards.flip4.name,extraCards.flip4.desc,3,1),
  hipBat:entry(extraCards.hipBat.name,extraCards.hipBat.desc,3,3),
  plusPlus:entry(extraCards.plusPlus.name,extraCards.plusPlus.desc,2,6),
+ twins:entry(extraCards.twins.name,extraCards.twins.desc,0,2),
  boom:entry('Exploding Puppy','Defuse or explode. Streaking Puppy lets you hide one you draw. If you take one from another hand or discard your own, it explodes.',0,0),
  defuse:entry('Defuse','Stop an explosion. Secretly slide the Exploding Puppy back anywhere in the draw pile.',1,2),
  zombie:entry('Zombie Defuse','Save yourself from an Exploding Puppy. Revive one dead player if possible. Secretly put both hazards back separately.',1,4),
@@ -92,7 +96,7 @@ export const cards={
  grave:entry('Grave Robber','Every dead player with cards puts one into the draw pile. Shuffle it. Requires a dead player.',1,7),
  watch:entry('Clairvoyance NOW','After someone plays a Zombie Defuse, watch their secret placements. Dead players can watch too.',3,5),
  arm:entry('Armageddon','Set God Dog and Devil Dog face down for a duel. Your rival keeps or swaps. Ends one turn without drawing.',0,3),
- god:entry('God Dog','Imitate a card in this game except Nope. Can save you or complete a match. Returns to the mat after use. Its back is visible.',4,4),
+ god:entry('God Dog','Imitate an eligible card, except Nope or Twins. Can save you or complete a match. Returns to the mat after use. Its back is visible.',4,4),
  devil:entry('Devil Dog','The loser of Armageddon must use a save or die. Devil Dog returns to the mat, never the draw pile.',0,1),
  feral:entry('Feral Dog','Wild only for matching dog cards. Play with a dog card as a pair or a triple.',5,0),
  implode:entry('Imploding Puppy','First draw, secretly put it back face up. A face-up draw kills immediately. No Defuse, Nope or Streaking Puppy can prevent it.',2,1),
@@ -114,6 +118,7 @@ export type Key=keyof typeof cards
 // The amount is per contributor, per dead player, or per play as described.
 const boost=(amount:number,desc:string)=>({amount,desc})
 export const plusEffects:Partial<Record<Key,ReturnType<typeof boost>>>={
+ ...(twinsEnabled?{twins:boost(2,'Choose two other living solo players to form a team of three.')}:{}),
  attack:boost(3,'Pass three turns plus outstanding attack turns.'),
  self:boost(3,'Assign three turns plus outstanding attack turns.'),
  reverse2:boost(3,'Reverse play and pass three turns plus outstanding attack turns.'),
@@ -140,7 +145,7 @@ export function enhancedCard(keys:Key[]){
  const k=keys.find(x=>x!=='plusPlus')
  return k&&plusEffects[k]?k:undefined
 }
-export const reactionTypes=['reverse2','takeOver','archaeology','flip4','hipBat','attack','self','personal','haunt','curse','heck','take','favor','skip','super','reverse','see','see5','alter','alter5','alterNow','share','now','nope','two','three','mark','arm','feed','grave','watch','garbage','potluck','tower','bottom','swap','dig'] as const
+export const reactionTypes=[...(twinsEnabled?['twins'] as const:[]),'reverse2','takeOver','archaeology','flip4','hipBat','attack','self','personal','haunt','curse','heck','take','favor','skip','super','reverse','see','see5','alter','alter5','alterNow','share','now','nope','two','three','mark','arm','feed','grave','watch','garbage','potluck','tower','bottom','swap','dig'] as const
 export type NowKind='now'|'alterNow'|'feed'
 export const isQueuedAction=(k:Key):k is NowKind=>k==='now'||k==='alterNow'||k==='feed'
 export const towerSize=6
@@ -154,7 +159,7 @@ export function readReactions(input?:Reactions):Reactions{
  }
  return {rules,delay:input&&[0,5,10,15].includes(input.delay)?input.delay:-1}
 }
-export type PendingPlay={who:string;target?:string;name:string;cards:Key[];n:number;last?:string;until:number}
+export type PendingPlay={who:string;target?:string;secondTarget?:string;name:string;cards:Key[];n:number;last?:string;until:number}
 export function targetKind(k:Key|undefined,count:number){
  if(count===2)return 'two'
  if(count===3)return 'three'
@@ -173,8 +178,7 @@ export const tones=['#fc806d','#87dfaa','#83d7f9','#ccabfe','#ffca56','#f6a2ca']
 export const title=(k:Key)=>cards[k].name
 export const label=(k:Key,revive:boolean)=>k==='zombie'&&!revive?'Defuse':title(k)
 export const explain=(k:Key,revive:boolean)=>!revive&&k==='zombie'?cards.defuse.desc:!revive&&k==='watch'?'Watch where another player puts an Exploding Puppy after a Defuse.':!revive&&k==='now'?'Shuffle the pile any time between actions while alive.':cards[k].desc
-export const deckVersion=12
-export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false,curse=false,version=deckVersion,extras?:ExtraPuppies){
+export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false,curse=false,version:number=deckVersion,extras?:ExtraPuppies){
  // Version 11 scales duplicates without changing saved deals or the optional
  // five-seat pool at small tables. Four seats keep all four dog families.
  const scaled=!legacy&&version>=11
@@ -266,7 +270,7 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
  if(!revive||(!legacy&&n===2)){delete out.feed;delete out.grave;delete out.haunt}
  if(curse)out.curse=n<=5?1:2
  if(version>=12&&extras?.enabled){
-  for(const {id,quantity} of extraPreview(extras,n))if(id!=='twins'&&quantity)out[id]=quantity
+  for(const {id,quantity,preview} of extraPreview(extras,n,version))if(!preview&&quantity)out[id]=quantity
  }
  return out
 }
@@ -321,7 +325,7 @@ export type Note={text:string;key?:Key;seq:number;revealUntil?:number;placement?
 export type Steal={seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
 export type View=Table&{resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   revealed?:{at:number;k:Key}[];hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
-  risk:string;waiting:string;legal:boolean[];choices:Key[];focus:string;history:Key[]}
+  risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}
 export type Review={curse?:boolean;size:number;people:number;revive:boolean;quick:boolean;turns:number;ms:number;peak:number;waits:WaitStats;held:Key[];played:Key[];pool:Key[]}
 export const tags={strong:'Too strong',rare:'Hard to use',frustrating:'Frustrating'} as const
@@ -346,7 +350,7 @@ export function stackOrder(hand:Item[],slots:number[],top?:Key|null){
 export const isDefuse=(k:Key)=>k==='zombie'||k==='defuse'
 export function combo(ks:Key[]){
  // A save may be stolen, but it can never pay for a steal.
- if(ks.includes('plusPlus')||ks.some(isDefuse))return false
+ if(ks.includes('plusPlus')||ks.includes('twins')||ks.some(isDefuse))return false
  if(ks.length<2||ks.length>3||ks.filter(k=>k==='clone').length>1)return false
  if(ks.some(k=>k==='up'||k==='implode'||k==='devil'||k==='bark'||k==='tower'))return false
  const base=ks.filter(k=>k!=='clone'&&k!=='god'&&k!=='feral')

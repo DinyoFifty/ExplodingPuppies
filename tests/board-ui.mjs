@@ -382,7 +382,7 @@ test('Expansion and More settings switches share save, offline and non-host guar
  }
 })
 
-test('Extra Puppies shows six playable fronts below Curse and preserves the Twins preview',()=>{
+test('Extra Puppies shows all seven fronts below Curse and keeps Twins out of the playable guide',()=>{
  const lobby=(r,busy=false)=>render(Lobby,{r,busy,savingSetup:busy})
  const r={...table,phase:'lobby'}
  const off=lobby(r)
@@ -393,6 +393,7 @@ test('Extra Puppies shows six playable fronts below Curse and preserves the Twin
  const on=lobby(r)
  assert(on.indexOf('Extra Puppies')<on.indexOf('Exclude All')&&on.indexOf('Exclude All')<on.indexOf('Reverse 2x'))
  assert.match(on,/7 of 7 selected/)
+ assert.match(on,/aria-label="Twins"[^>]*>.*?cards\/twins\.webp.*?Preview only/s)
  const live=Object.values(tableCounts(r,3)).reduce((sum,n)=>sum+n,0)
  assert(on.includes(live+' cards')&&on.includes('Deck · '+live+' cards (+6)'))
  const guide=render(DeckList,{r})
@@ -406,7 +407,7 @@ test('Extra Puppies shows six playable fronts below Curse and preserves the Twin
  for(const [id,card] of Object.entries(extraCards)){
   assert(on.includes('aria-label="'+card.name+'" aria-checked="true"'))
   assert.equal(guide.includes('cards/'+id+'.webp'),id!=='twins')
-  assert.equal(on.includes('cards/'+id+'.webp'),id!=='twins')
+  assert(on.includes('cards/'+id+'.webp'))
  }
  for(const [me,busy] of [['a',false],['me',true]]){
   const preview=lobby({...r,me},busy).split('extraSetup')[1].split('</details>')[0]
@@ -423,6 +424,24 @@ test('Extra Puppies shows six playable fronts below Curse and preserves the Twin
  assert(lobby(r).includes('Deck · '+(live-1)+' cards (+5)'))
 })
 
+test('Twins uses its own print in hand, selection, reactions, discard and history and the standard hidden back',()=>{
+ const r={...table,active:'me',players:[{...human,dead:false,count:1},...bots],
+  top:'twins',hand:[{k:'twins',id:'twin-card'}],legal:[true],history:['twins'],log:[{seq:1,key:'twins',text:'Played Twins.'}]}
+ const front='cards/twins.webp'
+ const html=board(r)
+ assert(html.split('data-spot="discard"')[1].split('</button>')[0].includes(front))
+ assert(html.split('data-card-id="twin-card"')[1].split('</button>')[0].includes(front))
+ assert(html.split('data-spot="pile"')[1].split('</button>')[0].includes('backs/deck.webp'))
+ const prompt={kind:'target',title:'Plus Plus + Twins',desc:'Choose your first teammate.',until:123,options:[],cards:['plusPlus','twins']}
+ const selection=board({...r,prompt}).split('class="facepair"')[1].split('</div>')[0]
+ assert(selection.includes(front)&&selection.includes('cards/plusPlus.webp'))
+ const pending={who:'me',name:'Twins',cards:['twins'],n:0,until:123}
+ assert(board({...r,pending}).split('class="playedCards"')[1].split('</div>')[0].includes(front))
+ assert.match(board({...r,pending:{...pending,cards:['plusPlus','twins'],target:'a',secondTarget:'b'}}),/You → Scout \+ Bean/)
+ const history=render(HistoryPanel,{r})
+ assert(history.split('class="historyRow"')[1].split('</p>')[0].includes(front))
+ assert(history.split('data-event-id="1"')[1].includes(front))
+})
 test('Dead hand brightness follows legal plays, queue constraints and reaction choices',()=>{
  const hand=['skip','nope','watch','feed','alterNow','now','clone','dog4'].map(k=>({k,id:k}))
  const legal=hand.map(c=>['feed','now'].includes(c.k))

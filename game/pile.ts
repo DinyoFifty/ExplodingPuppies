@@ -41,7 +41,7 @@ export function putAt(r:Room,i:number,k:Key){
  r.deck.splice(i,0,k)
 }
 
-const excluded=new Set<Key>(['boom','implode','up','streak','god','devil','archaeology'])
+const excluded=new Set<Key>(['boom','implode','up','streak','god','devil','archaeology','twins'])
 export function recoverable(r:Room,committed?:number){
  const counts=new Map<Key,number>()
  r.discard.forEach((k,i)=>{

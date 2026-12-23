@@ -2,6 +2,7 @@ import { type Key, label } from '../game/model.ts'
 
 // The same key is used for hand art, the draw/discard piles and every choice.
 export const inks: Record<Key,string> = {
+  twins:'#bd2226',
   reverse2:'#e82079',takeOver:'#13bea9',archaeology:'#9b6238',flip4:'#2a68de',hipBat:'#265a95',plusPlus:'#3939ab',
   attack:'#f57632', self:'#fca11f', haunt:'#a959d3', skip:'#32acd5', super:'#437ae0',
   reverse:'#16b5a5', nope:'#f34043', favor:'#e77faa', now:'#2bb675',
