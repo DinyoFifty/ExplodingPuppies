@@ -72,6 +72,7 @@ function Game(){
  const speedLock=useRef<symbol|null>(null)
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
  const busy=!!pendingAction
+ const [teamSession,setTeamSession]=useState(0)
  const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(()=>read('mute')!=='1'),[offline,setOffline]=useState(false)
  const [disconnected,setDisconnected]=useState(()=>typeof window!=='undefined'&&!navigator.onLine)
  const [home,setHome]=useState<(ProfileFields&{initial:string})|null>(null)
@@ -159,6 +160,9 @@ function Game(){
     // request must neither hold the controls nor unlock a later action.
     lock.current=speedLock.current=null
     setPendingAction('');setSpeedPending(false)
+    // Same-tab recovery can reuse both the lease and the room step. Only
+    // the server's shared layout and draft survive this boundary.
+    if(v.layoutVersion!==undefined||v.prompt?.draft)setTeamSession(n=>n+1)
     audio.restore()
    }
    if(!v.spectator&&(claim||next.resumeToken||prev?.phase!==v.phase||prev?.pausedAt!==v.pausedAt))
@@ -758,7 +762,7 @@ function Game(){
   {!r?home&&!resume?<Landing taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} savingSetup={!blocked&&['pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.phase==='lobby'?<Lobby r={r} send={send} busy={unavailable} savingSetup={!blocked&&['pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable}/>}>

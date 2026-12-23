@@ -6,7 +6,7 @@ import {editOrder,finishOrder,handSlots,loadLayout,moveSlot,orderStatus,saveLayo
 import {bindHandDrag} from './hand-drag'
 import type {GameAudio} from './audio'
 
-export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,busy:boolean,covered:boolean,motion:boolean,effect:GameAudio['effect']){
+export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,busy:boolean,covered:boolean,motion:boolean,effect:GameAudio['effect'],teamSession=0){
  const cursed=!!r.players.find(p=>p.id===r.me)?.cursed
  const version=r.layoutVersion,shared=version!==undefined
  const displaySorted=sorted&&!shared
@@ -18,15 +18,23 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
    if(old.length&&r.hand.every(c=>c.id)&&r.hand.some(c=>old.includes(c.id!)))
      return {layout:handSlots(r.hand,r.revive,false,old).map(i=>r.hand[i].id!)}
  })
+ const [session,setSession]=useState(teamSession)
+ if(session!==teamSession){
+  setSession(teamSession)
+  setPending(undefined)
+ }
  const status=orderStatus(pending,version,r.layout)
  const order=status?pending!.layout:r.layout??[]
  const unchanged=shared&&status==='ready'&&r.hand.every((c,i)=>(order.length?order[i]:c.id)===r.layout?.[i])
  const writing=useRef<OrderEdit|undefined>(undefined)
+ // A late reply must not clear an edit made after a successful rejoin.
+ useLayoutEffect(()=>{writing.current=undefined},[teamSession])
  // Keep rapid drags responsive. Only the latest unsent order needs saving.
  useEffect(()=>{
    if(cursed||!pending||status!=='ready'||unchanged||busy||writing.current)return
    writing.current=pending
    void send({action:'arrange',match:r.match,layout:pending.layout,...(shared&&{layoutVersion:version})}).then(ok=>{
+     if(writing.current!==pending)return
      if(ok&&!shared)saveLayout(r.match,r.me,pending.layout)
      writing.current=undefined
      setPending(next=>finishOrder(pending,next,!!ok))

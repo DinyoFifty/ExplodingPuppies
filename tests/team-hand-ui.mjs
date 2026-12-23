@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {createElement} from 'react'
+import {act,createElement} from 'react'
+import {createRoot} from 'react-dom/client'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {editOrder,finishOrder,moveSlot,orderStatus} from '../app/hand-order.ts'
 import {packList} from '../game/model.ts'
 
 const {Board}=await tsImport('../app/play.tsx',import.meta.url)
+const {useHandOrder}=await tsImport('../app/use-hand-order.ts',import.meta.url)
 const hand=[{id:'a',k:'defuse'},{id:'b',k:'skip'},{id:'c',k:'attack'}]
 const dealt=hand.map(c=>c.id)
 const moved=moveSlot(dealt,0,2)
@@ -63,4 +65,47 @@ test('A pending solo layout cannot enter a team or roll back a newer shared orde
  const independent=editOrder(moved,4,reset,dealt)
  assert.deepEqual(finishOrder(reset,independent,false),independent)
  assert.equal(orderStatus(independent,4,sortedIds),'ready')
+})
+
+test('A same-tab rejoin releases the shared hand before an old request returns',async t=>{
+ // Mount just the hook. No hand tiles, geometry or animation frames are needed.
+ const noop=()=>{},window={HTMLIFrameElement:class{}}
+ const doc={defaultView:window,addEventListener:noop}
+ const env={window,IS_REACT_ACT_ENVIRONMENT:true,requestAnimationFrame:()=>1,cancelAnimationFrame:noop}
+ for(const [key,value] of Object.entries(env)){
+  const old=Object.getOwnPropertyDescriptor(globalThis,key)
+  t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]})
+  globalThis[key]=value
+ }
+ const root=createRoot({nodeType:1,tagName:'DIV',ownerDocument:doc,addEventListener:noop,removeEventListener:noop})
+ const r={hand,players:[],match:'round',me:'me',step:7,leaseEpoch:1,layout:dealt,layoutVersion:0}
+ const requests=[]
+ let editor
+ const send=cmd=>new Promise(resolve=>requests.push({cmd,resolve}))
+ function Hand({session}){
+  editor=useHandOrder(r,false,noop,send,false,false,false,noop,session)
+  return null
+ }
+ const render=session=>act(async()=>root.render(createElement(Hand,{session})))
+ const move=i=>act(async()=>editor.onKey({altKey:true,key:'ArrowRight',preventDefault:noop,target:{closest:()=>({})}},i))
+ try{
+  await render(0)
+  await move(0)
+  await render(0)
+  assert.deepEqual(editor.indices,[1,0,2])
+  await render(1)
+  assert.deepEqual(editor.indices,[0,1,2])
+  await move(1)
+  assert.equal(requests.length,2)
+  assert.deepEqual(requests[1].cmd.layout,['a','c','b'])
+  assert.equal(requests[1].cmd.layoutVersion,0)
+  await act(async()=>requests[0].resolve(undefined))
+  assert.deepEqual(editor.indices,[0,2,1])
+  assert.equal(requests.length,2)
+  r.layout=requests[1].cmd.layout
+  r.layoutVersion++
+  await render(2)
+  await act(async()=>requests[1].resolve(undefined))
+  assert.deepEqual(editor.indices,[0,2,1])
+ }finally{await act(async()=>root.unmount())}
 })

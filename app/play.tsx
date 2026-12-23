@@ -812,7 +812,7 @@ const DiscardFace=memo(function DiscardFace({card,revive,ultra}:{card:Key;revive
  return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
 })
 
-type TableProps=Props&{effect:GameAudio['effect'];motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
+type TableProps=Props&{teamSession?:number;effect:GameAudio['effect'];motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
 type BoardProps=TableProps&{speedPending:boolean;sound:boolean;toggle:()=>void}
 export function Board({sound,toggle,speedPending,...table}:BoardProps){
  const {r,show,send,busy}=table
@@ -841,7 +841,7 @@ function RevealedCards({r}:{r:View}){
  </div>
 }
 // Speed acknowledgements update the HUD without rendering the table again.
-const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false,historyReaction=false,motion=true,effect}:TableProps){
+const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort,covered=false,historyReaction=false,motion=true,effect}:TableProps){
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
  // Keep a single card pinned to its identity. Only a multi-card play depends
@@ -865,7 +865,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
  const draw=()=>{if(drawReady)void send({action:'draw'})}
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
- const {rack,indices,enabled,dragging,custom,onKey,announcement,reset,displaySorted,sortHand}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect)
+ const {rack,indices,enabled,dragging,custom,onKey,announcement,reset,displaySorted,sortHand}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect,teamSession)
  const reaction=r.prompt?.kind==='block'||r.prompt?.kind==='watch'||r.prompt?.kind==='claim'
  const flags=!sel.length||me.dead?partnerFlags(r):[]
  const tiles=indices.map(i=>{
@@ -988,7 +988,7 @@ const Table=memo(function Table({r,send,show,busy,sorted,tips,sort,covered=false
    </div>}
   </div>
   {inspect&&<CardPreview r={r} send={send} busy={busy} card={inspect} close={()=>setInspect(null)}/>}
-  {decision&&<Decision r={r} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until+(decision.draft?':'+r.step+':'+r.focus:'')}/>}
+  {decision&&<Decision r={r} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until+(decision.draft?':'+r.step+':'+r.focus+':'+teamSession:'')}/>}
   {showReaction&&r.prompt&&<Decision r={r} send={send} busy={busy} m={r.prompt} hand={indices} key={'reaction:'+r.prompt.until}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. When the top card is visible, risk reflects that card. A face-up Exploding or Imploding Puppy counts as a hazard.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
