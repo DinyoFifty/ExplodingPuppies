@@ -44,7 +44,7 @@ export const extraCards={
  plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
   desc:twinsEnabled?'Stack up to two Plus Plus cards and God Dog with a compatible card. Each adds one. A Nope cancels the whole play. Clone, pairs and triples can’t be boosted. With Special combos, pair Plus Plus with another Plus Plus or Clone to steal one card.':legacyPlusDescription},
  twins:{name:'Twins',copies:(n:number)=>n<3?0:n<6?1:n<9?2:3,
-  desc:twinsEnabled?'Share one hand with a living solo player. Each boost allows one more, up to five players total. Keep at most one Defuse when you join. Extras return to the pile at random. Collect more later. Only a real Twins can start a team. With Special combos, pair with Twins or Clone to steal. Discarded Twins stay out of play.':'Join a living solo player and share one hand. Plus Plus lets you choose two. Clone and God Dog can’t copy Twins. Discarded Twins stay out of play, even with Amateur Archaeology.'}
+  desc:twinsEnabled?'Share one hand with a living solo player. Each boost allows one more, up to five players total. Keep at most one Defuse when you join. Extras return to the pile at random. Collect more later. Only a real Twins can start a team. Teams keep Twins drawn or received later and may discard them without using a turn. With Special combos, pair with Twins or Clone to steal. Discarded Twins stay out of play.':'Join a living solo player and share one hand. Plus Plus lets you choose two. Clone and God Dog can’t copy Twins. Discarded Twins stay out of play, even with Amateur Archaeology.'}
 }
 export type ExtraId=keyof typeof extraCards
 export const extraIds=Object.keys(extraCards) as ExtraId[]

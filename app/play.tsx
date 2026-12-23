@@ -20,26 +20,41 @@ type Props={r:ReceivedView;send:Act;busy:boolean}
 // A preview can open halfway through a timer. Use the original response time
 // for all copies of the same deadline, even on devices with a different clock.
 const deadline=(r:ReceivedView,until:number)=>until-(r.offset??r.now-r.receivedAt)
+// These timers only paint server deadlines. Recalculate from the clock on
+// foregrounding instead of catching up missed ticks in a background tab.
+function displayTime(end:number,period:number,paint:(left:number)=>void){
+ let timer:number|undefined
+ function sync(){
+  window.clearTimeout(timer)
+  if(document.hidden)return
+  const left=remainingMs(end,0)
+  paint(left)
+  if(left>0)timer=window.setTimeout(sync,Math.ceil(left%period||period))
+ }
+ sync()
+ document.addEventListener('visibilitychange',sync)
+ window.addEventListener('pageshow',sync)
+ return ()=>{
+  window.clearTimeout(timer)
+  document.removeEventListener('visibilitychange',sync)
+  window.removeEventListener('pageshow',sync)
+ }
+}
 function Clock({r,until}:{r:ReceivedView;until:number}){
  const end=deadline(r,until)
  const [left,set]=useState(()=>Math.ceil(remainingMs(end,0)/1000))
- useEffect(()=>{
-   const update=()=>set(Math.ceil(remainingMs(end,0)/1000))
-   update();const timer=setInterval(update,250);return()=>clearInterval(timer)
- },[end])
+ useEffect(()=>displayTime(end,1000,ms=>set(Math.ceil(ms/1000))),[end])
  return <span className={'clock '+(left<=10?'urgent':'')}><Clock3 size={15}/>{Math.floor(left/60)}:{String(left%60).padStart(2,'0')}</span>
 }
-function Timebar({end}:{end:number}){
+const Timebar=memo(function Timebar({end}:{end:number}){
  const [duration]=useState(()=>Math.max(1,remainingMs(end,0)))
- const [left,setLeft]=useState(()=>remainingMs(end,0))
- useEffect(()=>{
-  const update=()=>setLeft(remainingMs(end,0))
-  update()
-  const timer=setInterval(update,100)
-  return()=>clearInterval(timer)
- },[end])
- return <div className="timebar"><i style={{transform:'scaleX('+Math.min(1,left/duration)+')'}}/></div>
-}
+ const bar=useRef<HTMLElement>(null)
+ // The progress indicator can update independently of React and the hand.
+ useLayoutEffect(()=>displayTime(end,100,left=>{
+  if(bar.current)bar.current.style.transform='scaleX('+Math.min(1,left/duration)+')'
+ }),[duration,end])
+ return <div className="timebar"><i ref={bar}/></div>
+})
 export function outFor(r:View,id:string){
  const since=r.players.find(p=>p.id===id)?.outTurn
  if(since==null)return 'Out'
@@ -131,7 +146,7 @@ function TurnStrip({r}:{r:View}){
  const repeat=r.debt>1&&!active.dead
  return <div className="turnStrip">
   <span>Now <strong>{name(active)}</strong></span>
-  {next&&<span>{repeat?'Then':'Next'} <strong>{name(next)}</strong></span>}
+  {next&&<span>Next <strong>{name(next)}</strong></span>}
   {(r.attacked||repeat)&&<small>Attack chain · {r.debt} turn{r.debt===1?'':'s'} left, including this one</small>}
  </div>
 }
@@ -526,8 +541,15 @@ const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boo
    <Timebar key={end} end={deadline(r,end)}/>
  </div>
 })
-function NoticeFrame({ultra,children}:{ultra:boolean;children:React.ReactNode}){
+function NoticeFrame({ultra,dismiss,children}:{ultra:boolean;dismiss:()=>void;children:React.ReactNode}){
  const [instant]=useState(ultra)
+ const expire=useEffectEvent(dismiss)
+ // Keyed by steal sequence. Room updates keep the original deadline, while
+ // the next private result gets its own four seconds.
+ useEffect(()=>{
+  const timer=window.setTimeout(()=>expire(),4000)
+  return ()=>window.clearTimeout(timer)
+ },[])
  return <div className={instant?'instant':undefined}>{children}</div>
 }
 function StealResult({r,s,history=false}:{r:View;s:Steal;history?:boolean}){
@@ -587,7 +609,7 @@ const Activity=memo(function Activity({r,show}:{r:View;show:(s:string)=>void}){
    {!!r.steals.length&&<span className="privateCount" aria-label={r.steals.length+' private result'+(r.steals.length===1?'':'s')}><LockKeyhole/>{r.steals.length}</span>}<ChevronRight/>
   </button>}
   <div className="stealNotice" role="status" aria-atomic="true">
-   {fresh&&<NoticeFrame key={latest.seq} ultra={r.botTier===3}>
+   {fresh&&<NoticeFrame key={latest.seq} ultra={r.botTier===3} dismiss={dismiss}>
     <button className="stealOpen" onClick={history} title="View private card history">
      <StealResult r={r} s={latest}/>{more>0&&<b>+{more}</b>}<ChevronRight size={18}/>
     </button>
@@ -818,6 +840,33 @@ const DiscardFace=memo(function DiscardFace({card,revive,ultra}:{card:Key;revive
  return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
 })
 
+// Hand selection and local drag feedback do not change the seats.
+const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>void}){
+ const scroll=useRef<HTMLDivElement>(null)
+ const centerPlayer=useEffectEvent(()=>{
+   // Center only the player strip. Scrolling the page pulls readers away from their hand.
+   const strip=scroll.current,chip=strip?.querySelector('.active')
+   if(!strip||!chip||strip.scrollWidth<=strip.clientWidth)return
+   const a=strip.getBoundingClientRect(),b=chip.getBoundingClientRect()
+   strip.scrollBy({left:b.left-a.left+(b.width-a.width)/2,behavior:r.botTier===3||strip.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+ })
+ useEffect(()=>{centerPlayer()},[r.active])
+ const first=r.players.findIndex(q=>q.id===r.first)
+ return <div className="tableplayers" ref={scroll}>
+  {turnPlayers(r).map((p,i)=>{
+   const t=teamOf(r,p.id)
+   if(t)return <TeamChip key={t.id} p={p} t={t} r={r} open={()=>show('players')}/>
+   return <button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
+    <PlayerSeat key={p.id===r.active?'active':'idle'} dog={p.dog} seat={r.teams?.length?i+1:(i-first+r.players.length)%r.players.length+1} ultra={r.botTier===3}/><span><strong title={p.name}>{!!r.teams?.length&&p.id===r.host&&<Crown aria-label="Host" size={14}/>}{p.id===r.me?'You':p.name}</strong>
+    <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':p.connected===false?' · Away':''}</>}{!!p.marks.length&&<Eye size={14}/>}</small>
+    <span className="chipEffects">{p.god&&<small className="powers godHeld"><Back kind="god"/><Crown size={13}/>God Dog</small>}{p.cursed&&<small className="powers curseFlag"><CardArt k="curse"/>Cursed</small>}
+    {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}
+    {!!p.hipBat&&<small className="powers" aria-label={'Hip Bat · '+p.hipBat}><CardArt k="hipBat"/>{p.hipBat}</small>}
+    {p.claim&&<small className="powers interception"><CardArt k="take"/><span>{(p.claim.remaining??1)>1?p.claim.remaining+'× ':''}→ {receiver(r,p.claim.by)}</span></small>}</span></span>
+   </button>})}
+  </div>
+})
+
 type TableProps=Props&{teamSession?:number;effect:GameAudio['effect'];motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
 type BoardProps=TableProps&{speedPending:boolean;sound:boolean;toggle:()=>void}
 export function Board({sound,toggle,speedPending,...table}:BoardProps){
@@ -887,15 +936,6 @@ const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort
   const card=target instanceof Element?target.closest<HTMLElement>('.inhand'):null
   return tiles.findIndex(t=>t.cardId===card?.dataset.cardId)
  }
- const scroll=useRef<HTMLDivElement>(null)
- const centerPlayer=useEffectEvent(()=>{
-   // Center only the player strip. Scrolling the page pulls readers away from their hand.
-   const strip=scroll.current,chip=strip?.querySelector('.active')
-   if(!strip||!chip||strip.scrollWidth<=strip.clientWidth)return
-   const a=strip.getBoundingClientRect(),b=chip.getBoundingClientRect()
-   strip.scrollBy({left:b.left-a.left+(b.width-a.width)/2,behavior:r.botTier===3||strip.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
- })
- useEffect(()=>{centerPlayer()},[r.active])
  // The server serializes Alter/Potluck and queued NOW actions. Keep an
  // interrupted private choice mounted until its window resumes or expires.
  const choice=reaction?null:r.prompt
@@ -912,19 +952,7 @@ const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort
  const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
  return <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
   <Flights r={r} paused={!motion||dragging||covered||r.botTier===3&&!!r.prompt}/>
-  <div className="tableplayers" ref={scroll}>
-  {turnPlayers(r).map((p,i)=>{
-   const t=teamOf(r,p.id)
-   if(t)return <TeamChip key={t.id} p={p} t={t} r={r} open={()=>show('players')}/>
-   return <button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
-    <PlayerSeat key={p.id===r.active?'active':'idle'} dog={p.dog} seat={r.teams?.length?i+1:(i-r.players.findIndex(q=>q.id===r.first)+r.players.length)%r.players.length+1} ultra={r.botTier===3}/><span><strong title={p.name}>{!!r.teams?.length&&p.id===r.host&&<Crown aria-label="Host" size={14}/>}{p.id===r.me?'You':p.name}</strong>
-    <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':p.connected===false?' · Away':''}</>}{!!p.marks.length&&<Eye size={14}/>}</small>
-    <span className="chipEffects">{p.god&&<small className="powers godHeld"><Back kind="god"/><Crown size={13}/>God Dog</small>}{p.cursed&&<small className="powers curseFlag"><CardArt k="curse"/>Cursed</small>}
-    {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}
-    {!!p.hipBat&&<small className="powers" aria-label={'Hip Bat · '+p.hipBat}><CardArt k="hipBat"/>{p.hipBat}</small>}
-    {p.claim&&<small className="powers interception"><CardArt k="take"/><span>{(p.claim.remaining??1)>1?p.claim.remaining+'× ':''}→ {receiver(r,p.claim.by)}</span></small>}</span></span>
-   </button>})}
-  </div>
+  <PlayerStrip r={r} show={show}/>
   <div className="turnSlot">
    {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
     <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>

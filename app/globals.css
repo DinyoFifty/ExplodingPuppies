@@ -151,8 +151,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .setupSelect{display:block;position:relative}
 .setupSelect select{display:block;-webkit-appearance:none;appearance:none;padding-right:36px;opacity:1;-webkit-text-fill-color:currentColor}
 .setupSelect::after{content:"";position:absolute;pointer-events:none;right:16px;top:50%;width:8px;height:8px;border:solid var(--ink);border-width:0 2px 2px 0;transform:translate3d(0,-70%,0) rotate(45deg)}
-.shade{position:fixed;inset:0;background:var(--shade-fallback);z-index:15;display:grid;place-items:center;padding:15px;overscroll-behavior:contain;animation:fade .18s var(--motion-ease)}
-.modal{width:min(465px,100%);max-height:91vh;max-height:91dvh;overflow:auto;padding:24px 26px 30px;border-radius:24px;outline:none;scrollbar-width:thin;animation:enterModal .18s var(--motion-ease)}
+.shade{position:fixed;inset:0;background:var(--shade-fallback);z-index:15;display:grid;place-items:center;padding:15px;overscroll-behavior:contain;animation:shadeIn .115s ease-out}
+.modal{width:min(465px,100%);max-height:91vh;max-height:91dvh;overflow:auto;padding:24px 26px 30px;border-radius:24px;outline:none;scrollbar-width:thin;animation:enterModal .15s var(--motion-ease)}
 .modal.wide{width:min(590px,100%)}
 .modal h2{font-size:clamp(1.65rem,3.2vw,2.15rem)}
 .modalHead{margin-bottom:18px}.modal p{margin-bottom:12px}.modal .share{padding:12px 0 24px}
@@ -1009,9 +1009,14 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
   .landing[data-editing][data-join] .entry:not(:has(.warning,.recoveryHeading)) .big{display:flex}
  }
 }
-/* Wait for a real focus target before collapsing the other row. */
+/* Safari can blur before click. Keep the same rows until the entire
+   editing session ends, with both Join fields reachable in landscape. */
 @media(orientation:landscape) and (max-height:500px) and (any-pointer:coarse){
- .landing[data-editing] .entry:has(input:focus) :is(.picker,.breedName,.fine,.pickTitle,.goBack,label,.inbox:not(:focus-within)){display:none}
+ .landing[data-editing] .entry :is(.picker,.breedName,.fine,.pickTitle,.goBack,label){display:none}
+ @media(min-width:560px){
+  main.home .landing[data-editing][data-join] .entry:has(#name){width:min(100%,640px)}
+  main.home .landing[data-editing][data-join] .entry:has(#name) .inbox{display:flex;grid-column:auto;grid-row:1}
+ }
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}
@@ -1234,7 +1239,24 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 
 /* Reserve the same header clearance throughout a dialog's lifetime. */
 :root{--motion-ease:cubic-bezier(.2,.7,.3,1)}
-@keyframes enterModal{from{opacity:0;transform:translate3d(0,9px,0) scale(.985)}to{opacity:1;transform:none}}
+/* Keep text at its final size. Timed sheets and focused inputs never slide. */
+@keyframes shadeIn{from{opacity:.6}to{opacity:1}}
+@keyframes enterModal{from{transform:translate3d(0,5px,0)}to{transform:none}}
+@keyframes appear{from{opacity:.55}to{opacity:1}}
+main.lobby section.lobby,.savedGames details[open]>div,.actionDock,.reactionTray,
+.more[open]>.extraList,.more[open]>.switch,.more[open]>.decklist{
+ animation:appear .13s ease-out
+}
+dialog.shade:has(.decision){animation:appear .1s ease-out}
+dialog.shade .modal:has(.decision,input){animation:none}
+/* Leave the board and prompt hit targets fixed during a slow action.
+   Quick acknowledgements finish before the accent becomes visible. */
+main.play[data-sending] .nav::after,main.play[data-sending] dialog.shade[open]::after{
+ content:"";position:absolute;pointer-events:none;bottom:0;left:35%;width:30%;height:3px;
+ background:var(--gold);border-radius:4px;animation:sending .85s ease-in-out .16s infinite alternate both
+}
+main.play[data-sending] dialog.shade[open]::after{bottom:auto;top:max(5px,var(--safe-top))}
+@keyframes sending{from{opacity:0;transform:scaleX(.3)}25%{opacity:.85}to{opacity:1;transform:scaleX(1)}}
 .artFallback{display:grid;place-items:center;color:var(--ink);background:#ffe4a1}
 .artFallback svg{width:65%;height:auto}
 .cardArt{overflow:hidden;border-radius:6% / 4.3%}

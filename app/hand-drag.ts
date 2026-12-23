@@ -3,7 +3,7 @@ import {moveSlot,nearestSlot} from './hand-order.ts'
 type Point={clientX:number;clientY:number}
 type Gesture={
  card:HTMLButtonElement;id:number;touch:boolean;startX:number;startY:number;x:number;y:number
- timer?:number;frame?:number;lifted?:HTMLDivElement
+ timer?:number;frame?:number;lifted?:HTMLDivElement;last?:number;fraction:number
  cards:HTMLButtonElement[];centers:{x:number;y:number}[]
  from:number;to:number;gripX:number;gripY:number
 }
@@ -43,7 +43,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   s.lifted!.classList.toggle('outside',to<0)
  }
 
- function paint(s:Gesture,scroll:boolean){
+ function paint(s:Gesture,now?:number){
   const bounds=rack.getBoundingClientRect()
   const x=s.x-bounds.left,y=s.y-bounds.top
   const over=x>=-18&&x<=bounds.width+18&&y>=-24&&y<=bounds.height+24
@@ -51,12 +51,36 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   const to=!over?-1:!moved?s.from:nearestSlot(s.centers,x,y)
   preview(s,to)
   s.lifted!.style.transform='translate3d('+(s.x-s.gripX)+'px,'+(s.y-s.gripY-(s.touch?32:8))+'px,0) rotate(-4deg) scale(1.06)'
-  if(scroll&&over&&moved){
+  if(now!==undefined&&over&&moved){
    const edge=64
    const amount=s.y<edge&&bounds.top<0?s.y-edge:
     s.y>innerHeight-edge&&bounds.bottom>innerHeight?s.y-innerHeight+edge:0
-   if(amount)scroller.scrollBy(0,Math.sign(amount)*Math.min(14,Math.ceil(Math.abs(amount)/4)))
+   if(amount){
+    // Preserve the 60 Hz speed across refresh rates. Carry fractional
+    // pixels for integer scrollports and cap jumps after a late frame.
+    const elapsed=Math.max(0,Math.min(34,now-(s.last??now)))
+    const speed=Math.sign(amount)*Math.min(14,Math.ceil(Math.abs(amount)/4))
+    const distance=s.fraction+speed*elapsed*60/1000
+    const pixels=Math.round(distance)
+    s.fraction=distance-pixels
+    s.last=now
+    if(pixels)scroller.scrollBy(0,pixels)
+    schedule()
+    return
+   }
   }
+  s.last=undefined
+  s.fraction=0
+ }
+ // A stationary drag needs no layout reads unless the viewport moves.
+ function schedule(){
+  const s=g
+  if(!s?.lifted||s.frame!==undefined)return
+  s.last??=performance.now()
+  s.frame=requestAnimationFrame(now=>{
+   s.frame=undefined
+   if(g===s)paint(s,now)
+  })
  }
  function lift(s:Gesture){
   if(g!==s||!s.card.isConnected)return
@@ -72,12 +96,8 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   dragging(true)
   rack.dataset.arranging=''
   s.card.dataset.gap=''
-  function frame(){
-   if(g!==s)return
-   paint(s,true)
-   s.frame=requestAnimationFrame(frame)
-  }
-  frame()
+  paint(s)
+  schedule()
  }
  function finish(drop=false){
   const s=g
@@ -86,7 +106,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   window.clearTimeout(s.timer)
   if(!s.lifted)return
   if(s.frame!==undefined)cancelAnimationFrame(s.frame)
-  if(drop)paint(s,false)
+  if(drop)paint(s)
   s.lifted.remove()
   // Do not animate the preview offsets back from the new DOM positions.
   rack.dataset.settling=''
@@ -111,13 +131,13 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   if(cards.length<2||from<0)return
   const rect=card.getBoundingClientRect(),x=point.clientX,y=point.clientY
   const s:Gesture={card,id,touch,x,y,startX:x,startY:y,gripX:x-rect.left,gripY:y-rect.top,
-   cards,from,to:from,centers:[]}
+   cards,from,to:from,centers:[],fraction:0}
   g=s
   if(touch)s.timer=window.setTimeout(()=>lift(s),320)
  }
  function move(s:Gesture,point:Point){
   s.x=point.clientX;s.y=point.clientY
-  if(s.lifted)return
+  if(s.lifted)return schedule()
   const travel=Math.hypot(s.x-s.startX,s.y-s.startY)
   if(s.touch){if(travel>9)finish()}
   else if(travel>=5)lift(s)
@@ -162,9 +182,11 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  rack.addEventListener('dragstart',e=>e.preventDefault(),{signal})
  window.addEventListener('blur',cancel,{signal})
  // Mobile browser chrome changes the viewport height while auto-scrolling.
+ scroller.addEventListener('scroll',schedule,{passive:true,signal})
  let width=rack.clientWidth
  window.addEventListener('resize',()=>{
   if(rack.clientWidth!==width)cancel()
+  else schedule()
   width=rack.clientWidth
  },{signal})
  document.addEventListener('visibilitychange',cancel,{signal})

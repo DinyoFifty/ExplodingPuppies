@@ -6,6 +6,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {editOrder,finishOrder,moveSlot,orderStatus} from '../app/hand-order.ts'
 import {packList} from '../game/model.ts'
+import {bindHandDrag} from '../app/hand-drag.ts'
 
 const {Board}=await tsImport('../app/play.tsx',import.meta.url)
 const {useHandOrder}=await tsImport('../app/use-hand-order.ts',import.meta.url)
@@ -108,4 +109,55 @@ test('A same-tab rejoin releases the shared hand before an old request returns',
   await act(async()=>requests[1].resolve(undefined))
   assert.deepEqual(editor.indices,[0,2,1])
  }finally{await act(async()=>root.unmount())}
+})
+
+test('A held card sleeps while stationary and scrolls the same distance across refresh rates',t=>{
+ let now=0,frame,scrolled=0,reads=0
+ t.mock.method(performance,'now',()=>now)
+ class Tile extends EventTarget{
+  isConnected=true
+  classList={toggle(){}}
+  dataset={}
+  style={removeProperty(){}}
+  children=[]
+  offsetLeft=0
+  offsetWidth=80
+  offsetHeight=120
+  offsetTop=60
+  closest(q){return q==='.inhand'?this:null}
+  setAttribute(){}
+  appendChild(){}
+  remove(){}
+  getBoundingClientRect(){reads++;return {left:0,top:0,width:360,height:3000,bottom:3000}}
+ }
+ const win=Object.assign(new EventTarget(),{setTimeout,clearTimeout,scrollBy:(_,y)=>{scrolled+=y}})
+ const env={innerHeight:844,Element:Tile,document:Object.assign(new EventTarget(),{createElement:()=>new Tile()}),
+  window:win,requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{frame=undefined}}
+ for(const [key,value] of Object.entries(env)){
+  const original=Object.getOwnPropertyDescriptor(globalThis,key)
+  t.after(()=>{if(original)Object.defineProperty(globalThis,key,original);else delete globalThis[key]})
+  globalThis[key]=value
+ }
+ const render=ms=>{now+=ms;const paint=frame;frame=undefined;paint?.(now)}
+ for(const hz of [60,90,120]){
+  const rack=new Tile(),other=new Tile()
+  other.offsetLeft=100
+  rack.querySelectorAll=()=>[rack,other]
+  const drag=bindHandDrag(rack,()=>assert.fail('Canceled drag committed'),()=>{},()=>{})
+  const move=y=>win.dispatchEvent(Object.assign(new Event('pointermove'),{pointerId:1,buttons:1,clientX:50,clientY:y}))
+  rack.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerType:'mouse',button:0,pointerId:1,isPrimary:true,clientX:50,clientY:110}))
+  move(300)
+  render(16)
+  reads=scrolled=0
+  for(let i=0;i<hz;i++)render(1000/hz)
+  assert.equal(reads,0)
+  move(820);move(840)
+  for(let i=0;i<hz;i++)render(1000/hz)
+  assert.equal(reads,hz)
+  assert.equal(scrolled,840)
+  render(1000)
+  assert(scrolled<=869)
+  drag.dispose()
+  assert.equal(frame,undefined)
+ }
 })

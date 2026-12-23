@@ -109,7 +109,10 @@ function run(seed){
    for(const s of current){
     if(s.dead&&!before.has(s.id))stats.eliminations++
     if(!s.dead&&before.has(s.id))stats.revivals++
-    if(s.members)assert(s.members.includes(s.activeMember)&&!s.hand.some(c=>c.k==='twins'))
+    if(s.members){
+     assert(s.members.includes(s.activeMember))
+     assert(s.hand.filter(c=>c.k==='twins').every(c=>c.id&&(!s.layout.length||s.layout.includes(c.id))))
+    }
     if(!s.dead)assert(s.hand.filter(c=>c.k==='boom').length<=Number(s.hand.some(c=>c.k==='streak')),'Unprotected bomb')
    }
    r=recover(r)

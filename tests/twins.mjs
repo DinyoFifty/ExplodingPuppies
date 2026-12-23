@@ -397,9 +397,9 @@ test('At three living entities Plus Plus is unavailable. At two, Twins can be di
  reload()
 })
 
-test('A team drawing another Twins discards it and pays only one stacked turn',()=>{
- const {r,act,play,give,id,take,reload,reject}=game(6)
- give(0,'twins','skip')
+test('A team keeps a private Twins draw and can discard it without merging or paying another turn',()=>{
+ const {r,act,play,give,id,take,reload,reject,show}=game(6)
+ give(0,'twins','skip','plusPlus')
  give(1,'see')
  r.deck.unshift(take('twins'))
  r.attacked=true;r.debt=3
@@ -411,9 +411,33 @@ test('A team drawing another Twins discards it and pays only one stacked turn',(
  assert.equal(r.debt,2)
  assert.equal(r.turn,2)
  assert.equal(r.active,team.id)
- assert.deepEqual(team.hand,hand)
+ const slot=hand.length
+ assert.deepEqual(team.hand.slice(0,slot),hand)
+ assert.equal(team.hand[slot].k,'twins')
+ assert.deepEqual(r.discard,['twins'])
+ assert.equal(show(0).twinsDiscard,true)
+ assert.equal(show(0).twinsBoost,false)
+ assert.deepEqual(show(0).twinsSizes,[])
+ assert(show(0).legal[slot])
+ assert.equal(show(1).hand[slot].id,team.hand[slot].id)
+ assert(!show(1).legal[slot])
+ assert(!show(2).log.some(e=>e.text.includes('drew Twins')))
+ reload()
+ reject(()=>play(1,[slot]))
+ reject(()=>play(0,[slot],id(2)))
+ reject(()=>play(0,[1,slot]))
+ const pile=r.deck.slice(),time=show(0).time
+ play(0,[slot])
+ assert.deepEqual(r.teams[0].hand,hand)
  assert.deepEqual(r.discard,['twins','twins'])
  assert.equal(r.retiredBoom,1)
+ assert.equal(r.teams.length,1)
+ assert.deepEqual(r.deck,pile)
+ assert.deepEqual(r.queue,[])
+ assert.equal(show(0).time,time)
+ assert.equal(r.debt,2)
+ assert.equal(r.turn,2)
+ assert.equal(r.active,team.id)
  reload()
 })
 

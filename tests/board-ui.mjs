@@ -299,12 +299,13 @@ test('Player pickers stack the public status below a single player name',()=>{
 test('Turn context follows direction, skips eliminated seats and includes current attack debt',()=>{
  const players=[{...human,dead:false},bots[0],{...bots[1],dead:true},{...bots[1],id:'c',name:'Rex'}]
  for(const [direction,name] of [[1,'Scout'],[-1,'Rex']]){
-  for(const kind of ['peek','order','steal','give']){
+  for(const kind of ['peek','order','steal','give','watch']){
    const prompt={kind,title:'Choose',desc:'Test',options:[],cards:['attack','skip','now']}
    const html=board({players,active:'me',direction,attacked:true,debt:4,prompt})
    const strip=html.split('class="turnStrip"')[1].split('</div>')[0]
    assert(strip.includes('Now <strong>You</strong>'))
-   assert(strip.includes('Then <strong>'+name+'</strong>'))
+   assert(strip.includes('Next <strong>'+name+'</strong>'))
+   assert(!strip.includes('Then'))
    assert(strip.includes('4 turns left, including this one'))
   }
  }
@@ -317,6 +318,18 @@ test('The turn strip follows team positions after the active teammate changes',(
   const strip=html.split('class="turnStrip"')[1].split('</div>')[0]
   assert(strip.includes('Now <strong>Rex</strong>'))
   assert(strip.includes('Next <strong>'+next+'</strong>'))
+ }
+})
+test('Both private steal notices keep the manual close and an entry in history',()=>{
+ for(const kind of ['two','three']){
+  const steals=[{seq:2,turn:4,kind,by:'a',from:'me',card:'dog4',result:'taken'}]
+  const notice=board({steals})
+  assert.match(notice,/Dismiss private card notice/)
+  assert.match(notice,/View private card history/)
+  assert.match(notice,/Scout took your/)
+  const history=render(HistoryPanel,{r:{...table,steals,history:[]}})
+  assert.match(history,/Scout took your/)
+  assert.doesNotMatch(history,/Dismiss private card notice/)
  }
 })
 test('History shows newest server event IDs first even for identical text and a rolling log',()=>{

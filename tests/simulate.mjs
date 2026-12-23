@@ -50,7 +50,7 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
    assert(hazardBalance(r),'Insufficient lethal hazards')
    for(const team of r.teams??[]){
      assert(team.members.includes(team.activeMember))
-     assert(!team.hand.some(c=>c.k==='twins'))
+     assert(team.hand.filter(c=>c.k==='twins').every(c=>c.id&&(!team.layout.length||team.layout.includes(c.id))))
    }
    if(r.attacked)assert.equal(r.chain.reduce((n,l)=>n+l.remaining,0),r.debt)
    if(checkSaves){

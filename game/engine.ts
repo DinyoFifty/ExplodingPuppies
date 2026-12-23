@@ -285,14 +285,6 @@ function liftCurse(r:Room,p:Seat){
 }
 function get(r:Room,p:Seat,k:Key,{drawer,interceptedFrom,silent}:{drawer?:Seat;interceptedFrom?:Seat;silent?:boolean}={}){
  const draw=!!drawer
- // Intercepted draws pay the drawing seat's turn. A private hand transfer
- // is not a draw and still follows its own card's rules.
- if(k==='twins'&&r.teams?.some(t=>t.id===p.id)){
-   discard(r,k)
-   if(draw)liftCurse(r,p)
-   log(r,(drawer??p).name+' discarded Twins because the team is already formed.',k)
-   return
- }
  if(k==='implode'){log(r,(drawer??p).name+' found the Imploding Puppy.','implode');push(r,decision('insert',p,{k:'up',...fromSeat(interceptedFrom),lift:draw&&p.cursed||undefined}));return}
  if(k==='up'){kill(r,drawer??p,k);return}
  p.hand.push({k})
@@ -382,11 +374,16 @@ function transfer(r:Room,source:Seat,to:Seat,k:Key,kind:Steal['kind']|'favor'|'f
  else get(r,to,k,{silent:combo||kind==='feed'&&!!to.cursed})
 }
 const rivals=(r:Room,p:Seat)=>live(r).filter(q=>q.id!==p.id&&(q.hand.length||q.tower))
+// Only a merger expels inherited copies. Later Twins are ordinary private
+// cards that an established team may spend singly without expanding.
+function discardOnlyTwins(r:Room,p:Seat){
+ return !!r.teams?.some(t=>t.id===p.id)||live(r).length===2
+}
 function usable(r:Room,p:Seat,k?:Key):boolean{
  if(!k||k.startsWith('dog')||['god','clone','up','boom','implode','devil','zombie','defuse','feral','watch','streak','nope'].includes(k))return false
  if(k==='takeOver'||k==='plusPlus')return false
- if(k==='twins')return twinsEnabled&&r.choices.includes(k)&&!r.teams?.some(t=>t.id===p.id)&&
-   (live(r).length===2||twinsTargets(r,p.id,0).length>0)
+ if(k==='twins')return twinsEnabled&&r.choices.includes(k)&&
+   (discardOnlyTwins(r,p)||twinsTargets(r,p.id,0).length>0)
  if(k==='archaeology')return recoverable(r).size>0
  if(k==='flip4')return r.deck.length>0
  if(['feed','haunt','grave'].includes(k))return r.revive&&!!dead(r).length
@@ -481,7 +478,7 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string,selected:strin
  if(stealPair)check(!as&&size===undefined,'A pair can only steal a card.')
  if(k==='twins'&&!stealPair){
    check(!as&&ks.includes('twins'),'A physical Twins card is required.')
-   if(live(r).length===2){
+   if(discardOnlyTwins(r,p)){
     check(!boosted&&size===undefined&&aim===undefined&&!selected.length,'Twins can only be discarded now.')
     p.hand.splice(slots[0],1)
     discard(r,k)
@@ -1930,7 +1927,7 @@ export function view(r:Room,guest:string|null,now:number):View{
    ...(r.teams&&{placement:q.placement,deaths:person.deaths}),barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
   }),
   ...(twinsEnabled&&godBoostEnabled(r)&&!p.cursed&&has(p,'god')?{godBoost:true}:{}),
-  ...(showTwins?{twinsBoost:twinsTargets(r,p.id,1).length>0,twinsSizes:twinsSizes(r,p.id,3),twinsDiscard:live(r).length===2}:{}),
+  ...(showTwins?{twinsBoost:twinsTargets(r,p.id,1).length>0,twinsSizes:twinsSizes(r,p.id,3),twinsDiscard:discardOnlyTwins(r,p)}:{}),
   ...('members' in owner&&!p.cursed?{layoutVersion:owner.layoutVersion}:{}),
   now,me:member.id,layout:p.cursed?undefined:'members' in owner&&!owner.layout.length?owner.hand.map(c=>c.id!):p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:queuedFor(r,member)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   steals:steals?.filter(s=>s.by===p.id||s.from===p.id||s.by===member.id||s.from===member.id)

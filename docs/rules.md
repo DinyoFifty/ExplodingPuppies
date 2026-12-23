@@ -82,7 +82,7 @@ For each player who joins you, the game removes one random Exploding Puppy from 
 
 If a blind Nope causes a death that makes a declared merger illegal, the death stands. Twins and any paired Plus Plus stay discarded. No team forms and no Exploding Puppy is removed.
 
-Teams cannot expand. A team that draws Twins discards it and pays one turn. A gift or steal that gives the team Twins discards it without costing a turn. With just two living players or teams, a solo player may discard Twins and continue playing.
+Teams cannot expand. After a team forms, it keeps any Twins it draws or receives in its shared hand. A draw pays one turn as usual. The controlling teammate can discard Twins on its own without using a turn or opening a Nope window. Other players can steal it or request it by name. It can also be given for Favor, Garbage Collection or Potluck. A solo player who gets it can use it to form a legal team. With just two living players or teams, a solo player may discard Twins and continue playing.
 
 ### Playing as a team
 

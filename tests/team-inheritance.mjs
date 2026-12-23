@@ -140,7 +140,7 @@ test('Barking Puppies stay paired until a teammate plays them, including face-up
  }
 })
 
-test('A team never retains Twins after a gift or either kind of steal',()=>{
+test('Teams retain Twins after Favor, a blind steal or a named request',()=>{
  for(const count of [1,2,3]){
   const {r,owner,deal,id,play,choose,show,reload}=opponents()
   deal(0,...(count===1?['favor']:Array(count).fill('dog4')))
@@ -152,9 +152,49 @@ test('A team never retains Twins after a gift or either kind of steal',()=>{
   else choose(0,show(0).prompt.options.find(o=>o.card==='twins').v)
   assert.equal(r.turn,turn)
   assert.equal(r.active,owner(0).id)
-  assert.equal(owner(0).hand.length,0)
+  assert.deepEqual(owner(0).hand.map(c=>c.k),['twins'])
   assert.equal(owner(4).hand.length,0)
-  assert.equal(r.discard.at(-1),'twins')
+  assert.equal(r.discard.filter(k=>k==='twins').length,2)
+  assert(show(0).twinsDiscard)
+  reload()
+ }
+})
+
+test('A solo player can take Twins from a team, then use that physical card to merge',()=>{
+ for(const count of [1,2,3]){
+  const {r,owner,deal,id,play,choose,show,reload}=opponents()
+  deal(0,'twins')
+  deal(4,...(count===1?['favor']:Array(count).fill('dog4')))
+  r.active=id(4);delete r.teamTurnAt
+  play(4,Array.from({length:count},(_,i)=>i),id(0))
+  reload()
+  if(count===1)choose(0,'0')
+  else if(count===2)choose(4,'0')
+  else choose(4,show(4).prompt.options.find(o=>o.card==='twins').v)
+  assert.equal(owner(0).hand.length,0)
+  assert.deepEqual(owner(4).hand.map(c=>c.k),['twins'])
+  reload()
+  play(4,[0],id(5))
+  assert.equal(r.teams.length,3)
+  assert.equal(r.retiredBoom,3)
+  reload()
+ }
+})
+
+test('Garbage Collection and Potluck can return team-held Twins to the deck',()=>{
+ for(const k of ['garbage','potluck']){
+  const {r,owner,deal,play,choose,show,reload}=opponents()
+  deal(0,k)
+  deal(1,'twins')
+  play(0)
+  assert.equal(show(1).prompt.options[0].card,'twins')
+  assert.equal(show(3).prompt.readOnly,true)
+  reload()
+  choose(1,'0')
+  assert.equal(owner(1).hand.length,0)
+  assert.equal(r.deck.filter(c=>c==='twins').length,1)
+  if(k==='potluck')assert.equal(r.deck[0],'twins')
+  assert.equal(r.queue.length,0)
   reload()
  }
 })

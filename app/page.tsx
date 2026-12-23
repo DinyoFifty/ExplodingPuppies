@@ -755,7 +755,8 @@ function Game(){
  }}
  return <CardSet match={r?.match} revive={r?.revive}>
   {!r&&!resume&&<Scene home/>}
- <main key={r?'room':'home'} ref={screen} {...input} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+ <main key={r?'room':'home'} ref={screen} {...input}
+  data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
   <Recovery room={r}>
   {r&&home&&!resume&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}

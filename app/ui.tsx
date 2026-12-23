@@ -3,7 +3,7 @@
 import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
-import {pendingToggle,switchQueue,type Toggle} from './setup'
+import {pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
 import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
@@ -240,20 +240,22 @@ export function Share({r}:{r:View}){
   {manual&&<input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/>}
  </div>
 }
-type Setup={pending:Toggle[];locked:boolean;saving:boolean;change:(c:Toggle)=>void}
+type Setup={pending:SwitchDraft[];locked:boolean;saving:boolean;change:(c:SwitchDraft)=>void}
 function Switch({name,hint,on,setup,command,children,eligible=true}:{name:string;hint:ReactNode;on:boolean;setup:Setup;command:Toggle;children?:ReactNode;eligible?:boolean}){
  const description=useId()
  const wait=pendingToggle(setup.pending,command)
- const disabled=setup.locked||!!wait||!eligible
- // Only the switch previews a pending choice. Deck counts use the confirmed room.
- let draft:boolean|undefined
- if(eligible&&wait){
-  if(wait.action!=='extraPuppies')draft=!on
-  else if(command.action==='extraPuppies'&&(wait.target===command.target||wait.target==='all'&&command.target))draft=wait.v==='on'
- }
+ const related=wait?.action==='extraPuppies'&&command.action==='extraPuppies'&&wait.target!==command.target
+ const disabled=setup.locked||related||!eligible
+ // Only the control previews a choice. Deck totals stay server-confirmed.
+ const draft=eligible&&wait?.action==='extraPuppies'&&wait.target==='all'&&command.action==='extraPuppies'&&command.target
+  ?wait.v==='on':eligible&&!related?wait?.checked:undefined
  const checked=draft??on
+ function change(){
+  const next=!checked
+  setup.change(command.action==='extraPuppies'?{...command,v:next?'on':'off',checked:next}:{...command,checked:next})
+ }
  return <button className="switch" role="switch" aria-label={name} aria-checked={checked} aria-disabled={disabled}
-  aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:()=>setup.change(command)} disabled={disabled&&(!setup.saving||!eligible)}>
+  aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={checked?'on':''}></i></button>
 }
 function deckSize(r:View){
@@ -336,7 +338,7 @@ function SetupSelect({id,value,disabled,saving,send,children}:{id:'reaction'|'fi
 }
 export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean;readRoom:()=>View|null}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
- const [drafts,setDrafts]=useState<Toggle[]>([])
+ const [drafts,setDrafts]=useState<SwitchDraft[]>([])
  const [queue]=useState(()=>switchQueue(setDrafts))
  const interrupted=busy&&!savingSetup
  useLayoutEffect(()=>queue.cancel,[queue,r.code,r.host,r.me,r.leaseEpoch,r.round,interrupted])

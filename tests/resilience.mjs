@@ -515,6 +515,60 @@ test('Rapid, distinct setup taps preview together and save one at a time using c
  assert(pendingToggle([{...card,target:'all'}],other))
  assert(!pendingToggle([card],{action:'quick'}))
 })
+test('Rapid reversals keep the last switch choice and serialize only necessary saves',async()=>{
+ for(const action of ['quick','pack','extraPuppies']){
+  for(const count of [2,3]){
+   let r={phase:'lobby',code:'A',me:'a',host:'a',step:5,players:Array(4),packs:[],quick:false,
+    extraPuppies:{enabled:true,excluded:['flip4']}}
+   const sent=[],gate=Promise.withResolvers()
+   let drafts
+   const queue=switchQueue(d=>{drafts=d})
+   const tap=checked=>queue.add({action,checked,...(action==='pack'?{pack:'bark'}:
+    action==='extraPuppies'?{target:'flip4',v:checked?'on':'off'}:{})},()=>r,async c=>{
+    assert(!('checked' in c))
+    sent.push(c)
+    if(sent.length===1)await gate.promise
+    r={...r,step:r.step+1,quick:!r.quick,packs:r.packs.length?[]:['bark'],
+     extraPuppies:{enabled:true,excluded:c.v==='on'?[]:['flip4']}}
+    return true
+   })
+   const saving=tap(true)
+   await tap(false)
+   assert.equal(drafts[0].checked,false)
+   if(count===3)await tap(true)
+   assert.equal(drafts[0].checked,count===3)
+   assert.equal(sent.length,1)
+   gate.resolve()
+   await saving
+   assert.deepEqual(sent.map(c=>c.step),count===3?[5]:[5,6])
+   if(action==='extraPuppies')assert.deepEqual(sent.map(c=>c.v),count===3?['on']:['on','off'])
+   assert.deepEqual(drafts,[])
+  }
+ }
+})
+test('An unsent reversal cancels itself and stale saves never invert the host choice',async()=>{
+ for(const stale of ['cancel','host','conflict','unchanged','ok']){
+  let r={phase:'lobby',code:'A',me:'a',host:'a',step:1,meter:false,quick:false}
+  const gate=Promise.withResolvers(),sent=[]
+  let drafts
+  const queue=switchQueue(d=>{drafts=d})
+  const tap=(action,checked)=>queue.add({action,checked},()=>r,async c=>{
+   sent.push(c.action)
+   await gate.promise
+   r={...r,step:r.step+1,host:stale==='host'?'b':'a',meter:stale!=='unchanged'}
+   return stale!=='conflict'
+  })
+  const first=tap('meter',true)
+  await tap('quick',true)
+  await tap('quick',false)
+  if(stale!=='ok')await tap('meter',false)
+  if(stale==='cancel')queue.cancel()
+  gate.resolve()
+  await first
+  assert.deepEqual(sent,['meter'])
+  assert.deepEqual(drafts,[])
+ }
+})
 test('Unconfirmed, canceled and stale lobby saves cannot replay queued switches',async()=>{
  for(const stale of [null,'cancel','reject','ignored',{host:'b'},{me:'b'},{leaseEpoch:2},{phase:'play'},{code:'ZZZZZZZ'},{round:2},{spectator:true}]){
   let r={phase:'lobby',code:'ABCDE23',me:'a',host:'a',leaseEpoch:1,round:1,step:1}
@@ -560,6 +614,7 @@ test('Scrolling to another lobby switch keeps it tappable without double-submitt
  }
  const a=button(),b=button()
  assert(!blocked(a))
+ assert(!blocked(a)) // Intentional reversal, same control in the same place.
  assert(blocked(a,600))
  assert(blocked(b))
  assert(!blocked(b,600))
