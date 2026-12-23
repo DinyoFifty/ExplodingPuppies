@@ -378,6 +378,15 @@ test('Expired private placements leave both notification slots available to late
  assert.doesNotMatch(html,/Clairvoyance NOW/)
 })
 
+test('A guest nickname stays literal in the roster and the host’s remove button',()=>{
+ const guest={...bots[0],bot:false,name:'<b>"A"&B</b>'}
+ const html=render(Lobby,{r:{...table,phase:'lobby',players:[human,guest]}})
+ const escaped='&lt;b&gt;&quot;A&quot;&amp;B&lt;/b&gt;'
+ assert(html.includes('<strong>'+escaped+'</strong>'))
+ assert(html.includes('aria-label="Remove '+escaped+'"'))
+ assert(!html.includes(guest.name))
+})
+
 test('Start stays locked while saving setup and only keeps its ready style with enough players',()=>{
  const lobby=(players,savingSetup)=>render(Lobby,{r:{...table,phase:'lobby',players,combos:false},busy:true,savingSetup})
  const start=html=>html.match(/<button class="big gold start"[^>]*>/)[0]

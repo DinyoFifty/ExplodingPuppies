@@ -136,6 +136,15 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   const active=await inspect(code)
   assert.equal(active.alarm-active.row.touched,24*3600000)
   await socket(code,'https://not-allowed.example',403)
+  for(const headers of [{},{Origin:'null'}]){
+   const denied=await mf.dispatchFetch(base+'/socket?room='+code+'&protocol=1',{headers:{...headers,Upgrade:'websocket'}})
+   assert.equal(denied.status,403)
+   assert.equal(denied.headers.has('Access-Control-Allow-Origin'),false)
+   assert(!denied.webSocket)
+  }
+  const opaque=await mf.dispatchFetch(url,{method:'OPTIONS',headers:{Origin:'null'}})
+  assert.equal(opaque.status,403)
+  assert.equal(opaque.headers.has('Access-Control-Allow-Origin'),false)
   const ws=await socket(code)
   assert.equal(await send(ws,'ping'),'pong')
   const view={...alice,...key,action:'view'}

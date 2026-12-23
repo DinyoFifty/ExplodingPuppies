@@ -476,8 +476,13 @@ test('Round feedback is limited to the guest’s finished games, is replaceable 
  const match=r.match,rating={card:'attack',tag:'strong'}
  await api(0,'rate',{match,rating},400)
  wait(2100)
- const end=await api(0,'draw',{step:game.step})
+ // A client cannot supply the outcome or replace the forced implosion.
+ const end=await api(0,'draw',{step:game.step,winner:game.me,win:1,score:99,draws:99,deck:['skip']})
  assert.equal(end.phase,'end')
+ assert.equal(end.winner,game.players[1].id)
+ const stats=await api(0,'stats')
+ assert.deepEqual([stats.games,stats.wins,stats.saves,stats.draws],[1,0,0,1])
+ assert.equal((await api(1,'stats')).wins,1)
  assert(!end.study&&!end.known)
  await api(2,'rate',{match,rating},400)
  await api(0,'rate',{match,rating:{card:'haunt',tag:'strong'}},400)
@@ -1485,6 +1490,24 @@ test('A host change during a Nope preserves the open response and its original d
  assert.equal(done.prompt,null)
  assert.equal(done.active,a.me)
  assert.equal(done.top,'nope')
+})
+test('Source limits are shared across guests, independent by category and expire after ten seconds',async t=>{
+ const advance=freshClock(t)
+ const ip='192.0.2.1',other='192.0.2.2'
+ for(const [action,next,independent,limit] of [['socket','join','play',100],['stats','play','join',480]]){
+  sqlite.exec('DELETE FROM game_limits')
+  assert(await permitted(db,action,undefined,ip,Date.now()))
+  // Only the source counter exists. Seed its last slot without a request burst.
+  assert(!sqlite.prepare('SELECT subject FROM game_limits').get().subject.includes(ip))
+  sqlite.prepare('UPDATE game_limits SET hits=?').run(limit-1)
+  assert(await permitted(db,next,'first',ip,Date.now()))
+  advance(9999)
+  assert.equal(await permitted(db,action,'second',ip,Date.now()),false)
+  assert(await permitted(db,independent,'second',ip,Date.now()))
+  assert(await permitted(db,action,'second',other,Date.now()))
+  advance(1)
+  assert(await permitted(db,action,'second',ip,Date.now()))
+ }
 })
 test('Entry and write limits survive changing rooms and reset with the next time bucket',async t=>{
  const wait=freshClock(t)
