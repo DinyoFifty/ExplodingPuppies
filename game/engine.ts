@@ -457,7 +457,11 @@ function resolve(r:Room,j:Job){
    for(let i=0;i<skip;i++)advance(r)
    break
   }
-  case 'flip4':flip(r,amount(j,4));break
+  case 'flip4':{
+   const order=flip(r,amount(j,4))
+   remap(r,i=>order[i]??i)
+   break
+  }
   case 'archaeology':push(r,job('recover',a,{k,enhanced:j.enhanced}));break
   case 'reverse2':r.direction*=-1;attack(r,next(r),amount(j,2),k);break
   case 'super':advance(r,true);break

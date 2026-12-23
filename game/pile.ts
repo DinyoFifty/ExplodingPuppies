@@ -7,8 +7,10 @@ export function faceUp(r:Room,i:number){
  return r.deck[i]==='up'||!!r.exposed?.includes(i)
 }
 export function flip(r:Room,count:number){
+ const n=Math.min(count,r.deck.length)
+ // Turn each card over at its old position, then move its face with it.
  const shown=new Set(r.exposed)
- for(let i=0;i<Math.min(count,r.deck.length);i++){
+ for(let i=0;i<n;i++){
   const k=r.deck[i]
   if(k==='implode'||k==='up'){
    r.deck[i]=k==='implode'?'up':'implode'
@@ -17,6 +19,9 @@ export function flip(r:Room,count:number){
   else shown.add(i)
  }
  r.exposed=[...shown]
+ const order=Array.from({length:n},(_,i)=>n-1-i)
+ reorder(r,order)
+ return order
 }
 export function reorder(r:Room,order:number[]){
  const cards=order.map(i=>r.deck[i])

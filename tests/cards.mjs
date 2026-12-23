@@ -2366,15 +2366,88 @@ test('An empty draw pile accepts one eligible discard. A stale selection cannot 
  assert.deepEqual(r.deck,['skip'])
  assert.equal(r.phase,'play')
 })
+test('Flip 4 turns the stack over, makes the former fourth card the next draw and preserves attack debt',()=>{
+ const {r,p,play,act,s}=extrasTable()
+ p[0].hand=hand('flip4')
+ r.deck=['attack','nope','dig','now','boom','see']
+ r.debt=2;r.attacked=true;r.chain=[{to:p[0].id,remaining:2,added:2}]
+ const start=inventory(r)
+ play(0)
+ assert.deepEqual(r.deck,['now','dig','nope','attack','boom','see'])
+ const shown=['now','dig','nope','attack'].map((k,at)=>({at,k}))
+ for(const i of [0,1,2,3])assert.deepEqual(s(i).revealed,shown)
+ assert.deepEqual(view(r,null,0).revealed,shown)
+ assert.equal(r.debt,2)
+ assert.equal(r.active,p[0].id)
+ act(0,'draw')
+ assert.equal(p[0].hand[0].k,'now')
+ assert.equal(r.debt,1)
+ assert.deepEqual(inventory(r),start)
+})
+test('Flip 5 reverses mixed orientations and known positions, and a second Flip 5 restores the stack',()=>{
+ const {r,p,play,s}=extrasTable()
+ p[0].hand=hand('flip4','plusPlus','flip4','plusPlus')
+ const deck=['attack','up','nope','dig','now','skip','see']
+ r.deck=deck.slice();r.exposed=[0,3,5]
+ const who=p[1].id
+ r.known={[who]:{1:'up',4:'now',6:'see'}}
+ const shown=s(1).revealed
+ play(0,[0,1])
+ assert.deepEqual(r.deck,['now','dig','nope','implode','attack','skip','see'])
+ assert.deepEqual(s(1).revealed,[{at:0,k:'now'},{at:2,k:'nope'},{at:5,k:'skip'}])
+ assert.deepEqual(r.known,{[who]:{0:'now',3:'implode',6:'see'}})
+ play(0,[1,0])
+ assert.deepEqual(r.deck,deck)
+ assert.deepEqual(s(1).revealed,shown)
+ assert.deepEqual(r.known,{[who]:{1:'up',4:'now',6:'see'}})
+})
+test('An armed top Imploding Puppy moves to fourth or fifth, disarms and requires reinsertion on the next draw',()=>{
+ for(const n of [4,5]){
+  const {r,p,play,s,act,choose}=extrasTable()
+  p[0].hand=hand('flip4','plusPlus')
+  r.deck=['up','attack','nope','dig','now','skip']
+  assert(s(0).up)
+  play(0,n===4?[0]:[0,1])
+  assert.equal(r.deck[n-1],'implode')
+  assert(!s(0).up)
+  assert.deepEqual(s(1).revealed.map(o=>o.at),Array.from({length:n-1},(_,i)=>i))
+  for(let i=0;i<n-1;i++)act(i%p.length,'draw')
+  const who=(n-1)%p.length
+  assert.equal(r.deck[0],'implode')
+  assert(!s(who).up)
+  act(who,'draw')
+  assert(!p[who].dead)
+  assert.equal(s(who).prompt.kind,'insert')
+  assert.deepEqual(s(who).prompt.cards,['up'])
+  choose(who,'0')
+  assert(s(0).up)
+  const next=n%p.length
+  act(next,'draw')
+  assert(p[next].dead)
+ }
+})
+test('Nope cancels both the reversal and the orientation change for either stack size',()=>{
+ for(const boost of [false,true]){
+  const {r,p,play,choose,s}=extrasTable()
+  p[0].hand=hand('flip4','plusPlus');p[1].hand=hand('nope')
+  r.exposed=[1,3]
+  const deck=r.deck.slice(),shown=s(1).revealed
+  play(0,boost?[0,1]:[0])
+  assert.equal(s(1).prompt.kind,'block')
+  assert.deepEqual(r.deck,deck);assert.deepEqual(s(1).revealed,shown)
+  choose(1,'nope')
+  assert.deepEqual(r.deck,deck);assert.deepEqual(s(1).revealed,shown)
+  assert(!r.queue.length)
+ }
+})
 test('Flip 4 follows individual duplicates, shuffles, swaps, short piles and independent Clone flips',()=>{
  const {r,p,play,act,s}=extrasTable()
  p[0].hand=hand('flip4','alter5','swap','now')
  r.deck=['boom','skip','implode','see','skip','attack']
  const start=inventory(r)
  play(0)
- assert.equal(s(0).risk,'100%')
- assert.equal(s(0).revealed.length,4)
- assert.equal(s(0).revealed[2].k,'up')
+ assert.equal(s(0).risk,'0%')
+ assert.deepEqual(s(0).revealed.map(o=>o.k),['see','up','skip','boom'])
  assert.deepEqual(view(r,null,0).revealed,s(1).revealed)
  assert(!p[0].dead&&r.turn===1&&!r.queue.length)
  play(0);act(0,'choose',{order:[4,2,3,1,0]})
@@ -2384,7 +2457,11 @@ test('Flip 4 follows individual duplicates, shuffles, swaps, short piles and ind
  assert.deepEqual(inventory(r),start)
  const short=extrasTable()
  short.r.deck=['implode','boom'];short.p[0].hand=hand('flip4','clone')
- short.play(0);short.play(0)
+ short.play(0)
+ assert.deepEqual(short.r.deck,['boom','up'])
+ assert.equal(short.s(0).risk,'100%')
+ assert(!short.p[0].dead)
+ short.play(0)
  assert.deepEqual(short.r.deck,['implode','boom'])
  assert.deepEqual(short.s(0).revealed,[])
  short.act(0,'draw');assert.equal(short.s(0).prompt.cards[0],'up')
@@ -2462,8 +2539,9 @@ test('Boosting does not leak into Clone, extra skips never carry, and each dead 
  const {r,p,play,choose,s}=extrasTable()
  p[0].hand=hand('plusPlus','flip4','clone','plusPlus','hipBat','plusPlus','haunt')
  p[2].dead=p[3].dead=true
- play(0,[0,1]);assert.equal(s(1).revealed.length,5)
- play(0);assert.deepEqual(s(1).revealed.map(o=>o.at),[4])
+ play(0,[0,1]);assert.deepEqual(s(1).revealed.map(o=>o.k),['up','swap','see','boom','attack'])
+ play(0);assert.deepEqual(s(1).revealed,[{at:4,k:'attack'}])
+ assert.deepEqual(r.deck,['boom','see','swap','implode','attack','dog4','bottom'])
  play(0,[0,1],undefined,p[1].id);assert.equal(p[1].hipBat,4)
  play(0,[0,1]);assert.equal(r.debt,8)
  choose(1,'0');assert.equal(p[1].hipBat,3)

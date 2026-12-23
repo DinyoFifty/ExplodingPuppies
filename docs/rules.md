@@ -41,7 +41,9 @@ Reverse 2x changes direction and passes two turns plus any outstanding attack tu
 
 I’ll Take It From Here lets a rival claim the secret placement after either Defuse. Clone can respond if the takeover was on top immediately before the save. The first claim closes the window. A Nope returns placement to the original player. A successful claim hides the position from everyone else, including Clairvoyance viewers. The save, revival and turn order stand.
 
-Amateur Archaeology returns one discard at random without shuffling. The history names the card and keeps its position secret. Both Defuses qualify. Exploding, Imploding and Streaking Puppies, both mat cards, Archaeology and Clones that copied Archaeology are excluded. Flip 4 turns over up to four cards. Everyone sees the face-up cards. Their orientation travels with them through a shuffle or reorder. An Imploding Puppy is armed exactly while face up. Neither action spends a turn.
+Amateur Archaeology returns one discard at random without shuffling or spending a turn. The history names the card and keeps its position secret. Both Defuses qualify. Exploding, Imploding and Streaking Puppies, both mat cards, Archaeology and Clones that copied Archaeology are excluded.
+
+Flip 4 turns the top four cards over as one stack. The fourth card becomes the next draw and each card switches between face up and face down. Plus Plus flips five cards instead. If fewer remain, flip the whole pile. Everyone sees the face-up cards. Their orientation travels with them through a shuffle or reorder. An Imploding Puppy is armed exactly while face up. Flipping the stack does not draw a card or spend a turn.
 
 Hip Bat forces one discard before a rival can play or draw on each of their next three visits to the table. Consecutive attack turns count once. An empty hand still counts. More bats add time and death clears the effect. A Nope can block the initial play. It cannot block a required discard. Losing Streaking Puppy can still cause an explosion.
 
