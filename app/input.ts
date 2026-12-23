@@ -15,24 +15,32 @@ export function showPress(e:PointerEvent){
  const button=(e.target as Element).closest<HTMLElement>('button,summary')
  if(!button||button.matches(':disabled,[aria-disabled=true],.inhand')||
     button.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
- button.animate?.([{opacity:.72},{opacity:1}],{duration:120,easing:'ease-out'})
+ // A switch already animates its thumb. Keep the label and artwork steady.
+ const feedback=button.matches('[role=switch]')?button.querySelector('i'):button
+ feedback?.animate?.([{opacity:.84},{opacity:1}],{duration:100,easing:'ease-out'})
 }
 export function guardClicks(){
  let last:HTMLButtonElement|undefined,at=-Infinity,x=0,y=0,pointer=false
+ let lastScroll:number|undefined
  return (e:MouseEvent)=>{
   const button=(e.target as Element).closest('button')
   if(!button)return
   const now=performance.now()
   // A draw or choice may replace its button before the second tap lands.
   const sameSpot=pointer&&e.detail>0&&Math.hypot(e.clientX-x,e.clientY-y)<12
+  // Scrolling the page or the extra card list can bring a different
+  // switch under the same fingertip. Keep guarding the original switch.
+  const scroll=button.matches?.('.rules .switch')?e.pageY-e.clientY+(button.closest('.extraList')?.scrollTop??0):undefined
+  const scrolled=scroll!==undefined&&lastScroll!==undefined&&Math.abs(scroll-lastScroll)>=12
   // A completed speed step can immediately be followed by another one.
   // Its separate in-flight lock and displayed tier reject duplicate writes.
-  if((button===last||sameSpot)&&now-at<280&&!button.closest?.('.botSpeed')){
+  if((button===last||sameSpot&&!scrolled)&&now-at<280&&!button.closest?.('.botSpeed')){
    e.preventDefault()
    e.stopPropagation()
    return
   }
   pointer=e.detail>0
+  lastScroll=scroll
   x=e.clientX;y=e.clientY
   last=button
   at=now

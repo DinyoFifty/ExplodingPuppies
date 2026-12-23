@@ -21,6 +21,10 @@ Exploding Puppy prints are `boom.webp` (lab), `boom-house.webp` and
 a future preview cycle through the other scenes and keep them while moving
 rows. These are cosmetic variants. They do not encode hidden card IDs.
 
+Extra Puppies ranges show copies of each selected card in new deals. See
+[Extra Puppies quantities by player count](rules.md#extra-puppies) for the
+full table and how older saved rounds differ.
+
 | Row.column | Pool or family | ID | Name | Availability or shared use |
 | --- | --- | --- | --- | --- |
 | 1.1 | Base / Zombie | `boom` | Exploding Puppy | Shared hazard count across Base, Imploding and Streaking |
@@ -68,11 +72,11 @@ rows. These are cosmetic variants. They do not encode hidden card IDs.
 | 7.2 | Good vs Evil | `god` | God Dog | Starts on the mat |
 | 7.3 | Good vs Evil | `devil` | Devil Dog | Starts on the mat |
 | 7.4 | Good vs Evil | `heck` | Raising Heck | Shares draw slots with Draw from the Bottom |
-| Extra | Extra Puppies | `reverse2` | Reverse (2×) | 1 to 4 |
+| Extra | Extra Puppies | `reverse2` | Reverse (2×) | 1 to 2 |
 | Extra | Extra Puppies | `takeOver` | I’ll Take It From Here | 1 |
-| Extra | Extra Puppies | `archaeology` | Amateur Archaeology | 1 to 3 |
-| Extra | Extra Puppies | `flip4` | Flip 4 | 1 to 4 |
-| Extra | Extra Puppies | `hipBat` | Hip Bat | 1 to 3 |
+| Extra | Extra Puppies | `archaeology` | Amateur Archaeology | 1 to 2 |
+| Extra | Extra Puppies | `flip4` | Flip 4 | 1 to 2 |
+| Extra | Extra Puppies | `hipBat` | Hip Bat | 1 to 2 |
 | Extra | Extra Puppies | `plusPlus` | Plus Plus | 1 to 2 |
 | Extra | Extra Puppies | `twins` | [Twins](rules.md#twins) | 0 to 3 |
 

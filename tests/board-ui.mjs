@@ -481,6 +481,18 @@ test('The guide and hand tips use the saved deck rules until the next lobby',()=
  assert.match(tips(13),/add one boost/)
 })
 
+test('Help shows the room guide summary without rendering cards before expansion',()=>{
+ const home=render(Help,{r:null})
+ assert.doesNotMatch(home,/Cards in this room/)
+ const art=html=>html.match(/(?:cards|backs)\/[\w-]+\.webp/g)??[]
+ for(const phase of ['lobby','play','end']){
+  const r={...table,phase,deckVersion:13,players:Array(10),extraPuppies:{enabled:true,excluded:[]}}
+  const help=render(Help,{r})
+  assert.match(help,/<summary>Cards in this room<\/summary>/)
+  assert(!help.includes('class="decklist"'))
+  assert.deepEqual(art(help),art(home))
+ }
+})
 test('Help explains whose hand order applies when a team is involved in a steal',()=>{
  const teams=[{id:'pair',members:['me','a'],activeMember:'a',rotationIndex:1}]
  const shared=render(Help,{r:{...table,teams}})

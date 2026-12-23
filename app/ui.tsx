@@ -3,6 +3,7 @@
 import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
+import {pendingToggle,switchQueue,type Toggle} from './setup'
 import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
@@ -239,23 +240,36 @@ export function Share({r}:{r:View}){
   {manual&&<input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/>}
  </div>
 }
-function Switch({name,hint,on,disabled,click,children,saving}:{saving:boolean;name:string;hint:ReactNode;on:boolean;disabled:boolean;click:()=>void;children?:ReactNode}){
+type Setup={pending:Toggle[];locked:boolean;saving:boolean;change:(c:Toggle)=>void}
+function Switch({name,hint,on,setup,command,children,eligible=true}:{name:string;hint:ReactNode;on:boolean;setup:Setup;command:Toggle;children?:ReactNode;eligible?:boolean}){
  const description=useId()
- return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled} aria-describedby={description} onClick={disabled?undefined:click} disabled={disabled&&!saving}>
- {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={on?'on':''}></i></button>
+ const wait=pendingToggle(setup.pending,command)
+ const disabled=setup.locked||!!wait||!eligible
+ // Only the switch previews a pending choice. Deck counts use the confirmed room.
+ let draft:boolean|undefined
+ if(eligible&&wait){
+  if(wait.action!=='extraPuppies')draft=!on
+  else if(command.action==='extraPuppies'&&(wait.target===command.target||wait.target==='all'&&command.target))draft=wait.v==='on'
+ }
+ const checked=draft??on
+ return <button className="switch" role="switch" aria-label={name} aria-checked={checked} aria-disabled={disabled}
+  aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:()=>setup.change(command)} disabled={disabled&&(!setup.saving||!eligible)}>
+ {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={checked?'on':''}></i></button>
 }
 function deckSize(r:View){
  return Object.values(tableCounts(r,Math.max(r.players.length,2))).reduce((a,b)=>a+b,0)
 }
-function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;locked:boolean;saving:boolean}){
+function ExtraSetup({r,size,setup}:{r:View;size:number;setup:Setup}){
  const enabled=!!r.extraPuppies?.enabled
  const rows=extraPreview(r.extraPuppies,r.players.length)
  const eligible=rows.filter(row=>row.eligible)
  const all=eligible.every(row=>row.selected)
  const change=enabled?size-deckSize({...r,extraPuppies:undefined}):0
- const set=(on:boolean,target?:ExtraId|'all')=>send({action:'extraPuppies',v:on?'on':'off',target})
+ const set=(on:boolean,target?:ExtraId|'all'):Toggle=>({action:'extraPuppies',v:on?'on':'off',target})
+ const bulk=set(!all,'all')
+ const locked=setup.locked||!!pendingToggle(setup.pending,bulk)
  return <>
-  <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} disabled={locked} saving={saving} click={()=>set(!enabled)}>
+  <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} setup={setup} command={set(!enabled)}>
    <CardImage file="setup/extra-puppies.webp"/>
   </Switch>
   {enabled&&<details className="more extraSetup" open>
@@ -264,14 +278,14 @@ function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;loc
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
      <small>Deck · {size} cards ({change>0?'+':''}{change})</small>
     </span>
-    <button className="pill" disabled={locked&&!saving} aria-disabled={locked} onClick={locked?undefined:()=>set(!all,'all')}>{all?'Exclude All':'Include All'}</button>
+    <button className="pill" disabled={locked&&!setup.saving} aria-disabled={locked} onClick={locked?undefined:()=>setup.change(bulk)}>{all?'Exclude All':'Include All'}</button>
    </div>
    {rows.some(row=>row.preview)&&<small>Twins is a preview. Its selection is saved for later.</small>}
    <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}>
     {rows.map(({id,eligible,selected,quantity,preview})=>{
      const card=extraCards[id]
-     return <Switch key={id} name={card.name} on={selected} disabled={locked||!eligible} saving={saving&&eligible}
-      click={()=>set(!selected,id)} hint={<><b>{eligible?preview?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
+     return <Switch key={id} name={card.name} on={selected} setup={setup} eligible={eligible}
+      command={set(!selected,id)} hint={<><b>{eligible?preview?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
       <CardArt k={id}/>
      </Switch>
     })}
@@ -320,8 +334,14 @@ function SetupSelect({id,value,disabled,saving,send,children}:{id:'reaction'|'fi
   onKeyDown={e=>{if(disabled&&e.key!=='Tab')e.preventDefault()}}
   onChange={e=>void change(e.target.value)}>{children}</select></span>
 }
-export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean}){
+export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean;readRoom:()=>View|null}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
+ const [drafts,setDrafts]=useState<Toggle[]>([])
+ const [queue]=useState(()=>switchQueue(setDrafts))
+ const interrupted=busy&&!savingSetup
+ useLayoutEffect(()=>queue.cancel,[queue,r.code,r.host,r.me,r.leaseEpoch,r.round,interrupted])
+ const pending=host&&savingSetup?drafts:[]
+ const setup:Setup={pending,locked:locked&&!pending.length,saving:savingSetup,change:c=>void queue.add(c,readRoom,send)}
  const size=deckSize(r)
  return <div className="lobbyScroll"><section className="lobby">
   <div className="paper roster">
@@ -342,17 +362,17 @@ export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:st
   <div className="paper rules" aria-busy={savingSetup}>
    <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/><span aria-live="polite">{size} cards</span></button></div>
    <div className="tag">Zombie Puppies · Base deck</div>
-   <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} disabled={locked} saving={savingSetup} click={()=>send({action:'revive'})}><CardArt k="zombie"/></Switch>
+   <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} setup={setup} command={{action:'revive'}}><CardArt k="zombie"/></Switch>
    <div className="tag">Expansions</div>
-   {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} disabled={locked} saving={savingSetup} click={()=>send({action:'pack',pack:k})}><CardArt k={k==='good'?'arm':k}/></Switch>)}
-   <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} disabled={locked} saving={savingSetup} click={()=>send({action:'curse'})}><CardArt k="curse"/></Switch>
-   <ExtraSetup r={r} size={size} send={send} locked={locked} saving={savingSetup}/>
+   {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} setup={setup} command={{action:'pack',pack:k}}><CardArt k={k==='good'?'arm':k}/></Switch>)}
+   <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} setup={setup} command={{action:'curse'}}><CardArt k="curse"/></Switch>
+   <ExtraSetup r={r} size={size} setup={setup}/>
    <details className="more"><summary>More settings</summary>
-     <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} click={()=>send({action:'meter'})} disabled={locked} saving={savingSetup}/>
-     <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} click={()=>send({action:'combos'})} disabled={locked} saving={savingSetup}/>
-     <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} click={()=>send({action:'quick'})} disabled={locked} saving={savingSetup}/>
-     <Switch name="Untimed turns" hint="Take your time. Nope and Clairvoyance still use the response timer." on={!!r.untimed} click={()=>send({action:'untimed'})} disabled={locked} saving={savingSetup}/>
-     {n<=3&&<Switch name="Full deck" hint="Use the five-player card pool at a small table." on={r.full} click={()=>send({action:'full'})} disabled={locked} saving={savingSetup}/>}
+     <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} setup={setup} command={{action:'meter'}}/>
+     <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} setup={setup} command={{action:'combos'}}/>
+     <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} setup={setup} command={{action:'quick'}}/>
+     <Switch name="Untimed turns" hint="Take your time. Nope and Clairvoyance still use the response timer." on={!!r.untimed} setup={setup} command={{action:'untimed'}}/>
+     {n<=3&&<Switch name="Full deck" hint="Use the five-player card pool at a small table." on={r.full} setup={setup} command={{action:'full'}}/>}
      <label htmlFor="reaction">Nope response time</label>
      <SetupSelect id="reaction" disabled={locked} saving={savingSetup} value={r.reaction} send={send}>{[6,10,15,120].map(x=><option key={x} value={x}>{x===120?'2 minutes':x+' seconds'}</option>)}</SetupSelect>
      <label htmlFor="first">First player</label>
@@ -413,6 +433,14 @@ export function StatsPanel({s,fail}:{s:Stats|null;fail:boolean}){
   <div key={k}><b style={css({'--digits':String(v).length})}>{v}</b><small>{k}</small></div>)}</div>
  <p className="fine">Completed rounds, including bot games, count toward these stats. Use the same browser on this device to keep your guest profile. Clearing site data resets access.</p></>
 }
+function RoomGuide({r}:{r:View}){
+ // Keep expanded card descriptions intact when the player folds the guide.
+ const [loaded,setLoaded]=useState(false)
+ return <details className="more" onToggle={e=>{if(e.currentTarget.open)setLoaded(true)}}>
+  <summary>Cards in this room</summary>
+  {loaded&&<DeckList r={r}/>}
+ </details>
+}
 export function Help({r}:{r:View|null}){
  const rev=r?.revive??true
  const shared=r&&teamOf(r,r.me)
@@ -454,7 +482,7 @@ export function Help({r}:{r:View|null}){
  <p><b>Clone.</b> On your turn, copy the top discard if you could legally play it. You cannot copy Clone or use it while dead or off turn, even for NOW cards. With Special combos, add Clone to one eligible card or two matching cards. The discard never counts. If it matches your Dog, select Clone first and your Dog last to leave the Dog on top. Selecting the Dog first leaves Clone on top.</p>
  <p><b>Armageddon.</b> Both special cards must be on the mat, even for a Clone play. The challenger secretly assigns the cards. The opponent keeps or swaps. God Dog can copy an action or save you, but cannot play Nope. In Zombie mode a save must bring back a dead player if one is available. Devil Dog demands a save and stays out of the draw pile.</p>
  <p>{r?.untimed?'Turns have no clock here. Nope and Clairvoyance still expire.':'After two minutes of inactivity the game draws for you or resolves your pending choice.'} The clock pauses when everyone disconnects. To keep the game going in your absence, choose Leave with a bot.</p></details>
- {r&&<details className="more"><summary>Cards in this room</summary><DeckList r={r}/></details>}
+ {r&&<RoomGuide r={r}/>}
  <p className="fine">Independent game. No publisher affiliation or endorsement.</p>
  </>
 }

@@ -1,9 +1,10 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {inventory} from '../game/integrity.ts'
 import {hazardBalance} from '../game/twins.ts'
 import {createRoom,apply,view,Invalid,tick} from '../game/engine.ts'
-import {cards,plusEffects,enhancedCard,botPaces,counts,tableCounts,packList,match,label,extraPreview,extraIds,reactionTypes} from '../game/model.ts'
+import {cards,plusEffects,enhancedCard,botPaces,counts,tableCounts,packList,match,label,extraPreview,extraIds,extraCards,capacity,reactionTypes} from '../game/model.ts'
 
 const {move,response}=botPaces[0]
 const keys=Object.keys(cards)
@@ -31,6 +32,24 @@ function table(revive=true){
  const reject=fn=>{const before=structuredClone(r);assert.throws(fn,Invalid);assert.deepEqual(r,before)}
  return {r,p,s,act,play,choose,reject}
 }
+test('Extra Puppies inventory ranges and rules match new deals at every table size',()=>{
+ const rows=file=>readFileSync(file,'utf8').split(/\r?\n/).filter(line=>line.startsWith('|'))
+  .map(line=>line.split('|').slice(1,-1).map(cell=>cell.trim()))
+ const entries=rows('docs/cards.md')
+ const rules=rows('docs/rules.md')
+ const seats=Array.from({length:capacity()-1},(_,i)=>i+2)
+ const lobby={phase:'lobby',packs:packList,revive:true,extraPuppies:{enabled:true,excluded:[]}}
+ const deals=seats.map(n=>tableCounts(lobby,n))
+ assert.deepEqual(rules.find(([name])=>name==='Card'),['Card',...seats.map(String)])
+ for(const id of extraIds){
+  const quantities=deals.map(pool=>pool[id]??0)
+  const low=Math.min(...quantities),high=Math.max(...quantities)
+  const entry=entries.find(row=>row[2]==='`'+id+'`')
+  assert.equal(entry?.[4],low===high?String(low):low+' to '+high,id+' inventory')
+  const name=extraCards[id].name
+  assert.deepEqual(rules.find(row=>row[0]===name),[name,...quantities.map(String)],id+' rules')
+ }
+})
 test('Extra Puppies scales new deals and keeps the original pools for version 12 and 13 saves',()=>{
  assert.deepEqual(extraIds,['reverse2','takeOver','archaeology','flip4','hipBat','plusPlus','twins'])
  for(const id of extraIds){

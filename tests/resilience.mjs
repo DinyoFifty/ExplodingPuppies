@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {guardClicks,stopRepeat} from '../app/input.ts'
+import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard} from '../app/home-keyboard.ts'
 import {preserveRoomScroll} from '../app/room-scroll.ts'
 
@@ -42,6 +43,19 @@ test('Home reserves keyboard space without following Safari pan or scrolling the
  viewport.height=635
  await fire('resize')
  assert.equal(styles.size+attrs.size,0)
+ // On a touch-capable browser a mouse can blur the input before release.
+ panel.closest=selector=>selector==='button'?panel:null
+ for(const event of ['pointerup','pointercancel']){
+  focus()
+  panel.dispatchEvent(Object.assign(new Event('pointerdown'),{isPrimary:true,button:0,pointerId:7}))
+  focused=false
+  panel.dispatchEvent(new Event('focusout'))
+  frame()
+  assert(attrs.has('data-editing'))
+  window.dispatchEvent(Object.assign(new Event(event),{pointerId:7}))
+  frame()
+  assert.equal(styles.size+attrs.size,0)
+ }
  // A second dismissal can leave the input focused (Android Back).
  focus()
  viewport.height=635
@@ -51,6 +65,68 @@ test('Home reserves keyboard space without following Safari pan or scrolling the
  stop()
  panel.dispatchEvent(new Event('focusin'))
  assert.equal(styles.size+attrs.size,0)
+})
+test('The keyboard transition keeps native focus, reverses on dismissal and ignores pan updates',async t=>{
+ const fire=env()
+ const viewport=Object.assign(new EventTarget(),{height:800,scale:1})
+ let focused=false,editing=false,frame,reduce=false
+ Object.assign(window,{innerHeight:800,visualViewport:viewport,matchMedia:q=>({matches:q.includes('coarse')||reduce}),
+  requestAnimationFrame:cb=>{frame=cb;return 1},cancelAnimationFrame:()=>{frame=undefined}})
+ const moves=[]
+ const form={children:[],matches:()=>false,
+  getBoundingClientRect:()=>editing?{top:60,height:250}:{top:300,height:400},
+  animate(keys){
+   const move={keys,cancel(){this.canceled=true},pause(){this.paused=true},play(){this.played=true}}
+   moves.push(move)
+   return move
+  }}
+ class Field extends EventTarget{
+  focus(options){
+   assert.equal(options.preventScroll,true)
+   focused=true
+   this.dispatchEvent(new Event('focusin'))
+  }
+ }
+ globalThis.HTMLInputElement=Field
+ t.after(()=>{delete globalThis.HTMLInputElement})
+ const panel=Object.assign(new Field(),{offsetTop:60,closest:()=>null,
+  style:{setProperty(){},removeProperty(){}},
+  querySelector:s=>s==='.entry'?form:focused?panel:null,
+  setAttribute(){editing=true},removeAttribute(){editing=false}})
+ const stop=bindHomeKeyboard(panel)
+ const tap=()=>panel.dispatchEvent(Object.assign(new Event('mousedown'),{button:0}))
+ tap()
+ assert(editing&&focused)
+ assert.equal(moves.length,1)
+ assert(moves[0].paused&&!moves[0].played)
+ frame()
+ assert(!moves[0].played)
+ frame()
+ assert(moves[0].played)
+ viewport.height=360
+ viewport.dispatchEvent(new Event('resize'))
+ panel.dispatchEvent(new Event('click'))
+ assert.equal(moves.length,1)
+ focused=false
+ panel.dispatchEvent(new Event('focusout'))
+ frame()
+ assert(!editing&&moves[0].canceled)
+ assert.equal(moves.length,2)
+ assert.notDeepEqual(moves[0].keys[0],moves[1].keys[0])
+ frame()
+ const oldStart=frame
+ tap()
+ oldStart()
+ assert(!moves[1].played&&!moves[2].played)
+ assert(moves[1].canceled&&editing)
+ await fire('pagehide')
+ assert(moves[2].canceled&&!editing)
+ reduce=true
+ focused=false
+ tap()
+ assert(editing)
+ assert.equal(moves.length,3)
+ stop()
 })
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()
@@ -415,6 +491,48 @@ test('Stopping a socket settles the pending read, detaches listeners and closes 
  channel.stop()
  assert.equal(closed,4)
 })
+test('Rapid, distinct setup taps preview together and save one at a time using confirmed steps',async()=>{
+ let r={phase:'lobby',code:'ABCDE23',me:'a',host:'a',step:9,players:Array(3)}
+ const calls=[],updates=[]
+ const queue=switchQueue(drafts=>updates.push(drafts))
+ const first=Promise.withResolvers()
+ const tap=c=>queue.add(c,()=>r,async command=>{
+  calls.push(command)
+  if(calls.length===1)await first.promise
+  r={...r,step:r.step+2}
+  return true
+ })
+ const a={action:'pack',pack:'bark'},b={action:'pack',pack:'good'}
+ const card={action:'extraPuppies',target:'flip4',v:'off'}
+ const other={...card,target:'hipBat'}
+ const saving=tap(a)
+ for(const c of [a,b,card,other,card,{...card,target:'all'},{action:'extraPuppies',v:'off'}])await tap(c)
+ assert.deepEqual(updates.at(-1),[a,b,card,other])
+ assert.deepEqual(calls,[{...a,step:9}])
+ first.resolve()
+ await saving
+ assert.deepEqual(calls,[a,b,card,other].map((c,i)=>({...c,step:9+i*2})))
+ assert.deepEqual(updates.at(-1),[])
+ assert(pendingToggle([{...card,target:'all'}],other))
+ assert(!pendingToggle([card],{action:'quick'}))
+})
+test('Unconfirmed, canceled and stale lobby saves cannot replay queued switches',async()=>{
+ for(const stale of [null,'cancel','reject','ignored',{host:'b'},{me:'b'},{leaseEpoch:2},{phase:'play'},{code:'ZZZZZZZ'},{round:2},{spectator:true}]){
+  let r={phase:'lobby',code:'ABCDE23',me:'a',host:'a',leaseEpoch:1,round:1,step:1}
+  let drafts,calls=0
+  const queue=switchQueue(next=>{drafts=next})
+  const gate=Promise.withResolvers()
+  const tap=action=>queue.add({action},()=>r,async()=>{calls++;return gate.promise})
+  const saving=tap('quick')
+  await tap('meter')
+  if(stale==='cancel')queue.cancel()
+  if(stale!=='ignored')r=stale?{...r,step:2,...stale}:null
+  gate.resolve(stale!=='reject')
+  await saving
+  assert.equal(calls,1)
+  assert.deepEqual(drafts,[])
+ }
+})
 test('Repeat guards stop held keys and double clicks, leaving other buttons available',()=>{
  const guard=guardClicks()
  const button={},other={}
@@ -430,6 +548,26 @@ test('Repeat guards stop held keys and double clicks, leaving other buttons avai
  const one=event(button),two=event(button),three=event(other)
  guard(one);guard(two);guard(three)
  assert(!one.prevented&&two.prevented&&two.stopped&&!three.prevented)
+})
+test('Scrolling to another lobby switch keeps it tappable without double-submitting a prompt',()=>{
+ const guard=guardClicks()
+ const list={scrollTop:0}
+ const button=(setup=true)=>({matches:()=>setup,closest:s=>s==='.extraList'?list:null})
+ function blocked(el,pageY=500){
+  const e={target:{closest:()=>el},detail:1,clientX:100,clientY:500,pageY,
+   preventDefault(){this.prevented=true},stopPropagation(){}}
+  guard(e)
+  return !!e.prevented
+ }
+ const a=button(),b=button()
+ assert(!blocked(a))
+ assert(blocked(a,600))
+ assert(blocked(b))
+ assert(!blocked(b,600))
+ list.scrollTop=110
+ assert(!blocked(a,600))
+ assert(blocked(button(false),900))
+ assert(blocked(button(false),1000))
 })
 test('A diagnostic loop cannot emit more than once per category in 30 seconds',()=>{
  const output=[],report=diagnostics(k=>output.push(k))

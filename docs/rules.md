@@ -26,7 +26,7 @@ Extra Puppies starts off. In Game setup, the host can turn it on below Curse of 
 
 The room saves your picks across rematches, reconnects and host changes, even if you turn Extra Puppies off. Quick game and the Tower keep selected Extra Puppies in circulation. Existing rounds keep their original deal and boost rules.
 
-The starting player count, including bots, sets these quantities for new deals. Forming a team never adds copies.
+New deals and rematches use deck version 14. The starting player count, including bots, sets these quantities for each selected card. Forming a team never adds copies.
 
 | Card | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -39,6 +39,8 @@ The starting player count, including bots, sets these quantities for new deals. 
 | Twins | 0 | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 |
 
 Selecting Reverse 2x removes one ordinary Attack per three starting players. Selecting Flip 4 does the same for See the Future 3x. Each reduction stops at two copies and leaves smaller counts alone. Full deck uses the actual player count for these reductions. The change beside the setup total compares the deck with Extra Puppies off, before the Quick cut.
+
+Saved rounds keep their original counts. Versions 12 and 13 allowed up to four copies each of Reverse 2x and Flip 4 and up to three each of Amateur Archaeology and Hip Bat. Neither version reduced Attack or See the Future 3x. Version 12 did not deal Twins.
 
 Reverse 2x changes direction and passes two turns plus any outstanding attack turns. With two players the other player takes them.
 
