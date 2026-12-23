@@ -264,6 +264,27 @@ test('Deck breakdown shows pre-deal totals, eight-card hands and Tower reserve',
  })
 })
 
+test('Quick game changes the setup total and draw pile for everyone without changing the card list',()=>{
+ const players=Array.from({length:10},(_,i)=>i?{...bots[0],id:String(i),dog:i}:human)
+ for(const me of ['me','1']){
+  const lobby={...table,me,phase:'lobby',players,curse:true,extraPuppies:{enabled:true,excluded:[]}}
+  for(const quick of [false,true,false]){
+   const r={...lobby,quick},size=quick?'173–193':'211',pile=quick?'87–107':'125'
+   const html=render(Lobby,{r})
+   assert(html.includes('<span aria-live="polite">'+size+' cards</span>'))
+   assert(html.includes('Deck · '+size+' cards (+8'+(quick?' before cut':'')+')'))
+   const guide=render(DeckList,{r})
+   assert(guide.includes('10 players · '+size+' cards · '+pile+' in the draw pile'))
+   assert(guide.includes('Twins<b>×3</b>'))
+  }
+ }
+ const base={...table,phase:'lobby',quick:true,packs:['zombie']}
+ assert(render(Lobby,{r:base}).includes('>34 cards</span>'))
+ assert(render(DeckList,{r:base}).includes('3 players · 34 cards · 10 in the draw pile'))
+ const two={...base,players:[human],extraPuppies:{enabled:true,excluded:[]}}
+ assert(render(DeckList,{r:two}).includes('2 players · 27–31 cards · 11–15 in the draw pile'))
+})
+
 test('Multiple placements stay readable together at every speed without replaying expired log entries',()=>{
  const placement={slot:3,total:16,watch:true}
  const log=[{seq:4,key:'boom',placement,revealUntil:4000},

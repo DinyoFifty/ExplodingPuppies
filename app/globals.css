@@ -400,6 +400,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  .goBack{top:15px}.rays{background:repeating-conic-gradient(from -4deg at 50% 25%,#ffffff08 0 7deg,transparent 7deg 16deg)}
  .floating.one{left:-23%;bottom:25%}.floating.two{right:-22%;top:8%}section.lobby{display:flex;flex-direction:column;width:min(100%,455px);padding:12px 0;gap:20px}section.lobby .paper{width:100%}.rules h2{font-size:1.8rem}
  .roomCode{font-size:clamp(1.85rem,10vw,2.7rem)}.sharebtns .big{margin-top:6px;height:44px}.divider{margin:17px 0 11px}
+ .rules>.row{gap:6px}.rules>.row .pill{flex:none;padding-inline:6px}
  .playerline{min-height:46px}.playerline .pup{width:37px}.playerlist{max-height:29svh}.waiting{margin-top:11px}.hideSm{display:none}
  .navgroup .glass:has(.hideSm){width:39px;padding:0}.roomid{font-size:1rem}
  .play .nav{padding-top:12px;padding-bottom:6px}.board{margin:0 auto}

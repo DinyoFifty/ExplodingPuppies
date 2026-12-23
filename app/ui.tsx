@@ -3,15 +3,15 @@
 import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
-import {pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
+import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
 import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
 import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
-import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
+import {normalizeCode,validRoomCode,roomHours,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
-import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
+import {pups,colors,packs,capacity,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
 export const devices=['Pongo','Biscuit','Rex','Nugget','Boba','Waffles','Bean','Rascal','Blue','Tater','Bolt','Juno','Cookie','Winston','Nacho','Peanut','Coco','Ziggy','Rufus','Wally','Scout','Mochi']
@@ -258,15 +258,12 @@ function Switch({name,hint,on,setup,command,children,eligible=true}:{name:string
   aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={checked?'on':''}></i></button>
 }
-function deckSize(r:View){
- return Object.values(tableCounts(r,Math.max(r.players.length,2))).reduce((a,b)=>a+b,0)
-}
-function ExtraSetup({r,size,setup}:{r:View;size:number;setup:Setup}){
+function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;setup:Setup}){
  const enabled=!!r.extraPuppies?.enabled
  const rows=extraPreview(r.extraPuppies,r.players.length)
  const eligible=rows.filter(row=>row.eligible)
  const all=eligible.every(row=>row.selected)
- const change=enabled?size-deckSize({...r,extraPuppies:undefined}):0
+ const change=enabled?deck.total-deckPreview({...r,extraPuppies:undefined}).total:0
  const set=(on:boolean,target?:ExtraId|'all'):Toggle=>({action:'extraPuppies',v:on?'on':'off',target})
  const bulk=set(!all,'all')
  const locked=setup.locked||!!pendingToggle(setup.pending,bulk)
@@ -278,7 +275,7 @@ function ExtraSetup({r,size,setup}:{r:View;size:number;setup:Setup}){
    <summary>Extra Puppies cards</summary>
    <div className="extraTools">
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
-     <small>Deck · {size} cards ({change>0?'+':''}{change})</small>
+     <small>Deck · {deck.size} cards ({change>0?'+':''}{change}{r.quick?' before cut':''})</small>
     </span>
     <button className="pill" disabled={locked&&!setup.saving} aria-disabled={locked} onClick={locked?undefined:()=>setup.change(bulk)}>{all?'Exclude All':'Include All'}</button>
    </div>
@@ -296,16 +293,13 @@ function ExtraSetup({r,size,setup}:{r:View;size:number;setup:Setup}){
  </>
 }
 export function DeckList({r}:{r:View}){
- const n=Math.max(2,r.players.length)
- const pool=tableCounts(r,n)
+ const {n,pool,reserve,size,draw,variable}=deckPreview(r)
  const keys=(Object.keys(pool) as Key[]).filter(k=>pool[k]!>0)
- const total=Object.values(pool).reduce((s,q)=>s+q,0)
- const reserve=pool.tower?towerSize:0
  const version=r.phase==='lobby'?deckVersion:r.deckVersion??12
  const boosts=twinsEnabled&&version>=13&&pool.plusPlus?Math.min(2,pool.plusPlus)+Number(r.packs.includes('good')):0
  const maxTeam=Math.min(n-1,boosts+2)
- return <><div className="subtitle">{n} players · {total} cards · {total-8*n-reserve} in the draw pile{r.quick?' before the quick cut':''}</div>
- <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {r.quick?'Quick mode cuts about a third of the remaining safe cards. ':''}Tap a card to see its effect.</p>
+ return <><div className="subtitle">{n} players · {size} cards · {draw} in the draw pile{r.quick&&r.phase!=='lobby'?' before the quick cut':''}</div>
+ <p>Each pup gets a {label('zombie',r.revive)} plus seven random cards. {variable&&'Protected cards go back into the pile, so the total depends on the shuffle. '}{r.quick&&'The list below shows copies before the quick cut. '}Tap a card to see its effect.</p>
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
  <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive,version)}</p>
@@ -344,7 +338,7 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
  useLayoutEffect(()=>queue.cancel,[queue,r.code,r.host,r.me,r.leaseEpoch,r.round,interrupted])
  const pending=host&&savingSetup?drafts:[]
  const setup:Setup={pending,locked:locked&&!pending.length,saving:savingSetup,change:c=>void queue.add(c,readRoom,send)}
- const size=deckSize(r)
+ const deck=deckPreview(r)
  return <div className="lobbyScroll"><section className="lobby">
   <div className="paper roster">
    <Share r={r}/>
@@ -362,13 +356,13 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
   <div className="paper rules" aria-busy={savingSetup}>
-   <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/><span aria-live="polite">{size} cards</span></button></div>
+   <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/><span aria-live="polite">{deck.size} cards</span></button></div>
    <div className="tag">Zombie Puppies · Base deck</div>
    <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} setup={setup} command={{action:'revive'}}><CardArt k="zombie"/></Switch>
    <div className="tag">Expansions</div>
    {(['implode','streak','good','bark'] as Pack[]).map(k=><Switch key={k} name={packs[k].name} hint={packs[k].description} on={r.packs.includes(k)} setup={setup} command={{action:'pack',pack:k}}><CardArt k={k==='good'?'arm':k}/></Switch>)}
    <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} setup={setup} command={{action:'curse'}}><CardArt k="curse"/></Switch>
-   <ExtraSetup r={r} size={size} setup={setup}/>
+   <ExtraSetup r={r} deck={deck} setup={setup}/>
    <details className="more"><summary>More settings</summary>
      <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} setup={setup} command={{action:'meter'}}/>
      <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} setup={setup} command={{action:'combos'}}/>

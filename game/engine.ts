@@ -6,7 +6,7 @@ import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,recoverable,removeDiscard} from './pile.ts'
 import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
-import {boostCount,godBoostEnabled,extraIds,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
+import {boostCount,godBoostEnabled,protectedCards,quickCutSize,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 // One ordered queue for the table. The owner is an entity, an explicit
@@ -97,7 +97,6 @@ function start(r:Room,now:number){
  delete r.stash
  delete r.barkSpent
  const pool=counts(r.packs,n,r.full,r.revive,false,r.curse,deckVersion,r.extraPuppies)
- const protectedCards=new Set<string>(['bark','tower','streak','curse',...extraIds])
  const expected={...pool}
  const z=pool.zombie||0,imp=!!pool.implode, explosives=pool.boom||0
  const saves:Key[]=Array<Key>(z).fill('zombie')
@@ -124,7 +123,7 @@ function start(r:Room,now:number){
    Object.assign(p,{hand,dead:false,cause:null,deaths:0,played:0,draws:0,saves:0})
  })
  if(r.quick){
-   const removed=pile.splice(0,Math.floor(pile.length/3))
+   const removed=pile.splice(0,quickCutSize(pile.length))
    for(const k of removed){
     if(protectedCards.has(k))pile.push(k)
     else expected[k]=expected[k]!-1

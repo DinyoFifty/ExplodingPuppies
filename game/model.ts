@@ -168,6 +168,9 @@ export const reactionTypes=[...(twinsEnabled?['twins'] as const:[]),'reverse2','
 export type NowKind='now'|'alterNow'|'feed'
 export const isQueuedAction=(k:Key):k is NowKind=>k==='now'||k==='alterNow'||k==='feed'
 export const towerSize=6
+// Neither the Tower stash nor the Quick game cut can remove these cards.
+export const protectedCards:ReadonlySet<Key>=new Set<Key>(['bark','tower','streak','curse',...extraIds])
+export const quickCutSize=(remainingSafe:number)=>Math.floor(remainingSafe/3)
 export type ReactionType=typeof reactionTypes[number]
 export type Reactions={rules:Partial<Record<ReactionType,'always'|'never'>>,delay:number}
 export function readReactions(input?:Reactions):Reactions{

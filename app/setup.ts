@@ -1,5 +1,22 @@
-import {extraPreview} from '../game/model.ts'
+import {extraPreview,protectedCards,quickCutSize,tableCounts,towerSize} from '../game/model.ts'
 import type {Command,ExtraId,Pack,View} from '../game/model.ts'
+
+export function deckPreview(r:View){
+ const n=Math.max(2,r.players.length)
+ const pool=tableCounts(r,n)
+ const total=Object.values(pool).reduce((sum,count)=>sum+count,0)
+ const reserve=pool.tower?towerSize:0
+ const pile=total-8*n-reserve
+ // The deal cuts before adding hazards. Protected cards can land in the
+ // starting hands, in the cut (and return), or elsewhere in the pile.
+ const safe=pile-(pool.boom??0)-(pool.implode??0)
+ const cut=r.phase==='lobby'&&r.quick?quickCutSize(safe):0
+ let protectedCount=0
+ if(cut)for(const key of protectedCards)protectedCount+=pool[key]??0
+ const maxReturned=Math.min(cut,protectedCount)
+ const count=(before:number)=>maxReturned?`${before-cut}–${before-cut+maxReturned}`:String(before-cut)
+ return {n,pool,reserve,total,size:count(total),draw:count(pile),variable:maxReturned>0}
+}
 
 export type Toggle=
  | {action:'revive'|'curse'|'meter'|'combos'|'quick'|'untimed'|'full'}
