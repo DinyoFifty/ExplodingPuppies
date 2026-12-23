@@ -22,11 +22,14 @@
 - Never hand-edit generated builds or lockfiles, mask errors, silently mock behavior, weaken tests, remove telemetry safeguards or rewrite history.
 - Protect secrets and personal information. Redact logs and crop or irreversibly blur sensitive AutoFill information in fixtures.
 
-## Verification and release
+## Verification and release gate
 
-- Review git status, changed paths and git diff --check against the pre-edit baseline.
-- Run relevant lint, TypeScript, tests and build checks documented in docs/development.md. Add targeted regression coverage where needed.
-- Check affected mobile and desktop UI and gameplay interactions where applicable.
-- Separate implemented changes from verified results. Report failed, skipped or unavailable checks explicitly.
-- Commit and publish only when authorized. Verify applicable live deployments and avoid redeploying unaffected services unnecessarily.
-- Do not claim live verification without evidence. Leave the repository free of temporary tooling and artifacts.
+- At the end of each implementation stage, confirm all requirements are met. Review git status, changed paths and git diff --check against the pre-edit baseline for unintended changes, duplicate code, unnecessary dependencies and temporary artifacts.
+- Run applicable lint, TypeScript, unit, integration, Worker and production build checks in docs/development.md. Add targeted regression tests where coverage is insufficient. Reuse valid results and rerun affected checks after changes.
+- Verify gameplay, bots, multiplayer synchronization, room persistence and mobile Safari. Check affected mobile and desktop layouts, card interactions, prompts, overlays, animations and scrolling. Test new cards against existing cards and expansion mechanics.
+- Fix regressions introduced by the stage without unrelated changes.
+- When authorized and required checks pass, commit and push to main with a descriptive message. Verify applicable Pages and Worker deployments and the intended live changes. Do not redeploy unaffected services unnecessarily.
+- Confirm a clean repository with no temporary tooling, external design resources or installation artifacts.
+- Report completed changes, passed/failed/skipped checks, regressions and fixes, final commit SHA, live deployment status and remaining issues. Distinguish local from live verification; never claim success without evidence.
+- For read-only audits, report findings without modifying, committing, pushing or deploying.
+- Stop on required check or deployment failures and report blockers. Do not start the next stage or unrelated work without user approval.
