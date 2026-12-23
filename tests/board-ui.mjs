@@ -409,6 +409,7 @@ test('Extra Puppies includes all seven cards in the guide and enables Twins at t
  assert(on.includes(live+' cards')&&on.includes('Deck · '+live+' cards (+7)'))
  const guide=render(DeckList,{r})
  assert.match(guide,/Boosts need at least four players/)
+ for(const html of [on,guide])assert.match(html,/Keep at most one Defuse when you join\. Extras return to the pile at random\. Collect more later\./)
  const cover='setup/extra-puppies.webp'
  for(const html of [off,on]){
   assert.equal(html.split(cover).length,2)

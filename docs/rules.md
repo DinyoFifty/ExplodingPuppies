@@ -66,6 +66,8 @@ For example, teams of five and three plus two solo players occupy four places in
 
 Even a smaller team spends the entire stack. A successful play keeps the initiator’s turn position and combines the hands. Extra Twins in those hands go straight to the discard pile.
 
+When a team forms, it keeps at most one Defuse across all joining hands. Defuses and Zombie Defuses count together. If the players have more than one, the server randomly picks one to keep and returns each extra face down to a random position in the draw pile. A team with no Defuses gets none. After formation, the team can collect any number of Defuses.
+
 Neither Clone nor God Dog can imitate Twins. Discarded Twins stay in the discard pile for the rest of the round, even after a Nope. Amateur Archaeology cannot recover them, and automatic refills leave them out. The same rules apply to bots.
 
 With Special combos enabled, two Twins or Twins plus Clone can steal one card as a normal pair. This opens the usual Nope window. It never creates a team or removes a hazard. Twins cannot complete a triple.

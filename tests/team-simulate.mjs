@@ -9,7 +9,7 @@ const {entities,entityFor}=await import('../game/entities.ts')
 const {inventory,assertInventory,checkHandIds}=await import('../game/integrity.ts')
 const {serializeRoom,snapshot}=await import('../game/lifecycle.ts')
 const {hazardBalance}=await import('../game/twins.ts')
-const {botPace,revealMs,turnMs}=await import('../game/model.ts')
+const {botPace,isDefuse,revealMs,turnMs}=await import('../game/model.ts')
 
 const first=Number(process.argv[2]??0),count=Number(process.argv[3]??32)
 assert(Number.isSafeInteger(first)&&first>=0&&Number.isSafeInteger(count)&&count>0&&first+count<=0xffffffff,
@@ -35,9 +35,13 @@ function table(seed){
  for(const key of ['quick','curse','combos','revive'])if(r[key])stats[key]++
  act(0,'start')
  const baseline=inventory(r),seat=i=>r.players[i].id
- // Keep the random deal out of the two setup reactions. Reintroduce
- // unspent cards after the two legal mergers, preserving physical counts.
- const hands=r.players.map(p=>p.hand.splice(0))
+ // Keep the actual saves in play during formation. Set other cards aside
+ // until both teams form so a dealt Nope cannot cancel setup.
+ const hands=r.players.map(p=>{
+  const other=p.hand.filter(c=>!isDefuse(c.k))
+  p.hand=p.hand.filter(c=>isDefuse(c.k))
+  return other
+ })
  for(const hand of hands)for(const c of hand)if(source(c.k))r.deck.push(c.k)
  const take=k=>{
   const i=r.deck.indexOf(k)
@@ -51,10 +55,11 @@ function table(seed){
   if(!i)for(let j=r.discard.length-1;j>=0;j--)if(r.discard[j]==='plusPlus')r.deck.push(...r.discard.splice(j,1))
   const teamSize=sizes[i],keys=['twins','plusPlus','plusPlus','god'].slice(0,teamSize-1)
   r.active=seat(i);delete r.teamTurnAt
-  r.players[i].hand=keys.map(k=>({k:k==='god'?k:take(k),id:crypto.randomUUID()}))
+  r.players[i].hand.unshift(...keys.map(k=>({k:k==='god'?k:take(k),id:crypto.randomUUID()})))
   act(i,'play',{slots:keys.map((_,n)=>n),teamSize})
   for(let n=1;n<teamSize;n++)act(i,'choose',{v:seat(i+2*n)})
   assert.equal(owner(r,i).members.length,teamSize)
+  assert.equal(owner(r,i).hand.filter(c=>isDefuse(c.k)).length,1)
  }
  // Leave the host human. Its clock expires naturally. Other teammates
  // and solos use bot choices, including any further Twins declarations.

@@ -51,6 +51,63 @@ test('Every physical Twins stack spends all sources, even when selecting fewer t
  }
 })
 
+test('Twins keeps one inherited save across team sizes and both Defuse modes',()=>{
+ for(const revive of [false,true])for(const size of [2,3,4,5]){
+  const g=game(8,revive),{r,act,id,choose,give,reload}=g
+  const play=deal(g,max.slice(0,size-2))
+  const members=r.players.slice(0,size)
+  give(0,'clone')
+  for(const [i,p] of members.entries()){
+   give(i,'zombie',i%2?'dog4':'dog5')
+   p.layout=p.hand.map(c=>c.id).reverse()
+  }
+  give(7,'zombie')
+  const before=structuredClone(members.flatMap(p=>p.hand))
+  const order=members.flatMap(p=>p.layout)
+  const pile=r.deck.filter(k=>k==='zombie').length
+  act(0,'play',{...play,teamSize:size})
+  for(let i=1;i<size;i++)choose(0,id(i))
+  const team=r.teams[0],kept=new Set(team.hand.map(c=>c.id))
+  assert.equal(team.hand.filter(c=>c.k==='zombie').length,1)
+  assert.equal(r.deck.filter(k=>k==='zombie').length,pile+size-1)
+  assert.equal(team.hand.length,size+2)
+  assert.deepEqual(team.hand,before.filter(c=>kept.has(c.id)))
+  assert.deepEqual(team.layout,order.filter(cardId=>kept.has(cardId)))
+  assert.equal(r.players[7].hand[0].k,'zombie')
+  assert(members.every(p=>!p.hand.length))
+  assert.equal(r.retiredBoom,size-1)
+  reload()
+ }
+})
+
+test('A team keeps extra Defuses from steals, gifts and draws when a second team forms and the room reloads',()=>{
+ const {r,id,give,play,act,take,choose,reload,show}=game(10)
+ give(0,'twins','dog4','dog4','favor')
+ give(1,'zombie')
+ give(2,'twins','zombie')
+ give(3,'zombie','zombie')
+ give(4,'zombie')
+ give(5,'zombie')
+ play(0,[0],id(1))
+ assert.deepEqual(show(0).hand.map(c=>c.k),['dog4','dog4','favor','zombie'])
+ play(0,[0,1],id(4))
+ choose(0,'0')
+ assert.deepEqual(show(1).hand.map(c=>c.k),['favor','zombie','zombie'])
+ play(0,[0],id(5))
+ choose(5,'0')
+ assert.deepEqual(show(0).hand.map(c=>c.k),Array(3).fill('zombie'))
+ r.deck.unshift(take('zombie'))
+ act(0,'draw')
+ assert.equal(r.active,id(2))
+ const first=structuredClone(show(0).hand)
+ assert.deepEqual(first.map(c=>c.k),Array(4).fill('zombie'))
+ reload()
+ play(2,[0],id(3))
+ reload()
+ for(const i of [0,1])assert.deepEqual(show(i).hand,first)
+ for(const i of [2,3])assert.deepEqual(show(i).hand.map(c=>c.k),['zombie'])
+})
+
 test('Even with ten solo players the maximum stack cannot form a six-member team',()=>{
  const g=game(10),{r,give,act,show,reject}=g,play=deal(g,max)
  give(0,'clone')
@@ -85,13 +142,16 @@ test('Triple boost cannot bypass hazard, solo count or opponent requirements by 
 
 test('Nope or a lost teammate cancels the whole declaration. No refund, fallback team or hazard removal',t=>{
  for(const cancel of ['nope','death']){
-  const g=game(6),{r,id,act,choose,reload,give,show}=g,play=deal(g,max)
+  const g=game(6),{r,id,act,choose,reload,give,show,reject}=g,play=deal(g,max)
+  for(const i of [1,2,3])give(i,'zombie')
+  const held=structuredClone(r.players.slice(1,4).map(p=>p.hand))
   give(5,'nope')
   if(cancel==='death'){
    give(4,'boom','streak')
    r.players[4].cursed=true
   }
   const before=r.deck.slice()
+  reject(()=>act(0,'play',{...play,target:id(0)}))
   act(0,'play',{...play,target:id(1)})
   for(const i of [2,3,4])choose(0,id(i))
   if(cancel==='death'){
@@ -108,6 +168,7 @@ test('Nope or a lost teammate cancels the whole declaration. No refund, fallback
   assert.equal(r.teams,undefined)
   assert.equal(r.retiredBoom,undefined)
   assert.deepEqual(r.deck,before)
+  assert.deepEqual(r.players.slice(1,4).map(p=>p.hand),held)
   assert(show(5).godFree)
   reload()
  }

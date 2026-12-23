@@ -1,8 +1,8 @@
 import type {Room,Seat} from './engine.ts'
 import {entities,type Team} from './entities.ts'
 import {checkHandIds} from './integrity.ts'
-import {boostCount,enhancedCard,godBoostEnabled,handSlots,twinsEnabled,type Key} from './model.ts'
-import {takeAt} from './pile.ts'
+import {boostCount,enhancedCard,godBoostEnabled,handSlots,isDefuse,twinsEnabled,type Key} from './model.ts'
+import {putAt,takeAt} from './pile.ts'
 
 // A first draw arms a face-down Imploding Puppy. It still supplies exactly
 // one elimination. Neither a held bomb nor a dead player's cause is drawable.
@@ -134,12 +134,29 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  const team:Team={id:teamId,members:[who,targets[0],...targets.slice(1)],
   activeMember:who,rotationIndex:0,hand:[],layout:[],layoutVersion:0,protection:[],dead:false,cause:null}
  const members=team.members.map(id=>r.players.find(p=>p.id===id)!)
+ // Plan all random choices before changing either pile or any hand.
+ const draw=(n:number)=>{
+  const i=rand(n)
+  if(!Number.isInteger(i)||i<0||i>=n)throw Error('Invalid Twins draw')
+  return i
+ }
+ const bombs=r.deck.flatMap((k,i)=>k==='boom'?[i]:[])
+ const removed=targets.map(()=>bombs.splice(draw(bombs.length),1)[0])
+ // Keep one physical save at formation only. Neither seating order nor
+ // manual sorting decides which copy (and any mark on it) survives.
+ const saves=members.flatMap(p=>p.hand.filter(c=>isDefuse(c.k)))
+ const keep=saves.length>1?saves[draw(saves.length)]:saves[0]
+ const returns:{k:Key;at:number}[]=[]
  const owner=(id:string)=>team.members.includes(id)?team.id:id
  const slots=new Map<string,number[]>()
  let extra=0
  for(const p of members){
   const positions=p.hand.map(card=>{
    if(card.k==='twins'){extra++;return -1}
+   if(isDefuse(card.k)&&card!==keep){
+    returns.push({k:card.k,at:draw(r.deck.length-removed.length+returns.length+1)})
+    return -1
+   }
    return team.hand.push(card.id?card:{...card,id:crypto.randomUUID()})-1
   })
   slots.set(p.id,positions)
@@ -159,16 +176,10 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  const tower=members.some(p=>p.tower!==undefined)
  if(tower)team.protection=r.stash?.slice()??[]
  const queue=pending(r,owner,slots)
- // Sample distinct physical copies before committing any changes to the room.
- const bombs=r.deck.flatMap((k,i)=>k==='boom'?[i]:[])
- const removed=targets.map(()=>{
-  const i=rand(bombs.length)
-  if(!Number.isInteger(i)||i<0||i>=bombs.length)throw Error('Invalid Twins draw')
-  return bombs.splice(i,1)[0]
- })
  for(const i of removed.sort((a,b)=>b-a))takeAt(r,i)
+ for(const {at,k} of returns)putAt(r,at,k)
  r.retiredBoom=(r.retiredBoom??0)+removed.length
- delete r.known // A bot cannot infer the positions of the removed bombs.
+ delete r.known // Neither removals nor insertions reveal positions to bots.
  if(tower)delete r.stash
  for(const p of members){
   p.hand=[];p.cause=null

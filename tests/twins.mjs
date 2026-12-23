@@ -468,6 +468,44 @@ test('Independent mergers keep their seats and private hands separate and cannot
  reload()
 })
 
+test('Only one marked or unmarked save survives formation, with random face-down returns and no Tower loss',()=>{
+ for(const kept of [0,1,2]){
+  const {r,give,id,take}=game(6)
+  give(0,'zombie','zombie')
+  give(1,'zombie')
+  const saves=r.players.flatMap(p=>p.hand)
+  saves[0].k='defuse' // Legacy Defuse and current Zombie Defuse share one limit.
+  saves[1].mark=true
+  r.players[1].tower=1
+  r.stash=[take('zombie')]
+  r.discard.push(take('twins'))
+  r.deck.unshift(take('boom'),take('see'),take('implode'))
+  r.exposed=[1]
+  r.known={[id(3)]:{1:'see'}}
+  const before=inventory(r),deck=r.deck.slice(1),bombs=r.deck.filter(k=>k==='boom').length
+  const play={type:'block',who:id(0),k:'twins',aim:id(1),twins:[id(1)],seq:['twins'],discardAt:0}
+  // Reject an invalid final placement before removing a bomb or moving any card.
+  const original=structuredClone(r)
+  let calls=0
+  assert.throws(()=>mergeTwins(r,play,n=>++calls===4?n:0,'team'),/Invalid Twins draw/)
+  assert.deepEqual(r,original)
+  const bounds=[],rolls=[0,kept,0,deck.length+1]
+  const team=mergeTwins(r,play,n=>{bounds.push(n);return rolls.shift()},'team')
+  assert.deepEqual(bounds,[bombs,3,deck.length+1,deck.length+2])
+  const extras=saves.filter((_,i)=>i!==kept)
+  assert.deepEqual(team.hand,[saves[kept]])
+  assert.deepEqual(team.layout,[saves[kept].id])
+  assert.deepEqual(team.protection,['zombie'])
+  assert.deepEqual(r.deck,[extras[0].k,...deck,extras[1].k])
+  assert.deepEqual(r.exposed,[1])
+  assert.equal(r.known,undefined)
+  assert.deepEqual(r.discard,['twins'])
+  assert.deepEqual(inventory(r),before)
+  const data=serializeRoom(r)
+  assert.deepEqual(snapshot({code:r.code,data}).room,JSON.parse(data))
+ }
+})
+
 test('Merger samples distinct bombs and keeps the first seat, controllers and status effects attached to their owners',()=>{
  const {r,id,give,take}=game(6)
  give(0,'now','skip')
