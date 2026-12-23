@@ -5,7 +5,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces} from '../game/model.ts'
 
-const {Board,Reveals,HistoryPanel,ReactionTray,Spectator}=await tsImport('../app/play.tsx',import.meta.url)
+const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await tsImport('../app/play.tsx',import.meta.url)
 const {Avatar,DeckList,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
@@ -14,6 +14,19 @@ const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
 const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me',players:[human,...bots],
  packs:packList,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
+
+test('Round results associate each player with the played, saves and wins columns',()=>{
+ const players=[human,...bots].map((p,i)=>({...p,played:i+3,saves:i,wins:i+1}))
+ const html=render(Winner,{r:{...table,players,phase:'end',winner:'b',round:3}})
+ assert.match(html,/role="table" aria-label="Round results"/)
+ assert.deepEqual([...html.matchAll(/role="columnheader">([^<]+)/g)].map(m=>m[1]),['Player','Played','Saves','Wins'])
+ const rows=html.split('role="row"').slice(2)
+ assert.equal(rows.length,players.length)
+ for(const [i,p] of [players[2],players[1],players[0]].entries()){
+  assert(rows[i].includes('role="rowheader"')&&rows[i].includes(p.name))
+  assert.deepEqual([...rows[i].matchAll(/role="cell">(\d+)/g)].map(m=>Number(m[1])),[p.played,p.saves,p.wins])
+ }
+})
 
 test('All picker positions share a back and keep public marks without identifying hidden cards',()=>{
  function choices(kind,options){

@@ -108,7 +108,9 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
  </div>
 }
 export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit}:{edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean;seated?:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
- const [name,setName]=useState(name0),[chosen,setChosen]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial),[warn,setWarn]=useState('')
+ const [name,setName]=useState(name0),[chosen,setChosen]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
+ const [warn,setWarn]=useState<'name'|'code'|''>('')
+ const warning=warn==='name'?'Enter a name or roll the dice.':warn==='code'?'Enter the 7-character room code. Codes skip I, O, 0 and 1.':error
  const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean;seated?:boolean}>()
  const playing=join&&availability?.code===code&&availability.playing
  const watchOnly=playing&&availability?.seated===false
@@ -118,6 +120,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  const full=used.length>=capacity()
  function rename(nickname:string){setName(nickname);edit({nickname});setWarn('')}
  const nameBox=useRef<HTMLInputElement>(null)
+ const codeBox=useRef<HTMLInputElement>(null)
  const landing=useRef<HTMLElement>(null)
  useLayoutEffect(()=>{
   if(landing.current)return bindHomeKeyboard(landing.current)
@@ -143,8 +146,8 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   if(playing){send({action:'rejoin',code});return}
   if(full)return
   const nickname=limitName((nameBox.current?.value??name).trim())
-  if(!nickname){setWarn('Enter a name or roll the dice.');nameBox.current?.focus({preventScroll:true});return}
-  if(join&&!validRoomCode(code)){setWarn('Enter the 7-character room code. Codes skip I, O, 0 and 1.');return}
+  if(!nickname){setWarn('name');nameBox.current?.focus({preventScroll:true});return}
+  if(join&&!validRoomCode(code)){setWarn('code');codeBox.current?.focus({preventScroll:true});return}
   if(nickname!==name.trim())rename(nickname)
   setWarn('');send({action:join?'join':'create',name:nickname,dog,code:join?code:undefined})
  }
@@ -170,11 +173,18 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    {join&&used.length>0&&!full&&<small className="fine">Taken pups are skipped.</small>}
    <label htmlFor="name">Nickname</label>
    <div className="inbox">
-   <input id="name" name="nickname" type="text" autoComplete="nickname" maxLength={100} placeholder="Enter your name" ref={nameBox} value={name} onChange={e=>rename(limitName(e.target.value))}/>
+   <input id="name" name="nickname" type="text" autoComplete="nickname" maxLength={100} placeholder="Enter your name" ref={nameBox}
+    aria-invalid={warn==='name'||undefined} aria-describedby={warn==='name'?'entryWarning':undefined}
+    value={name} onChange={e=>rename(limitName(e.target.value))}/>
    <button className="roll" aria-label="Random nickname" type="button" onClick={()=>rename(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10))}><Dices/></button></div>
    </>}
-   {join&&<><label htmlFor="code">Room code</label><div className="inbox"><input id="code" className="codeInput" autoComplete="off" maxLength={24} placeholder="7 characters" value={code} onChange={e=>{setWarn('');setCode(normalizeCode(e.target.value).replace(/[^A-Z0-9]/g,'').slice(0,7))}}/></div></>}
-   {(warn||error)&&<div role="alert" className="warning">{warn||error}</div>}
+   {join&&<><label htmlFor="code">Room code</label><div className="inbox">
+    <input id="code" className="codeInput" autoComplete="off" maxLength={24} placeholder="7 characters" ref={codeBox}
+     aria-invalid={warn==='code'||undefined} aria-describedby={warn==='code'?'entryWarning':full&&!playing?'roomFull':undefined}
+     value={code} onChange={e=>{setWarn('');setCode(normalizeCode(e.target.value).replace(/[^A-Z0-9]/g,'').slice(0,7))}}/>
+    {full&&!playing&&<span id="roomFull" role="status">Room full</span>}
+   </div></>}
+   {warning&&<div id="entryWarning" role="alert" className="warning">{warning}</div>}
    {watchOnly?<p>This browser has no seat here. Reopen the original tab or watch until the next round.</p>:
     <button className="big gold" disabled={busy||full&&!playing} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':playing?'Resume game':join?'Join room':'Create room'}</button>}
    {playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
@@ -349,8 +359,10 @@ export function Face({k,revive,marked=false,offset=0}:{k:Key;revive:boolean;mark
  </span>
 }
 export function StatsPanel({s,fail}:{s:Stats|null;fail:boolean}){
- if(!s)return <p>{fail?'Stats are unavailable. Try again in a moment.':'Getting your stats…'}</p>
- return <><div className="statgrid">{[[s.wins,'Wins'],[s.games,'Games'],[s.games?Math.round(100*s.wins/s.games)+'%':'–','Win rate'],[s.saves,'Saves'],[s.tricks,'Cards played'],[s.draws,'Draws']].map(([v,k])=><div key={k}><b>{v}</b><small>{k}</small></div>)}</div>
+ if(!s)return <p role="status">{fail?'Stats are unavailable. Try again in a moment.':'Getting your stats…'}</p>
+ return <>{fail&&<p role="status">Couldn’t refresh stats. Showing saved totals.</p>}
+ <div className="statgrid">{[[s.wins,'Wins'],[s.games,'Games'],[s.games?Math.round(100*s.wins/s.games)+'%':'–','Win rate'],[s.saves,'Saves'],[s.tricks,'Cards played'],[s.draws,'Draws']].map(([v,k])=>
+  <div key={k}><b style={css({'--digits':String(v).length})}>{v}</b><small>{k}</small></div>)}</div>
  <p className="fine">Completed rounds, including bot games, count toward these stats. Use the same browser on this device to keep your guest profile. Clearing site data resets access.</p></>
 }
 export function Help({r}:{r:View|null}){

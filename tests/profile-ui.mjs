@@ -5,7 +5,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 
 const {Reviews}=await tsImport('../app/reviews.tsx',import.meta.url)
-const {Landing}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Landing,StatsPanel}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 test('The home emblem stays on Pick your pup and is absent from Join room',()=>{
  const entry=initial=>render(Landing,{saved:[],name0:'',dog0:1,initial})
@@ -13,6 +13,15 @@ test('The home emblem stays on Pick your pup and is absent from Join room',()=>{
  const join=entry('TESTAAA')
  assert.match(join,/Join room/)
  assert.doesNotMatch(join,/logoArt|logoFallback|puppies\.webp|Exploding Puppies/i)
+})
+test('Stats distinguish unavailable, saved and current totals without truncating large numbers',()=>{
+ const s={games:140,wins:70,saves:88,tricks:24867,draws:100002,deaths:70}
+ const saved=render(StatsPanel,{s,fail:true})
+ assert.match(saved,/role="status"[^>]*>[^<]*Showing saved totals/)
+ for(const v of [s.tricks,s.draws,'50%'])assert(saved.includes('>'+v+'</b>'))
+ assert.doesNotMatch(render(StatsPanel,{s,fail:false}),/Showing saved totals/)
+ assert.match(render(StatsPanel,{s:null,fail:true}),/Stats are unavailable/)
+ assert.match(render(StatsPanel,{s:null,fail:false}),/Getting your stats/)
 })
 test('All six multiplayer reports appear at Eastern finish times and fill 30% progress',()=>{
  const tz=process.env.TZ

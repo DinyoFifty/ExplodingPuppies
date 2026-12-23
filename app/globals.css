@@ -95,6 +95,7 @@ label,.tag{display:block}.tag,label{color:#36505a;font:950 .85rem/1.2 Nunito,san
 input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:100%}
 .roll{height:45px;width:48px;color:#24606b}.roll:hover{transform:rotate(15deg);color:var(--ink)}
 .codeInput{letter-spacing:.14em;text-transform:uppercase}
+#roomFull{display:none;flex:none;margin-right:12px;font-size:.88rem;font-weight:900;color:#a32822}
 .big{width:100%;font-size:1.42rem;min-height:56px;border:var(--stroke);border-radius:15px;box-shadow:inset 0 3px 0 #ffffff75,inset 0 -4px 0 #00000018,0 4px 0 var(--ink);padding:10px 16px;margin-top:15px;gap:10px}
 .big svg{stroke-width:3;width:22px;height:22px}.entry .gold{margin-top:21px}.big:disabled{opacity:.58}
 .start:disabled[data-saving-setup]{opacity:1}
@@ -139,6 +140,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .decklist summary b{margin-left:auto}
 .statgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .statgrid>div{padding:16px 2px;background:#ffe4a4;border-radius:12px;flex-direction:column;justify-content:center;text-align:center}.statgrid>div b{font:2.2rem var(--display)}
+.statgrid:not(.roundGrid)>div{container-type:inline-size}
+.statgrid:not(.roundGrid) b{font-size:clamp(1rem,155cqi / var(--digits),2.2rem)}
 .modal .events>div{display:flex;gap:12px;align-items:center;padding:9px 0}
 .finish{margin:auto;width:min(100%,530px);text-align:center;overflow-wrap:anywhere}
 .winavatar{width:120px;margin:21px auto 12px;position:relative}.winavatar .pup{width:100%}.winavatar svg{position:absolute;width:58px;height:58px;right:-9px;top:-32px;transform:rotate(24deg);z-index:1;stroke-width:2px}
@@ -782,6 +785,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  }
  @container (height < 555px){
   .landing .entry{padding-block:8px 13px;margin-bottom:8px}
+  .landing:not([data-editing]) .entry>.goBack+.pickTitle{line-height:44px}
   .savedGames details[open]>div{max-height:276px}
   .entry .portrait{width:64px}
   .landing .entry .picker{margin-block:2px}
@@ -842,7 +846,10 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .entry .big{font-size:1.08rem;min-height:44px;padding:6px;gap:5px;margin-top:8px}
  .entry label{margin:4px 0}
  .entry .goBack{top:6px;left:6px}
- .entry:has(.goBack) .fine{grid-column:1;grid-row:5;text-align:center}
+ /* Center the picker beside both fields, clear of the Back button. */
+ .landing[data-join]:not([data-editing]) .picker{grid-row:2/5}
+ .landing[data-join]:not([data-editing]) .breedName{grid-row:5}
+ .entry:has(.goBack) .fine{grid-column:1;grid-row:6;text-align:center}
  main.home .landing .entry:has(.goBack){padding-block:6px 11px}
  .landing:not([data-editing]) .entry:has(.goBack) label{margin:1px 0 2px;font-size:.75rem}
  .landing:not([data-editing]) .entry:has(.goBack) .big{margin-top:6px}
@@ -924,6 +931,7 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
  .landing[data-editing] .goBack{position:absolute;top:6px;width:35px;height:35px}
  @container (height < 380px){
   .landing[data-editing][data-join] :is(.picker,.breedName,.fine){display:none}
+  .landing[data-editing][data-join] #roomFull{display:block}
   .landing[data-editing] .entry:has(.warning) :is(.pickTitle,.goBack){display:none}
  }
  @container (height < 288px){
@@ -1129,6 +1137,7 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 .prefs input[type=checkbox]{flex:none}
 .modal :focus-visible{outline:3px solid #b83c13;outline-offset:2px}
 @media(pointer:coarse),(max-width:735px){
+ .playerline .remove{flex:none;width:44px;height:44px;margin-block:-4px}
  .handtitle .glass,.nav .glass,.arrangeHint button,.reactionTray .pill,.reactChoices .pill,.pill,.modal .move button,.stealClose{min-height:44px;min-width:44px}
  .circle.little,.orderline .move button{width:44px;height:44px}
  .reactChoices,.handtitle .navgroup{gap:8px}

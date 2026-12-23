@@ -474,8 +474,13 @@ export function Winner({r,send,busy,show}:Props&{show:(s:string)=>void}){
  <h2>{!win?'Round tied':r.me===r.winner?'You win!':win.name+' wins!'}</h2>
  <p>{win?'Last pup standing':'No cards left to draw'} · Round {r.round}</p>
  <Activity r={r} show={show}/>
- <div className="results"><div><b>Player</b><b>Played</b><b>Saves</b><b>Wins</b></div>
- {[...r.players].sort((a,b)=>Number(a.dead)-Number(b.dead)||b.wins-a.wins).map(p=><div key={p.id}><strong><Avatar dog={p.dog}/>{p.name}</strong><span>{p.played}</span><span>{p.saves}</span><span>{p.wins}</span></div>)}</div>
+ <div className="results" role="table" aria-label="Round results">
+  <div role="row">{['Player','Played','Saves','Wins'].map(title=><b key={title} role="columnheader">{title}</b>)}</div>
+  {[...r.players].sort((a,b)=>Number(a.dead)-Number(b.dead)||b.wins-a.wins).map(p=><div role="row" key={p.id}>
+   <strong role="rowheader"><Avatar dog={p.dog}/>{p.name}</strong>
+   <span role="cell">{p.played}</span><span role="cell">{p.saves}</span><span role="cell">{p.wins}</span>
+  </div>)}
+ </div>
  {r.me===r.host?<button className="big gold" disabled={busy} onClick={()=>send({action:'lobby'})}><RotateCcw/>Back to lobby</button>:<div className="waiting">Waiting for the host to reopen the lobby.</div>}
  <button className="big plain" onClick={()=>show('review')}><Trophy/>Round stats &amp; feedback</button>
  <button className="big plain" onClick={()=>show('history')}><History/>Game history</button></section>
