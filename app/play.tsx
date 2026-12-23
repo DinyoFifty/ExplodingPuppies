@@ -235,6 +235,8 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
    recover?m.options.filter(o=>!term||cardSearch(o.label).includes(term)):
    (m.kind==='give'||m.kind==='batDiscard')&&hand.length?m.options.slice().sort((a,b)=>hand.indexOf(+a.v)-hand.indexOf(+b.v)):m.options
  const insert=m.kind==='insert',sort=m.kind==='order',reaction=m.kind==='block'||m.kind==='watch'||m.kind==='claim'
+ // Position 1 is the slider default. Only a saved draft represents a real selection.
+ const awaitingPlacement=insert&&!!m.previewUntil&&!m.draft?.revision
  const barUntil=reaction?m.until:m.previewUntil
  const choose=(v:string)=>!locked&&!syncing&&send({action:'choose',step:r.step,v,order,window:m.until,revision:m.draft?.revision})
  function pickOption(o:Prompt['options'][number]){
@@ -254,7 +256,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   <TurnStrip r={r}/>
   {m.readOnly?<Watching r={r} m={m}/>:
    teamOf(r,r.me)&&r.focus===r.me&&!reaction&&<strong role="status">You decide for your team</strong>}
-  <div className="row intro"><p>{m.desc}</p>{!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
+  <div className="row intro"><p>{awaitingPlacement?'You’ll see the position once your teammate places the card.':m.desc}</p>{!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {barUntil!=null&&<Timebar key={barUntil} end={deadline(r,barUntil)}/>}
   {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
   {(sort||m.kind==='peek')&&<div className={m.previewUntil?'order botPreview':'order'}>{order.map((o,i)=>{
@@ -262,7 +264,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
    return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,r.revive)}{r.revealed?.some(x=>x.at===o)&&<small> · Face up</small>}</strong>
    {sort&&!m.readOnly&&<div className="move"><button aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
   })}</div>}
-  {insert&&<div className="insertion">
+  {insert&&!awaitingPlacement&&<div className="insertion">
     <label htmlFor="depth">Position {pos+1} of {r.pile+1}{pos===0?' · Next draw':pos===r.pile?' · Bottom':''}</label>
     <input id="depth" type="range" min={0} max={r.pile} value={pos} disabled={locked}
      aria-valuetext={(pos+1)+' of '+(r.pile+1)} onChange={e=>setPos(e.target.valueAsNumber)}/>

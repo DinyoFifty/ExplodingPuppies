@@ -1558,23 +1558,17 @@ function botStart(r:Room,team?:Team){
 function botAge(r:Room,p:Seat,now:number){
  return now-botStart(r,r.teams?.find(t=>t.id===p.id))
 }
-// Only slow private information a human teammate can actually see. Reuse
-// the move clock so polling and reconnects cannot restart a preview.
+// Only assigned decisions reach this clock. Live reactions use their own
+// deadline, and polls and reconnects must not restart a teammate's preview.
 function teamPreviewUntil(r:Room,p:Seat){
  if(r.botTier!==3||!r.teams||!bot(p))return
  const j=r.queue[0]
  if(j?.who!==p.id)return
- let ms:number
- switch(j.type){
-  case 'peek':case 'order':ms=botPaces[1].move+200*Math.max(0,j.seq!.length-3);break
-  case 'dig':case 'heck':ms=900;break
-  case 'danger':
-   if(p.cursed)return // A blind save can require many consecutive flips.
-   ms=750;break
-  default:return
- }
+ if(j.type==='danger'&&p.cursed)return // A blind save can require many consecutive flips.
  const team=r.teams.find(t=>t.id===p.id)
- if(team&&availableMembers(r,team).some(member=>!bot(member)))return botStart(r,team)+ms
+ if(!team||!availableMembers(r,team).some(member=>!bot(member)))return
+ const extra=j.type==='peek'||j.type==='order'?200*Math.max(0,j.seq!.length-3):0
+ return botStart(r,team)+3400+extra
 }
 function botReady(r:Room,p:Seat,now:number,kind:'move'|'response',humanResponding=false){
  if(r.log.some(note=>(note.revealUntil??0)>now)&&r.players.some(p=>!bot(p)))return false

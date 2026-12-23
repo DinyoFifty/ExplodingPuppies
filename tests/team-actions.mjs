@@ -240,7 +240,7 @@ test('Ultra shows only teammates the actual bot order through a late poll, then 
   assert(tick(r,r.time+100))
   const pile=r.deck.slice(),m=show(2).prompt
   assert.equal(m.readOnly,true)
-  assert.equal(m.previewUntil,r.time+(share?1400:2400))
+  assert.equal(m.previewUntil,r.time+(share?3400:4400))
   assert.deepEqual(m.cards,pile.slice(0,share?3:8))
   assert.deepEqual(show(8).prompt,m)
   assert.equal(show(3).prompt,null)
@@ -256,9 +256,10 @@ test('Ultra shows only teammates the actual bot order through a late poll, then 
   assert.equal(show(2).prompt,null)
   if(share){
    assert.deepEqual(show(3).prompt.cards,expected)
-   assert.equal(show(3).prompt.previewUntil,r.time+1400)
-   assert(!tick(r,r.time+1399))
-   assert(tick(r,r.time+1400))
+   const sharedUntil=show(3).prompt.previewUntil
+   assert.equal(sharedUntil,r.time+3400)
+   assert(!tick(r,sharedUntil-1))
+   assert(tick(r,sharedUntil))
   }
   reload()
  }
@@ -276,7 +277,7 @@ test('An Ultra bot takeover gives teammates time to read the inherited order wit
  const start=show(4).time,handoff=r.time+7000
  assert(setTeamAvailability(r,p=>p.id!==id(0),handoff))
  const m=show(4).prompt
- assert.equal(m.previewUntil,handoff+1400)
+ assert.equal(m.previewUntil,handoff+3400)
  assert.deepEqual(m.draft,{revision:1,order})
  assert.equal(show(4).time,start)
  reload()
@@ -286,8 +287,11 @@ test('An Ultra bot takeover gives teammates time to read the inherited order wit
 })
 
 test('Only Ultra with a human teammate watching slows private bot reveals',()=>{
- for(const [k,ms] of [['dig',900],['heck',900],['danger',750],['peek',1400]]){
-  const g=pair([k==='danger'?'zombie':k==='peek'?'see':k]),{r,show,take}=g
+ for(const [card,k,ms] of [
+  ['dig','dig',3400],['heck','heck',3400],['zombie','danger',3400],
+  ['see','peek',3400],['see5','peek',3800]
+ ]){
+  const g=pair([card]),{r,show,take}=g
   botLeader(g)
   if(k==='danger')r.deck.unshift(take('boom'))
   assert(tick(r,r.time+100))
@@ -312,6 +316,64 @@ test('Only Ultra with a human teammate watching slows private bot reveals',()=>{
  }
 })
 
+test('Ultra lets teammates read Favor and both sides of Armageddon without revealing or taking the choice',()=>{
+ for(const cards of [['favor'],['plusPlus','favor'],['arm']]){
+  const {r,id,play,deal,show,choose,reload,reject}=opponents(3)
+  deal(0,...cards)
+  deal(1,'skip','zombie','dog7')
+  r.botTier=3
+  r.players[1].bot=true
+  play(0,cards.map((_,i)=>i),id(1))
+  const duel=cards[0]==='arm'
+  if(duel){
+   assert.equal(show(2).prompt.previewUntil,undefined) // A human holds the deal.
+   r.host=id(2)
+   r.players[0].bot=true
+   assert.equal(show(2).prompt.kind,'deal')
+   assert.equal(show(2).prompt.previewUntil,r.time+3400)
+   assert.equal(show(3).prompt,null)
+   assert(!tick(r,r.time+3399))
+   assert(tick(r,r.time+3400))
+  }
+  const m=show(3).prompt
+  assert.equal(m.kind,duel?'duel':'give')
+  assert.equal(m.previewUntil,r.time+3400)
+  assert.equal(m.readOnly,true)
+  assert.deepEqual(show(5).prompt,m)
+  assert.equal(show(2).prompt,null)
+  assert.equal(show(1).prompt.previewUntil,undefined)
+  if(duel)assert.deepEqual(m.options.map(o=>o.card),[undefined,undefined])
+  reject(()=>choose(3,duel?'keep':cards.length===2?'0,1':'0'))
+  assert(!tick(r,m.previewUntil-1))
+  reload()
+  assert.deepEqual(show(3).prompt,m)
+  assert(tick(r,m.previewUntil))
+  if(duel)assert.equal([...show(0).hand,...show(1).hand].filter(c=>c.k==='god').length,1)
+  else assert.equal(show(0).hand.length,cards.length)
+  reload()
+ }
+})
+
+test('Ultra waits for a watched save and reinsertion, but not for every blind flip',()=>{
+ for(const blind of [true,false]){
+  const g=pair(['zombie']),{r,take,show,act}=g
+  r.teams[0].cursed=blind
+  r.deck.unshift(take('boom'))
+  act(0,'draw')
+  botLeader(g)
+  assert.equal(show(1).prompt.kind,'danger')
+  assert.equal(show(1).prompt.previewUntil,blind?undefined:r.time+3400)
+  assert(tick(r,r.time+(blind?100:3400)))
+  const m=show(1).prompt
+  assert.equal(m.kind,'insert')
+  assert.equal(m.previewUntil,r.time+3400)
+  assert(!tick(r,m.previewUntil-1))
+  assert(tick(r,m.previewUntil))
+  assert(show(1).log.some(e=>e.placement))
+  assert(!show(2).log.some(e=>e.placement))
+ }
+})
+
 test('A queued Alter NOW follows the human who reserved it, even behind a bot and through a Nope window',()=>{
  const {r,give,play,show,act,id,reject,choose,reload}=pair(['see','alterNow','plusPlus'],3,true)
  // Deal before the reveal so taking a Nope cannot change the shown pile.
@@ -325,8 +387,9 @@ test('A queued Alter NOW follows the human who reserved it, even behind a bot an
  assert.equal(show(1).queuedShuffle,cardId)
  reload()
  assert(!tick(r,r.time+botPaces[3].move))
+ assert(!tick(r,r.time+3399))
  assert.equal(show(1).queuedShuffle,cardId)
- assert(tick(r,r.time+1400))
+ assert(tick(r,r.time+3400))
  assert.equal(show(2).prompt.kind,'block')
  choose(2,'pass')
  assert.equal(show(1).prompt.kind,'order')

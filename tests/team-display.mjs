@@ -116,6 +116,24 @@ test('An Ultra teammate sees a preview bar and the planned order without a decis
  assert.doesNotMatch(normal,/class="timebar"/)
 })
 
+test('A watched Ultra bot has no placeholder placement, but a saved position stays visible',()=>{
+ const {r,show,deal,take,act,choose}=opponents(2)
+ deal(0,'zombie')
+ r.deck.unshift(take('boom'))
+ act(0,'draw')
+ choose(0,show(0).prompt.options.find(o=>o.card==='zombie').v)
+ assert.equal(show(0).prompt.kind,'insert')
+ assert.match(render(Board,show(0)),/type="range"/)
+ r.players[0].bot=true
+ r.botTier=3
+ const v=show(2),html=render(Board,v)
+ assert.match(html,/class="timebar"/)
+ assert.doesNotMatch(html,/Position 1 of|type="range"|Place card/)
+ const saved=render(Board,{...v,prompt:{...v.prompt,draft:{revision:1,v:'3'}}})
+ assert.match(text(saved),/Position 4 of/)
+ assert.doesNotMatch(saved,/Place card/)
+})
+
 test('A takeover watcher sees the interceptor, never controls the claim or confuses the saver with the controller',()=>{
  const {show,id}=opponents(3)
  const prompt={kind:'claim',title:'Take over?',desc:'Pup 1 used a save.',until:3000,
