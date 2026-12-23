@@ -51,6 +51,20 @@ test('Every physical Twins stack spends all sources, even when selecting fewer t
  }
 })
 
+test('Even with ten solo players the maximum stack cannot form a six-member team',()=>{
+ const g=game(10),{r,give,act,show,reject}=g,play=deal(g,max)
+ give(0,'clone')
+ assert.deepEqual(stack.teamSizes(show(0),3),[2,3,4,5])
+ reject(()=>act(0,'play',{...play,teamSize:6}))
+ for(const slot of [3,4]){
+  const slots=[...play.slots,slot]
+  assert.equal(stack.boostBase(show(0),slots),undefined)
+  reject(()=>act(0,'play',{slots,teamSize:6}))
+ }
+ assert.equal(r.players[0].hand.length,5)
+ assert.deepEqual(r.discard,[])
+})
+
 test('Triple boost cannot bypass hazard, solo count or opponent requirements by shrinking at resolution',()=>{
  const g=game(6),{r,id,act,take,reject,show}=g,play=deal(g,max)
  const options=()=>twinsSizes(r,id(0),3)

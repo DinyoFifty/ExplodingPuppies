@@ -111,6 +111,61 @@ test('Stacked attacks keep one controller through Skip and a draw, then Super Sk
  rotation(g,0)
 })
 
+for(const size of [2,3,4,5])test('A Noped outgoing Attack keeps all owed turns with one member of a '+size+'-player team',()=>{
+ for(const rivalTeam of [false,true])for(const card of ['attack','self'])for(const owed of [2,4]){
+  const g=game(size+4),{r,id,give,play,choose,act,show,reload,reject}=g
+  const members=[0,...Array.from({length:size-1},(_,i)=>5+i)]
+  const [tim,bob]=members,last=rivalTeam?3:4
+  give(tim,'twins',...['plusPlus','plusPlus'].slice(0,size-2))
+  if(size===5)r.players[tim].hand.push({k:'god',id:crypto.randomUUID()})
+  give(bob,card)
+  act(tim,'play',{slots:members.slice(1).map((_,i)=>i),teamSize:size})
+  for(const i of members.slice(1))choose(tim,id(i))
+  assert.deepEqual(r.teams[0].members,members.map(id))
+  draw(g,tim)
+  if(rivalTeam){
+   give(1,'twins','nope')
+   play(1,[0],id(4))
+  }else give(1,'nope')
+  for(let i=1;i<=last;i++){
+   if(i<=last-owed/2)draw(g,i)
+   else{
+    give(i,'attack')
+    play(i)
+    choose(1,'pass')
+   }
+  }
+  const {turn,active,teamTurnAt}=r,chain=structuredClone(r.chain)
+  assert.equal(show(bob).active,id(bob))
+  assert.equal(r.debt,owed)
+  play(bob,[0],card==='self'?id(rivalTeam?4:1):undefined)
+  assert.equal(show(1).prompt.kind,'block')
+  choose(1,'nope')
+  reload()
+  assert.deepEqual(r.discard.slice(-2),[card,'nope'])
+  assert.deepEqual([r.turn,r.active,r.teamTurnAt,r.chain],[turn,active,teamTurnAt,chain])
+  for(let left=owed;left>0;left--){
+   assert.equal(r.attacked,true)
+   assert.equal(r.debt,left)
+   for(const i of members){
+    assert.equal(show(i).active,id(bob))
+    if(i!==bob)reject(()=>act(i,'draw'))
+   }
+   draw(g,bob)
+   reload()
+  }
+  assert.equal(r.attacked,false)
+  assert.equal(r.chain,undefined)
+  assert.equal(show(tim).active,id(rivalTeam?4:1))
+  assert.equal(r.teams[0].activeMember,id(members[2%size]))
+  // Play around the table. The next member gets one ordinary turn.
+  for(let i=1;i<=last;i++)draw(g,rivalTeam&&i===1?4:i)
+  assert.equal(show(tim).active,id(members[2%size]))
+  draw(g,members[2%size])
+  assert.equal(r.teams[0].activeMember,id(members[3%size]))
+ }
+})
+
 test('A targeted attack uses the controller displayed at the team’s original position',()=>{
  const g=pair(),{r,play,give,show,act,id,reload,reject}=g
  draw(g,0)
