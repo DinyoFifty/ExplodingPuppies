@@ -68,7 +68,8 @@ test('ten distinct guests join, reject intruders, play a complete game and save 
  assert.deepEqual(r.extraPuppies,preview.extraPuppies)
  await api(0,'extraPuppies',{step:r.step,v:'off'},400)
  assert.equal(r.hand.length,8)
- assert.equal(r.pile,115+4+1+3+3+2+3)
+ // Flip 4 is off, so only Reverse 2x offsets base cards (three Attacks).
+ assert.equal(r.pile,115+2+1+2+2+2+3-3)
  const old=r.step
  const ids=r.players.map(p=>p.id)
  await api(1,'draw',{step:old},400)

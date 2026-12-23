@@ -31,7 +31,7 @@ function table(revive=true){
  const reject=fn=>{const before=structuredClone(r);assert.throws(fn,Invalid);assert.deepEqual(r,before)}
  return {r,p,s,act,play,choose,reject}
 }
-test('Extra Puppies deals all eligible cards and keeps the six-card pool for version 12 saves',()=>{
+test('Extra Puppies scales new deals and keeps the original pools for version 12 and 13 saves',()=>{
  assert.deepEqual(extraIds,['reverse2','takeOver','archaeology','flip4','hipBat','plusPlus','twins'])
  for(const id of extraIds){
   assert(Object.hasOwn(cards,id))
@@ -46,22 +46,45 @@ test('Extra Puppies deals all eligible cards and keeps the six-card pool for ver
   const expected=counts(packList,n,false,revive,false,r.curse)
   assert(extraPreview(r.extraPuppies,n).every(row=>row.quantity===0))
   apply(r,'P0',{action:'extraPuppies',v:'on',step:r.step},15)
-  const rows=extraPreview(r.extraPuppies,n)
-  assert.deepEqual(rows.map(row=>row.quantity),[
+  const saved=extraPreview(r.extraPuppies,n,13)
+  assert.deepEqual(saved.map(row=>row.quantity),[
    n<4?1:n<6?2:n<9?3:4,1,n<5?1:n<8?2:3,n<4?1:n<6?2:n<9?3:4,
    n<4?1:n<7?2:3,n<6?1:2,n<3?0:n<6?1:n<9?2:3])
   assert.deepEqual(tableCounts({...r,phase:'play',deckVersion:11,balanced:true},n),expected)
-  for(const row of rows)if(row.id!=='twins')expected[row.id]=row.quantity
+  for(const row of saved)if(row.id!=='twins')expected[row.id]=row.quantity
   assert.deepEqual(tableCounts({...r,phase:'play',deckVersion:12,balanced:true},n),expected)
+  if(n>2)expected.twins=saved.find(row=>row.id==='twins').quantity
+  assert.deepEqual(tableCounts({...r,phase:'play',deckVersion:13,balanced:true},n),expected)
+  const rows=extraPreview(r.extraPuppies,n)
   assert(rows.every(row=>!row.preview))
-  if(n>2)expected.twins=rows.find(row=>row.id==='twins').quantity
+  assert.deepEqual(rows.map(row=>row.quantity),[
+   n<6?1:2,1,n<8?1:2,n<6?1:2,n<7?1:2,n<6?1:2,n<3?0:n<6?1:n<9?2:3])
+  for(const row of rows)if(row.quantity)expected[row.id]=row.quantity
+  expected.attack=[2,2,2,2,2,3,4,4,5][n-2]
+  expected.see=[1,2,2,3,3,3,4,4,5][n-2]
   assert.deepEqual(tableCounts(r,n),expected)
   apply(r,'P0',{action:'start'},16)
-  assert.equal(r.deckVersion,13)
+  assert.equal(r.deckVersion,14)
   assert.deepEqual(tableCounts(r,n),expected)
   assert.deepEqual(inventory(r),Object.fromEntries(Object.entries(expected).filter(([,q])=>q>0)))
   for(const id of extraIds)assert.equal(r.choices.includes(id),id!=='twins'||n>2)
   assert.deepEqual(tableCounts(view(r,'P0',17),n),expected)
+ }
+})
+test('Only Reverse 2x and Flip 4 offset their own base cards, including at small tables',()=>{
+ for(const [n,full,packs,attack,see] of [
+  [2,false,packList,2,1],[3,false,['zombie'],2,2],[3,true,packList,3,3],
+  [4,false,packList,2,2],[10,false,packList,5,5]
+ ]){
+  const base=counts(packs,n,full)
+  const pool=extraPuppies=>tableCounts({phase:'lobby',deckVersion:13,packs,full,revive:true,extraPuppies},n)
+  assert.deepEqual(pool({enabled:false,excluded:[]}),base)
+  assert.deepEqual(pool({enabled:true,excluded:extraIds}),base)
+  for(const excluded of [[],['reverse2'],['flip4'],['reverse2','flip4']]){
+   const active=pool({enabled:true,excluded})
+   assert.equal(active.attack,excluded.includes('reverse2')?base.attack:attack)
+   assert.equal(active.see,excluded.includes('flip4')?base.see:see)
+  }
  }
 })
 test('Each card in every player count and expansion mix respects Zombie settings',()=>{

@@ -438,6 +438,31 @@ test('Extra Puppies includes all seven cards in the guide and enables Twins at t
  assert.doesNotMatch(render(DeckList,{r}),/cards\/twins\.webp/)
 })
 
+test('The lobby shows the net deck change while the guide keeps saved counts until the next deal',()=>{
+ const players=Array.from({length:10},(_,i)=>i?{...bots[0],id:String(i),dog:i}:human)
+ const r={...table,players,deckVersion:13,curse:true,extraPuppies:{enabled:true,excluded:[]}}
+ for(const phase of ['play','end']){
+  const saved=render(DeckList,{r:{...r,phase}})
+  assert.match(saved,/10 players · 223 cards/)
+  assert(saved.includes('Reverse (2×)<b>×4</b>')&&saved.includes('Attack (2×)<b>×8</b>'))
+ }
+ const lobby={...r,phase:'lobby'}
+ const html=render(Lobby,{r:lobby})
+ assert(html.includes('Deck · 211 cards (+8)'))
+ assert.match(html,/aria-label="Reverse 2x"[^>]*>.*?<b>2 copies<\/b>/s)
+ const guide=render(DeckList,{r:lobby})
+ assert.match(guide,/10 players · 211 cards · 125 in the draw pile/)
+ for(const [id,qty] of [['attack',5],['see',5],['reverse2',2],['flip4',2],['hipBat',2],['archaeology',2]]){
+  assert(guide.includes(cards[id].name+'<b>×'+qty+'</b>'))
+ }
+ for(const id of ['reverse2','flip4']){
+  const extraPuppies={enabled:true,excluded:Object.keys(extraCards).filter(k=>k!==id)}
+  const single=n=>render(Lobby,{r:{...lobby,players:players.slice(0,n),extraPuppies}})
+  assert(single(10).includes('Deck · 202 cards (-1)'))
+  assert(single(6).includes('Deck · 123 cards (0)'))
+ }
+})
+
 test('The guide and hand tips use the saved deck rules until the next lobby',()=>{
  const r={...table,deckVersion:12,players:Array(10),extraPuppies:{enabled:true,excluded:[]}}
  const saved=render(DeckList,{r})

@@ -130,8 +130,10 @@ for(const size of [2,3,4,5])test('A Noped outgoing Attack keeps all owed turns w
   for(let i=1;i<=last;i++){
    if(i<=last-owed/2)draw(g,i)
    else{
-    give(i,'attack')
-    play(i)
+    // Six seats have only two ordinary Attacks. Aim the first link at the next seat.
+    const targeted=size===2&&card==='attack'&&i<last
+    give(i,targeted?'self':'attack')
+    play(i,[0],targeted?id(i+1):undefined)
     choose(1,'pass')
    }
   }

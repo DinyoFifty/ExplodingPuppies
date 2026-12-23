@@ -244,12 +244,15 @@ function Switch({name,hint,on,disabled,click,children,saving}:{saving:boolean;na
  return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled} aria-describedby={description} onClick={disabled?undefined:click} disabled={disabled&&!saving}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={on?'on':''}></i></button>
 }
+function deckSize(r:View){
+ return Object.values(tableCounts(r,Math.max(r.players.length,2))).reduce((a,b)=>a+b,0)
+}
 function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;locked:boolean;saving:boolean}){
  const enabled=!!r.extraPuppies?.enabled
  const rows=extraPreview(r.extraPuppies,r.players.length)
  const eligible=rows.filter(row=>row.eligible)
  const all=eligible.every(row=>row.selected)
- const total=rows.reduce((sum,row)=>sum+(row.preview?0:row.quantity),0)
+ const change=enabled?size-deckSize({...r,extraPuppies:undefined}):0
  const set=(on:boolean,target?:ExtraId|'all')=>send({action:'extraPuppies',v:on?'on':'off',target})
  return <>
   <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} disabled={locked} saving={saving} click={()=>set(!enabled)}>
@@ -259,7 +262,7 @@ function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;loc
    <summary>Extra Puppies cards</summary>
    <div className="extraTools">
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
-     <small>Deck · {size} cards (+{total})</small>
+     <small>Deck · {size} cards ({change>0?'+':''}{change})</small>
     </span>
     <button className="pill" disabled={locked&&!saving} aria-disabled={locked} onClick={locked?undefined:()=>set(!all,'all')}>{all?'Exclude All':'Include All'}</button>
    </div>
@@ -319,7 +322,7 @@ function SetupSelect({id,value,disabled,saving,send,children}:{id:'reaction'|'fi
 }
 export function Lobby({r,send,show,busy,savingSetup}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
- const size=Object.values(tableCounts(r,Math.max(n,2))).reduce((a,b)=>a+b,0)
+ const size=deckSize(r)
  return <div className="lobbyScroll"><section className="lobby">
   <div className="paper roster">
    <Share r={r}/>

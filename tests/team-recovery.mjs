@@ -6,6 +6,7 @@ const {apply,Invalid,view}=await import('../game/engine.ts')
 const {accessFor,entityFor,setTeamAvailability}=await import('../game/entities.ts')
 const {connected,ownsLease,playerView,presence,serializeRoom,snapshot,touch,updateHost}=await import('../game/lifecycle.ts')
 const {inventory}=await import('../game/integrity.ts')
+const {tableCounts}=await import('../game/model.ts')
 
 function restore(r){
  const data=serializeRoom(r)
@@ -17,6 +18,27 @@ function restore(r){
 const send=(r,i,action,args={},now=r.time+1)=>apply(r,r.players[i].guest,{action,step:r.step,...args},now)
 const show=(r,i)=>view(r,i===null?null:r.players[i].guest,r.time)
 const profile=r=>r.players.map(({id,guest,name,dog,prefs})=>({id,guest,name,dog,prefs}))
+
+test('A saved version 13 deal keeps its inventory and guide until the next round',()=>{
+ const {r,take}=game(10)
+ const next=inventory(r)
+ // Rebuild the previous ten-seat supply and put nine lethal draws first.
+ r.deckVersion=13
+ r.deck.push('reverse2','reverse2','flip4','flip4','hipBat','archaeology',
+  'attack','attack','attack','see','see','see')
+ r.deck.unshift(...Array.from({length:9},()=>take('boom')))
+ const saved=restore(r)
+ const previous=inventory(saved)
+ assert.deepEqual(tableCounts(show(saved,0),10),previous)
+ for(let i=0;i<9;i++)send(saved,i,'draw')
+ assert.equal(saved.phase,'end')
+ assert.deepEqual(tableCounts(show(saved,0),10),previous)
+ send(saved,0,'lobby')
+ assert.deepEqual(tableCounts(show(saved,0),10),next)
+ send(saved,0,'start')
+ assert.equal(saved.deckVersion,14)
+ assert.deepEqual(inventory(restore(saved)),next)
+})
 
 test('Two offline teams recover a paused four-card Favor, separate controllers and private selections',()=>{
  const g=opponents(5),{deal,id}=g

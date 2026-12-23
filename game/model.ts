@@ -22,20 +22,24 @@ export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normaliz
 export const capacity=()=>10
 // Build policy shared by the server and setup. A saved pick cannot enable Twins.
 export const twinsEnabled=true
-export const deckVersion=twinsEnabled?13:12
-const fourCopies=(n:number)=>n<4?1:n<6?2:n<9?3:4
+export const deckVersion=twinsEnabled?14:12
+// Saved deals use their original copy counts in both the guide and card requests.
+const reverseFlipCopies=(n:number,version:number=deckVersion)=>{
+ if(version>=14)return n<6?1:2
+ return n<4?1:n<6?2:n<9?3:4
+}
 const legacyPlusDescription='Play with a compatible card to increase its effect by one. A Nope cancels both. You can’t boost Clone, pairs or triples.'
 const legacyGodDescription='Imitate an eligible card, except Nope or Twins. Can save you or complete a match. Returns to the mat after use. Its back is visible.'
 export const extraCards={
- reverse2:{name:'Reverse 2x',copies:fourCopies,
+ reverse2:{name:'Reverse 2x',copies:reverseFlipCopies,
   desc:'Reverse direction and end without drawing. The next player takes two turns plus any attack turns you owe.'},
  takeOver:{name:'I’ll Take It From Here',copies:()=>1,
   desc:'When another player uses either Defuse, take over before they put the Exploding Puppy back. Only you choose its position. Your teammates can watch.'},
- archaeology:{name:'Amateur Archaeology',copies:(n:number)=>n<5?1:n<8?2:3,
+ archaeology:{name:'Amateur Archaeology',copies:(n:number,version:number=deckVersion)=>version>=14?(n<8?1:2):n<5?1:n<8?2:3,
   desc:'Choose an eligible discard, even a Defuse. Put it at a random spot in the draw pile and keep playing.'},
- flip4:{name:'Flip 4',copies:fourCopies,
+ flip4:{name:'Flip 4',copies:reverseFlipCopies,
   desc:'Flip the top four cards as one stack, or all that remain. The last card in the stack comes to the top. Everyone sees face-up cards. An Imploding Puppy arms face up and disarms face down. Keep playing.'},
- hipBat:{name:'Hip Bat',copies:(n:number)=>n<4?1:n<7?2:3,
+ hipBat:{name:'Hip Bat',copies:(n:number,version:number=deckVersion)=>version>=14?(n<7?1:2):n<4?1:n<7?2:3,
   desc:'A living rival discards one card at the start of their next three turn sequences. Consecutive turns count once. More bats extend the effect.'},
  plusPlus:{name:'Plus Plus',copies:(n:number)=>n<6?1:2,
   desc:twinsEnabled?'Stack up to two Plus Plus cards and God Dog with a compatible card. Each adds one. A Nope cancels the whole play. Clone, pairs and triples can’t be boosted. With Special combos, pair Plus Plus with another Plus Plus or Clone to steal one card.':legacyPlusDescription},
@@ -53,7 +57,7 @@ export function validExtras(value:ExtraPuppies|undefined){
 export function extraPreview(settings:ExtraPuppies|undefined,players:number,version:number=deckVersion){
  const n=Math.max(2,players) // Same two-seat minimum as the lobby deck guide.
  return extraIds.map(id=>{
-  const copies=extraCards[id].copies(n)
+  const copies=extraCards[id].copies(n,version)
   const selected=!!settings?.enabled&&copies>0&&!settings.excluded.includes(id)
   const preview=id==='twins'&&(!twinsEnabled||version<13)
   return {id,eligible:copies>0,selected,quantity:selected?copies:0,preview}
@@ -290,6 +294,12 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
  if(curse)out.curse=n<=5?1:2
  if(version>=12&&extras?.enabled){
   for(const {id,quantity,preview} of extraPreview(extras,n,version))if(!preview&&quantity)out[id]=quantity
+  if(version>=14){
+   // Offset only selected Extras after pack scaling. Full deck still uses actual seats here.
+   const cut=Math.floor(n/3)
+   if(out.reverse2&&out.attack&&out.attack>2)out.attack=Math.max(2,out.attack-cut)
+   if(out.flip4&&out.see&&out.see>2)out.see=Math.max(2,out.see-cut)
+  }
  }
  return out
 }

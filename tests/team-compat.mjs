@@ -150,7 +150,7 @@ for(const size of [1,2,3,4,5]){
 
  test(title+' use a single Tower for both combo steals and a four-card Favor',()=>{
   const {r,deal,take,act,play,owner,id,show,reload}=opponents(size)
-  r.stash=Array.from({length:6},()=>take('see'))
+  r.stash=Array.from({length:6},()=>take('dog6'))
   deal(1,'tower','skip')
   r.active=owner(1).id
   play(1)
@@ -161,7 +161,7 @@ for(const size of [1,2,3,4,5]){
   for(const i of members(1,size))assert.equal(show(0).players[i].tower,4)
   act(0,'play',{...maximum,target:id(1)})
   assert.equal(r.queue.length,0)
-  assert.deepEqual(faces(owner(0)),Array(6).fill('see'))
+  assert.deepEqual(faces(owner(0)),Array(6).fill('dog6'))
   assert.deepEqual(faces(owner(1)),['skip'])
   for(const i of members(1,size))assert(!show(0).players[i].tower)
   reload()

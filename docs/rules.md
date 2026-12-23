@@ -26,17 +26,19 @@ Extra Puppies starts off. In Game setup, the host can turn it on below Curse of 
 
 The room saves your picks across rematches, reconnects and host changes, even if you turn Extra Puppies off. Quick game and the Tower keep selected Extra Puppies in circulation. Existing rounds keep their original deal and boost rules.
 
-The starting player count, including bots, sets these provisional quantities. Forming a team never adds copies.
+The starting player count, including bots, sets these quantities for new deals. Forming a team never adds copies.
 
 | Card | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Reverse 2x | 1 | 1 | 2 | 2 | 3 | 3 | 3 | 4 | 4 |
+| Reverse 2x | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 2 |
 | I’ll Take It From Here | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| Amateur Archaeology | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 | 3 |
-| Flip 4 | 1 | 1 | 2 | 2 | 3 | 3 | 3 | 4 | 4 |
-| Hip Bat | 1 | 1 | 2 | 2 | 2 | 3 | 3 | 3 | 3 |
+| Amateur Archaeology | 1 | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 2 |
+| Flip 4 | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 2 |
+| Hip Bat | 1 | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 |
 | Plus Plus | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 2 |
 | Twins | 0 | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 |
+
+Selecting Reverse 2x removes one ordinary Attack per three starting players. Selecting Flip 4 does the same for See the Future 3x. Each reduction stops at two copies and leaves smaller counts alone. Full deck uses the actual player count for these reductions. The change beside the setup total compares the deck with Extra Puppies off, before the Quick cut.
 
 Reverse 2x changes direction and passes two turns plus any outstanding attack turns. With two players the other player takes them.
 
