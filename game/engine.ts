@@ -1,6 +1,6 @@
 import {mergeTwins,twinsTargets} from './twins.ts'
 import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts'
-import {accessFor,actorFor,actors,displaySeat,entityFor,twinsEnabled,type Team} from './entities.ts'
+import {accessFor,actorFor,actors,availableMembers,displaySeat,entityFor,individual,queuedFor,rotateTeam,twinsEnabled,type Team} from './entities.ts'
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,recoverable,removeDiscard} from './pile.ts'
@@ -13,7 +13,7 @@ export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:
 type Job={type:string;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
 // Keep the original shuffles field so paused rooms can resume queued NOW plays.
 type NowRequest={controller?:string;plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
-export type Room=Table&{teams?:Team[];retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
+export type Room=Table&{teams?:Team[];teamTurnAt?:number;retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
 export class Invalid extends Error {}
 export function check(value:unknown, why:string): asserts value {if(!value) throw new Invalid(why)}
 export function checkRoomEnabled(r:Room){
@@ -24,7 +24,15 @@ const pick=<T,>(a:T[]):T=>a[rand(a.length)]
 export const id=()=>crypto.randomUUID()
 export const roomCode=()=>Array.from({length:7},()=>pick([...'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'])).join('')
 function mix<T>(a:T[]){for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
-const seat=(r:Room,s:string)=>actors(r).find(p=>p.id===s)!
+function seat(r:Room,s:string,controller?:string){
+ const team=r.teams?.find(t=>t.id===s)
+ return team?actorFor(r,team,controller):r.players.find(p=>p.id===s)!
+}
+const acting=(r:Room,j:{who:string;controller?:string})=>seat(r,j.who,j.controller)
+const assigned=(p:Seat)=>individual(p)===p?{}:{controller:individual(p).id}
+// The picker shows the current controller at the team's turn position.
+// Only the target is translated. The caller always comes from the lease.
+const targetOwner=(r:Room,id?:string)=>r.teams?.find(t=>t.activeMember===id)?.id??id
 const live=(r:Room)=>actors(r).filter(p=>!p.dead)
 const dead=(r:Room)=>actors(r).filter(p=>p.dead)
 const has=(p:Seat,k:Key)=>p.hand.some(c=>c.k===k)
@@ -136,12 +144,16 @@ function discardBarks(r:Room){
 }
 function passControl(r:Room,to:string){
  if(to===r.active)return
+ rotateTeam(r)
+ delete r.teamTurnAt
  r.active=to
  if(seat(r,to).hipBat)r.queue.push(job('batDiscard',to,{k:'hipBat'}))
 }
-function advance(r:Room,all=false){
+function advance(r:Room,all=false,reverse=false){
  discardBarks(r)
  if(--r.debt<1||all||seat(r,r.active).dead){passControl(r,next(r));r.debt=1;r.attacked=false}
+ else if(reverse)rotateTeam(r)
+ else delete r.teamTurnAt
  payTurn(r)
  r.turn++;r.playedTurn=0
 }
@@ -173,11 +185,11 @@ function finish(r:Room,winner?:Seat){
  if(winner)winner.wins++
  r.winner=winner?.id??'';r.phase='end';r.queue=[];r.active=''
  r.debt=0;r.attacked=false
- delete r.chain;delete r.botTier;delete r.shuffles
+ delete r.chain;delete r.botTier;delete r.shuffles;delete r.teamTurnAt
  log(r,winner?winner.name+' is the last pup standing!':'No cards left to draw. The round ends in a tie.')
 }
 function kill(r:Room,p:Seat,k:Key){
- for(const q of actors(r))if(q.claim&&(q===p||q.claim.by===p.id)){
+ for(const q of actors(r))if(q.claim&&(q.id===p.id||q.claim.by===p.id)){
    releaseClaim(r,q)
    log(r,'The claim on '+q.name+'’s next draw expired.','take')
  }
@@ -328,7 +340,7 @@ function transfer(r:Room,source:Seat,to:Seat,k:Key,kind:Steal['kind']|'favor'|'f
  if(k==='boom')push(r,job('danger',to.id,{k}))
  else get(r,to,k,false,undefined,combo||kind==='feed'&&!!to.cursed)
 }
-const rivals=(r:Room,p:Seat)=>live(r).filter(q=>q!==p&&(q.hand.length||q.tower))
+const rivals=(r:Room,p:Seat)=>live(r).filter(q=>q.id!==p.id&&(q.hand.length||q.tower))
 function usable(r:Room,p:Seat,k?:Key):boolean{
  if(!k||k.startsWith('dog')||['god','clone','up','boom','implode','devil','zombie','defuse','feral','watch','streak','nope'].includes(k))return false
  if(k==='takeOver'||k==='plusPlus')return false
@@ -337,7 +349,7 @@ function usable(r:Room,p:Seat,k?:Key):boolean{
  if(k==='archaeology')return recoverable(r).size>0
  if(k==='flip4')return r.deck.length>0
  if(['feed','haunt','grave'].includes(k))return r.revive&&!!dead(r).length
- if(k==='curse')return !!r.curse&&live(r).some(q=>q!==p&&!q.cursed)
+ if(k==='curse')return !!r.curse&&live(r).some(q=>q.id!==p.id&&!q.cursed)
  if(k==='arm')return wild(r)
  if(k==='take')return actors(r).some(q=>validTarget('take',p.id,q,q.hand.length))
  if(['heck','see','see5','share','alter','alterNow','alter5','dig','swap'].includes(k))return !!r.deck.length
@@ -358,7 +370,7 @@ function legal(r:Room,p:Seat,k:Key){
  return usable(r,p,k==='clone'?top(r):k)
 }
 const doubleBark=(p:Seat)=>p.hand.filter(c=>c.k==='bark').length+Number(!!p.barking)===2
-const facingBark=(r:Room,p:Seat)=>live(r).find(q=>q!==p&&q.barking)
+const facingBark=(r:Room,p:Seat)=>live(r).find(q=>q.id!==p.id&&q.barking)
 function canBark(r:Room,p:Seat){
  return !!(p.barking&&facingBark(r,p)&&legal(r,p,'bark'))
 }
@@ -368,7 +380,7 @@ function playBark(r:Room,p:Seat,aim?:string){
    push(r,job('target',p.id,{k:'bark',v:'bark'}))
    return
  }
- const rival=pair?live(r).find(q=>q.id===aim&&q!==p):facingBark(r,p)||live(r).find(q=>q!==p&&has(q,'bark'))
+ const rival=pair?live(r).find(q=>q.id===aim&&q.id!==p.id):facingBark(r,p)||live(r).find(q=>q.id!==p.id&&has(q,'bark'))
  if(pair)check(rival,'Choose another living player.')
  const spent=p.hand.filter(c=>c.k==='bark').length
  p.hand=p.hand.filter(c=>c.k!=='bark')
@@ -437,7 +449,7 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string,selected:strin
   if(!aim){
    // Bots and clients that didn't preselect a target must still declare it
    // before anybody spends a Nope. No card has been spent yet.
-   push(r,job('target',p.id,{k,v:needs,ids:slots.map(String),as}))
+   push(r,job('target',p.id,{k,v:needs,ids:slots.map(String),as,...assigned(p)}))
    return
   }
   check(actors(r).some(q=>q.id===aim&&validTarget(needs,p.id,q,q.hand.length)),'Choose an eligible player.')
@@ -458,7 +470,7 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string,selected:strin
  const action=boosted?'Plus Plus + '+label(k,r.revive):count>1?kind+' ('+ks.map(x=>label(x,r.revive)).join(' + ')+')':(ks[0]!==k?title(ks[0])+' as ':'')+label(k,r.revive)
  const names=twins?.map(id=>seat(r,id).name).join(' and ')??(aim?seat(r,aim).name:'')
  log(r,p.name+' played '+action+(names?' on '+names:'')+'.',ks.at(-1))
- push(r,job('block',p.id,{k,n:0,to:p.id,pass:[],v:action,seq:ks,aim,discardAt,enhanced:!!boosted,...(twins&&{twins})}))
+ push(r,job('block',p.id,{k,n:0,to:p.id,pass:[],v:action,seq:ks,aim,discardAt,enhanced:!!boosted,...assigned(p),...(twins&&{twins})}))
  // Losing a Streaking Puppy or discarding a held hazard is never countered by Nope.
  if(ks.includes('boom'))push(r,job('danger',p.id,{k:'boom'}))
  hazards(r,p)
@@ -467,11 +479,13 @@ function amount(j:Job,base=1){
  return j.enhanced?plusEffects[j.k!]!.amount:base
 }
 function resolve(r:Room,j:Job){
- const p=seat(r,j.who),k=j.k!,a=p.id
+ const p=acting(r,j),k=j.k!,a=p.id
  if(k==='takeOver'&&j.seq?.length===1){
    const insert=r.queue[0]
    if(!p.dead&&insert?.type==='insert'&&insert.k==='boom'&&insert.who===j.aim){
     insert.who=p.id
+    delete insert.controller
+    Object.assign(insert,assigned(p))
     delete insert.seen
     log(r,p.name+' controls the placement.',k)
    }
@@ -508,7 +522,7 @@ function resolve(r:Room,j:Job){
   case 'archaeology':push(r,job('recover',a,{k,enhanced:j.enhanced}));break
   case 'reverse2':r.direction*=-1;attack(r,next(r),amount(j,2),k);break
   case 'super':advance(r,true);break
-  case 'reverse': if(live(r).length>2)r.direction*=-1;advance(r);break
+  case 'reverse': if(live(r).length>2)r.direction*=-1;advance(r,false,true);break
   case 'attack':attack(r,next(r),amount(j,2),k);break
   case 'personal':
    stackAttack(r,p.id,amount(j,3),k)
@@ -520,7 +534,7 @@ function resolve(r:Room,j:Job){
    log(r,p.name+' raised the Tower. The next six steals come from its stash.',k);break
   }
   case 'potluck':{
-    const players=actors(r),start=players.indexOf(p),n=players.length
+    const players=actors(r),start=players.findIndex(q=>q.id===p.id),n=players.length
     const order=Array.from({length:n},(_,i)=>players[(start+i*r.direction+n)%n])
     push(r,...order.filter(q=>!q.dead&&q.hand.some(c=>c.k!=='god')).map(q=>job('give',q.id,{k,enhanced:j.enhanced})))
     break
@@ -532,7 +546,7 @@ function resolve(r:Room,j:Job){
   case 'heck':push(r,job('heck',a,{k}));break
   case 'dig':if(r.deck.length>1)push(r,job('dig',a));else log(r,'One card left. Dig Deeper has no effect.');break
   case 'see':case 'see5':case 'alter':case 'alter5':case 'alterNow':case 'share':
-   push(r,job(k.startsWith('see')?'peek':'order',a,{k,enhanced:j.enhanced,seq:r.deck.slice(0,amount(j,k.endsWith('5')?5:3))}));break
+   push(r,job(k.startsWith('see')?'peek':'order',a,{k,enhanced:j.enhanced,seq:r.deck.slice(0,amount(j,k.endsWith('5')?5:3)),...assigned(p)}));break
   case 'mark':case 'self':case 'favor':case 'feed':case 'arm':push(r,job('target',a,{v:k,k}));break
   case 'grave':case 'garbage':collect(r,k==='grave'?dead(r):live(r),j);break
  }
@@ -605,7 +619,7 @@ function target(r:Room,p:Seat,to:Seat,j:Job){
     break
   }
   case 'self':attack(r,to.id,amount(j,2),'self');break
-  case 'feed':collect(r,live(r).filter(q=>p!==q),j,to.id);break
+  case 'feed':collect(r,live(r).filter(q=>p.id!==q.id),j,to.id);break
   case 'favor':push(r,job('give',to.id,{to:p.id,k:'favor',enhanced:j.enhanced}));break
   case 'two':{
     // Freeze this offer. A later drag only affects the next steal.
@@ -644,12 +658,12 @@ function saved(r:Room,p:Seat,j:Job,slot:number){
  cue(r,p.id,'discard','save',k)
  log(r,p.name+' used '+label(k,r.revive)+(k!==kind?' as '+label(kind,r.revive):'')+'.',k)
  const actions:Job[]=[]
- if(r.revive&&kind==='zombie'&&dead(r).length)actions.push(job('revive',p.id))
+ if(r.revive&&kind==='zombie'&&dead(r).length)actions.push(job('revive',p.id,assigned(p)))
  if(j.k==='bark')r.barkSpent=true
  else if(j.k!=='devil'){
    // Freeze the discard before the save covers it. All claimants compete
    // for this one decision, never for an unrelated revival placement.
-   actions.push(job('claim',p.id,{k:kind,pass:[],cloneOK}),job('insert',p.id,{k:'boom'}))
+   actions.push(job('claim',p.id,{k:kind,pass:[],cloneOK}),job('insert',p.id,{k:'boom',...assigned(p)}))
  }
  if(kind==='zombie'&&actions.length)actions.unshift(job('watch',p.id,{pass:[],seen:[]}))
  // A stolen bomb can trigger a save outside the normal end-of-turn draw.
@@ -680,10 +694,10 @@ function burn(r:Room,p:Seat,i:number){
    hazards(r,p)
  }
 }
-function blindPlay(r:Room,p:Seat){
+function blindPlay(r:Room,p:Seat,nowOnly=false){
  check(p.cursed&&p.hand.length>0&&(!p.dead||r.revive)&&!r.queue.length,'No blind play is available.')
  const i=rand(p.hand.length),k=p.hand[i].k
- if(!legal(r,p,k)){burn(r,p,i);return}
+ if(nowOnly&&!isQueuedAction(k)||!legal(r,p,k)){burn(r,p,i);return}
  if(k==='god'){
    push(r,job('wild',p.id,{ids:[String(i)]}))
    return
@@ -720,12 +734,27 @@ function reactionChoices(r:Room,p:Seat,j:Job){
  }
  return opts
 }
+const sharedResponse=(j?:Job)=>j?.type==='block'||j?.type==='watch'
+const reactionKind=(j:Job)=>(j.n?'nope':j.enhanced?j.k:j.seq?.length===2?'two':j.seq?.length===3?'three':j.k) as ReactionType
+// A team has one response slot. Prefer an eligible connected human over a
+// bot even when the bot controls the regular turn. Never shorten that window.
+function responder(r:Room,p:Seat,j:Job){
+ const team=r.teams?.find(t=>t.id===p.id)
+ if(!team||!sharedResponse(j))return p
+ const members=availableMembers(r,team)
+ if(!members.length)return p
+ const kind=reactionKind(j)
+ const willing=members.filter(m=>j.type==='watch'||m.prefs?.rules[kind]!=='never')
+ const human=willing.find(m=>!bot(m)&&m.prefs?.rules[kind]==='always')??willing.find(m=>!bot(m))
+ return actorFor(r,team,(human??willing[0]??members[0]).id)
+}
 // Save the private set of responders once per play or counter. Passing cannot
 // change another player's deadline, and clients never see who was asked.
 function openResponses(r:Room,j:Job,now:number){
  j.eligible=[];j.auto={}
- const kind=(j.n?'nope':j.enhanced?j.k:j.seq?.length===2?'two':j.seq?.length===3?'three':j.k) as ReactionType
- for(const q of actors(r)){
+ const kind=reactionKind(j)
+ for(const actor of actors(r)){
+   const q=responder(r,actor,j)
    if(q.id===j.to||(!r.revive&&q.dead))continue
    const mode=q.prefs?.rules[kind]
    if(mode==='never')continue
@@ -740,7 +769,7 @@ function openResponses(r:Room,j:Job,now:number){
 function responders(r:Room,j:Job){
  const except=j.type==='block'?j.to:j.who
  return actors(r).filter(q=>q.id!==except&&(r.revive||!q.dead)&&!j.pass?.includes(q.id)&&
-   (j.eligible?j.eligible.includes(q.id):reactionChoices(r,q,j).length>0))
+   (j.eligible?j.eligible.includes(q.id):reactionChoices(r,q,j).length>0)).map(p=>responder(r,p,j))
 }
 function option(v:string,label:string,card?:Key):Option{return {v,label,card}}
 // Older rooms store rendered action names in the log and pending Nope window.
@@ -763,7 +792,8 @@ function prompt(r:Room,p:Seat):Prompt|null{
  const make=(name:string,desc:string,options:Option[]=[],list?:Key[]):Prompt=>({kind:j.type,title:name,desc,options,cards:list,until:j.until||r.time+turnMs})
  const people=(a:Seat[])=>a.map(q=>({v:q.id,label:q.id===p.id?'You':q.name,dog:q.dog}))
  if(j.type==='block'||j.type==='watch'||j.type==='claim'){
-  if(!responders(r,j).includes(p))return null
+  if(!responders(r,j).some(q=>q.id===p.id))return null
+  if(j.type==='block'&&individual(p)!==p&&p.prefs?.rules[reactionKind(j)]==='never')return null
   const opts=[...reactionChoices(r,p,j),option('pass','Pass')]
   if(j.type==='claim')return make('Take over placement?',seat(r,j.who).name+' used '+label(j.k!,r.revive)+'. You can take over the secret placement before they confirm.',opts)
   if(j.type==='watch')return make('Watch the placement?',seat(r,j.who).name+' used a '+label('zombie',r.revive)+'.'+(p.cursed?' Try a random card. A miss costs that card.':''),opts)
@@ -836,7 +866,7 @@ function prompt(r:Room,p:Seat):Prompt|null{
 }
 function shareWith(r:Room,p:Seat){
  const players=actors(r),n=players.length
- return r.revive?players[(players.indexOf(p)+r.direction+n)%n]:seat(r,next(r))
+ return r.revive?players[(players.findIndex(q=>q.id===p.id)+r.direction+n)%n]:seat(r,next(r))
 }
 function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  const j=r.queue[0], choice=prompt(r,p)
@@ -864,7 +894,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
      cue(r,p.id,'discard','play',k)
      const action=(k==='clone'?'Clone as ':'')+title('takeOver')
      log(r,p.name+' played '+action+'.',k)
-     push(r,job('block',p.id,{k:'takeOver',n:0,to:p.id,pass:[],v:action,seq:[k],aim:j.who,until:Math.max(j.until!+1,now+r.reaction*1000)}))
+     push(r,job('block',p.id,{k:'takeOver',n:0,to:p.id,pass:[],v:action,seq:[k],aim:j.who,until:Math.max(j.until!+1,now+r.reaction*1000),...assigned(p)}))
      return
    }
    const key=j.type==='block'?'nope':'watch'
@@ -884,7 +914,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
      const action=k==='clone'?'Clone as Clairvoyance NOW':'Clairvoyance NOW'
      log(r,p.name+' used '+action+'.',k)
      j.until=undefined
-     push(r,job('block',p.id,{k:'watch',n:0,to:p.id,pass:[],v:action,seq:[k]}))
+     push(r,job('block',p.id,{k:'watch',n:0,to:p.id,pass:[],v:action,seq:[k],...assigned(p)}))
    }
    return
  }
@@ -983,8 +1013,8 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    const deadPup=seat(r,v);deadPup.dead=false;delete deadPup.outTurn
    cue(r,p.id,v,'revive','zombie')
    log(r,p.name+' revived '+deadPup.name+'!','zombie')
-   if(deadPup.cause==='bark')push(r,...[1,2].map(n=>job('insert',p.id,{k:'bark',n,seen:j.seen})))
-   else if(deadPup.cause&&deadPup.cause!=='devil')push(r,job('insert',p.id,{k:deadPup.cause,seen:j.seen}))
+   if(deadPup.cause==='bark')push(r,...[1,2].map(n=>job('insert',p.id,{k:'bark',n,seen:j.seen,...assigned(p)})))
+   else if(deadPup.cause&&deadPup.cause!=='devil')push(r,job('insert',p.id,{k:deadPup.cause,seen:j.seen,...assigned(p)}))
    deadPup.cause=null
    // Return the original hazards even if the revived player dies again.
    checkRevival(r,deadPup);break
@@ -1044,8 +1074,8 @@ function drain(r:Room,now:number){
  for(const note of r.log){
    if(note.revealUntil===0)note.revealUntil=now+revealMs+botPaces[0].poll
  }
- if(r.shuffles)r.shuffles=r.shuffles.filter(({who,cardId,kind,plusId})=>{
-   const owner=seat(r,who)
+ if(r.shuffles)r.shuffles=r.shuffles.filter(({who,controller,cardId,kind,plusId})=>{
+   const owner=seat(r,who,controller)
    return !owner.cursed&&!bot(owner)&&(!owner.dead||r.revive)&&nowSlot(owner,cardId,kind)>=0&&
     (!plusId||!!plusEffects[kind??'now']&&nowSlot(owner,plusId,'plusPlus')>=0)
  })
@@ -1055,7 +1085,7 @@ function drain(r:Room,now:number){
      if(seat(r,r.active).dead){advance(r,true);continue}
      const next=r.shuffles?.shift()
      if(!next)return
-     const owner=seat(r,next.who),slot=nowSlot(owner,next.cardId,next.kind)
+     const owner=acting(r,next),slot=nowSlot(owner,next.cardId,next.kind)
      // Never redirect a queued gift if its recipient was revived.
      if(next.kind==='feed'&&!actors(r).some(q=>q.id===next.target&&q.dead))continue
      const plus=next.plusId?nowSlot(owner,next.plusId,'plusPlus'):-1
@@ -1064,7 +1094,7 @@ function drain(r:Room,now:number){
      continue
    }
    if(obsolete(r,j)){r.queue.shift();continue}
-   const p=seat(r,j.who)
+   const p=acting(r,j)
    switch(j.type){
     case 'block':case 'watch':case 'claim':{
      j.until??=now+r.reaction*1000
@@ -1209,7 +1239,11 @@ function botTurn(r:Room,p:Seat){
  // Only make off-turn bot moves at a bot's ordinary decision time.
  // A human's turn or confirmed NOW play always has priority.
  if(r.revive){
-   const helper=dead(r).find(q=>bot(q)&&!q.cursed&&has(q,'feed')&&legal(r,q,'feed'))
+   const helper=dead(r).find(q=>{
+    if(!bot(q)||q.cursed||!has(q,'feed')||!legal(r,q,'feed'))return false
+    const t=r.teams?.find(t=>t.id===q.id)
+    return !t||!availableMembers(r,t).some(m=>!bot(m))
+   })
    if(helper)return botPlay(r,helper,helper.hand.findIndex(c=>c.k==='feed'),helper.id)
  }
  if(canBark(r,p)){playBark(r,p);return}
@@ -1282,6 +1316,8 @@ function botTurn(r:Room,p:Seat){
 export function shiftClocks(r:Room,ms:number){
  if(ms<=0)return
  r.time+=ms
+ if(r.teamTurnAt!==undefined)r.teamTurnAt+=ms
+ for(const t of r.teams??[])if(t.botSince!==undefined)t.botSince+=ms
  for(const note of r.log)if(note.revealUntil)note.revealUntil+=ms
  for(const j of r.queue){
   if(j.until!==undefined)j.until+=ms
@@ -1290,19 +1326,30 @@ export function shiftClocks(r:Room,ms:number){
 }
 // Human choices and automatic passes keep their own deadlines. This gate
 // applies only to AI work, including a bot answering a pending prompt.
-function botReady(r:Room,now:number,kind:'move'|'response',humanResponding=false){
+function botAge(r:Room,p:Seat,now:number){
+ const since=r.teams?.find(t=>t.id===p.id)?.botSince
+ return now-Math.max(r.time,since??r.time)
+}
+function botReady(r:Room,p:Seat,now:number,kind:'move'|'response',humanResponding=false){
  if(r.log.some(note=>(note.revealUntil??0)>now)&&r.players.some(p=>!bot(p)))return false
  // A queued NOW play can interrupt at any speed. Only a live human response needs the normal delay.
  const pace=humanResponding?botPaces[0]:botPace(r)
- return now-r.time>=pace[kind]
+ return botAge(r,p,now)>=pace[kind]
+}
+// The move clock drives bot pace and timed prompts. The team's turn clock
+// survives reactions and changes of controller within the same owed turn.
+function recordMove(r:Room,now:number){
+ measure(r,now)
+ r.time=now
+ r.step++
+ if(r.teams?.some(t=>t.id===r.active))r.teamTurnAt??=now
 }
 // Progress is clocked by room polls. A compare-and-swap in the storage layer
 // allows only one client to advance a bot or time out the same decision.
 export function tick(r:Room,now:number){
  checkRoomEnabled(r)
  if(r.phase!=='play'||r.pausedAt!=null)return false
- const j=r.queue[0],age=now-r.time
- const overdue=age>=6000
+ const j=r.queue[0],age=now-(j?r.time:r.teamTurnAt??r.time)
  if(j&&obsolete(r,j)||!j&&seat(r,r.active).dead){
    // Let drain release invalid decisions even at an untimed table.
  }else if(j&&(j.type==='block'||j.type==='watch'||j.type==='claim')){
@@ -1314,7 +1361,8 @@ export function tick(r:Room,now:number){
       const q=waits.find(bot)
       if(!q&&waits.length)return false
       if(q){
-       if(!botReady(r,now,'response',waits.some(player=>!bot(player))))return false
+       if(!botReady(r,q,now,'response',waits.some(player=>!bot(player))))return false
+       const overdue=botAge(r,q,now)>=6000
        const nope=!overdue&&j.type==='block'&&shouldBlock(r,q,j)
        const v=j.type==='claim'?reactionChoices(r,q,j)[0].v:q.cursed?(nope||j.type==='watch'&&rand(5)===0?'blind':'pass'):j.type==='watch'?'watch':nope?'nope':'pass'
        respond(r,q,overdue?'pass':v,[],now)
@@ -1322,9 +1370,9 @@ export function tick(r:Room,now:number){
     }
    }
  }else{
-   const p=seat(r,j?.who||r.active)
-   if(bot(p)?!botReady(r,now,'move'):r.untimed||age<turnMs)return false
-   if(bot(p)&&overdue){
+   const p=j?acting(r,j):seat(r,r.active)
+   if(bot(p)?!botReady(r,p,now,'move'):r.untimed||age<turnMs)return false
+   if(bot(p)&&botAge(r,p,now)>=6000){
     // Bypass strategy after a stalled bot poll. Use only legal choices and
     // leave reveal, pause and human clocks alone.
     if(!j)draw(r,p)
@@ -1345,7 +1393,7 @@ export function tick(r:Room,now:number){
  }
  drain(r,now)
  if(r.teams)checkHandIds(r,true)
- boundEvents(r);measure(r,now);r.time=now;r.step++;return true
+ boundEvents(r);recordMove(r,now);return true
 }
 // One host command per change, including bulk selection. Recompute eligibility
 // from the current seats. Never accept a list or copy counts from a client.
@@ -1369,6 +1417,14 @@ function configureExtras(r:Room,c:Command){
   else excluded.add(id)
  }
  r.extraPuppies={enabled:true,excluded:[...excluded]}
+}
+// The ordinary play route also accepts a physical NOW or a boosted NOW.
+// An inactive teammate cannot use that route for a combo or an imitation.
+function directNow(p:Seat,c:Command){
+ if(c.action!=='play'||!Array.isArray(c.slots)||c.slots.length>2)return false
+ const keys=c.slots.map(i=>p.hand[i]?.k)
+ const k=keys.length===1?keys[0]:enhancedCard(keys)
+ return !!k&&isQueuedAction(k)
 }
 export function apply(r:Room,guest:string,c:Command,now:number){
  checkRoomEnabled(r)
@@ -1412,7 +1468,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      // inherits the turn but never earns results for the previous player.
      out.bot=true;out.away=true;out.guest='bot-'+id()
      delete out.prefs;delete out.layout
-     r.shuffles=r.shuffles?.filter(x=>x.who!==out.id)
+     r.shuffles=r.shuffles?.filter(x=>x.who!==out.id&&x.controller!==out.id)
      log(r,out.name+' left the table.')
    }
    if(out.id===r.host)r.host=r.players.find(q=>!bot(q))?.id||''
@@ -1424,7 +1480,8 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    if(c.action==='botSpeed'){
      // A bot can move in transit. Bind the tap to this round and the
      // displayed tier without extending a turn or a human response timer.
-     check(c.match===r.match&&canChangeSpeed(r,member.id),'Bot speed is unavailable now.')
+     const roster=r.teams?{...r,players:r.players.map(q=>({...q,dead:entityFor(r,q).dead}))}:r
+     check(c.match===r.match&&canChangeSpeed(roster,member.id),'Bot speed is unavailable now.')
      const tier=r.botTier??0
      if(c.v==='+'||c.v==='-'){
        check(c.botTier===tier,'Bot speed changed. Try again.')
@@ -1436,12 +1493,16 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      return
    }
    const owner=entityFor(r,member)
+   const p=actorFor(r,owner,member.id)
+   const nowCommand=['shuffleNow','alterNow','feedNow','cancelNow','cancelShuffle'].includes(c.action)
+   let nowOnly=false
    if('members' in owner){
      const access=accessFor(r,guest)
      check(access,'Join this room first.')
-     check((access.pending?.controller??owner.activeMember)===member.id,'Another teammate controls this action.')
+     nowOnly=(access.pending?.controller??owner.activeMember)!==member.id
+     if(nowOnly)check(nowCommand||c.action==='choose'&&sharedResponse(r.queue[0])||
+       c.action==='blind'||directNow(p,c),'Another teammate controls this action.')
    }
-   const p=actorFor(r,owner)
    if(c.action==='arrange'){
      check(!p.cursed&&c.match===r.match,'You can only arrange your visible hand in this round.')
      const ids=c.layout
@@ -1456,10 +1517,10 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    }
    // A precise card and round ID survive bot steps. Never accept an old slot
    // or grant this exception to a combo, Clone, God Dog or other action.
-   if(c.action==='shuffleNow'||c.action==='alterNow'||c.action==='feedNow'||c.action==='cancelNow'||c.action==='cancelShuffle'){
+   if(nowCommand){
      check(!p.cursed,'You must play blind while cursed.')
      check(c.match===r.match&&typeof c.cardId==='string'&&!!c.cardId,'Select a NOW card in this round.')
-     const queued=r.shuffles?.find(x=>x.who===p.id)
+     const queued=queuedFor(r,member)
      if(c.action==='cancelShuffle'||c.action==='cancelNow'){
        check(queued?.cardId===c.cardId,'That play is no longer queued.')
        r.shuffles=r.shuffles!.filter(x=>x!==queued)
@@ -1473,18 +1534,19 @@ export function apply(r:Room,guest:string,c:Command,now:number){
        check(!!c.plusId&&!!plusEffects[kind]&&c.plusId!==c.cardId&&nowSlot(p,c.plusId,'plusPlus')>=0,'Choose a compatible Plus Plus in your hand.')
        check((kind==='feed'||!c.target)&&usable(r,p,kind),'That combination is unavailable.')
      }
-     const target=kind==='feed'?c.target:undefined
+     const target=kind==='feed'?targetOwner(r,c.target):undefined
      if(kind==='feed')check(r.revive&&actors(r).some(q=>q.id===target&&q.dead),'Choose a dead player.')
      if(queued?.cardId===c.cardId&&queued.target===target&&queued.plusId===c.plusId)return
      check(!queued,'You already have a NOW play queued.')
+     if('members' in owner)check(!r.shuffles?.some(q=>q.who===p.id&&
+       (q.cardId===c.cardId||c.plusId!==undefined&&q.plusId===c.plusId)),'That card is already queued.')
      r.shuffles??=[]
-     r.shuffles.push({who:p.id,cardId:c.cardId,kind,target,plusId:c.plusId})
+     r.shuffles.push({who:p.id,cardId:c.cardId,kind,target,plusId:c.plusId,...assigned(p)})
      // Private queue changes must not restart anyone’s timer or decision.
      if(r.queue.length)return
      drain(r,now)
      if(r.teams)checkHandIds(r,true)
-     measure(r,now)
-     r.step++;r.time=now
+     recordMove(r,now)
      return
    }
    const pending=r.queue[0]
@@ -1498,8 +1560,8 @@ export function apply(r:Room,guest:string,c:Command,now:number){
     respond(r,p,c.v??'',c.order,now)
    }else if(c.action==='play'){
     check(!p.cursed,'You must play blind while cursed.')
-    play(r,p,c.slots||[],c.v,c.target)
-   }else if(c.action==='blind')blindPlay(r,p)
+    play(r,p,c.slots||[],c.v,targetOwner(r,c.target))
+   }else if(c.action==='blind')blindPlay(r,p,nowOnly)
    else if(c.action==='bark'){check(canBark(r,p),'No pair of face-up puppies is ready.');playBark(r,p)}
    else {
     check(c.action==='draw'&&p.id===r.active&&!p.dead,'Wait for your turn.')
@@ -1537,51 +1599,52 @@ export function apply(r:Room,guest:string,c:Command,now:number){
     default:throw new Invalid('Unknown action.')
    }
  }
- measure(r,now);r.step++;r.time=now
+ recordMove(r,now)
 }
 export function view(r:Room,guest:string|null,now:number):View{
  checkRoomEnabled(r)
  const member=guest===null?{...r.players[0],id:'',hand:[],layout:undefined,cursed:false}:r.players.find(x=>x.guest===guest&&!x.away)
  check(member,'Join this room first.')
- const owner=entityFor(r,member),p=actorFor(r,owner)
+ const owner=entityFor(r,member),p=actorFor(r,owner,member.id)
  const j=r.queue[0]
  const controls=!('members' in owner)||member.id===(j?.who===owner.id&&j.controller||owner.activeMember)
  // Only listed fields are public. Adding a private property to Room or Seat
  // must never make it visible to another player.
- const {shuffles,deck,discard,log,steals}=r
+ const {deck,discard,log,steals}=r
  const players=actors(r)
  const table:Table={
   code:r.code,palette:r.palette??paletteFor(r.code),host:r.host,phase:r.phase,match:r.match,step:r.step,round:r.round,pausedAt:r.pausedAt,
   first:r.first,active:displaySeat(r,r.active),direction:r.direction,debt:r.debt,attacked:r.attacked,
-  turn:r.turn,winner:displaySeat(r,r.winner),time:r.time,chain:r.chain,cues:r.cues,botTier:r.botTier,
+  turn:r.turn,winner:displaySeat(r,r.winner),time:r.teamTurnAt??r.time,chain:r.chain,cues:r.cues,botTier:r.botTier,
   balanced:r.balanced,deckVersion:r.deckVersion,packs:r.packs,full:r.full,quick:r.quick,
   extraPuppies:r.phase==='lobby'||(r.deckVersion??0)>=12?r.extraPuppies:undefined,
   revive:r.revive,curse:r.curse,meter:r.meter,combos:r.combos,untimed:r.untimed,reaction:r.reaction
  }
- const focus=displaySeat(r,j?.who||r.active)
+ const focus=j?.controller??displaySeat(r,j?.who||r.active)
  let waiting=''
- if(j)waiting=j.type==='block'?'Waiting for Nopes…':j.type==='watch'?'Clairvoyance window…':j.type==='claim'?'Defuse reaction…':seat(r,j.who).name+' is deciding…'
+ if(j)waiting=j.type==='block'?'Waiting for Nopes…':j.type==='watch'?'Clairvoyance window…':j.type==='claim'?'Defuse reaction…':acting(r,j).name+' is deciding…'
  const up=deck[0]==='up'
  const revealed=r.choices.includes('flip4')||r.exposed?.length?deck.flatMap((k,at)=>faceUp(r,at)?[{at,k}]:[]):undefined
  const visibleTop=revealed?.[0]?.at===0?revealed[0].k:undefined
- const possible=deck.filter(k=>k==='boom'||k==='up').length+players.filter(q=>q!==p&&has(q,'boom')&&!q.hand.some(c=>c.k==='boom'&&c.mark)).length
+ const possible=deck.filter(k=>k==='boom'||k==='up').length+players.filter(q=>q.id!==p.id&&has(q,'boom')&&!q.hand.some(c=>c.k==='boom'&&c.mark)).length
  const unknown=r.packs.includes('streak')&&r.turn>1&&!has(p,'streak')&&!players.some(q=>q.hand.some(c=>c.k==='boom'&&c.mark))
  const percent=(v:number)=>Math.max(0,Math.min(100,Math.round(100*v/(deck.length||1))))
  const a=percent(possible-Number(unknown)),b=percent(possible)
  const risk=up||visibleTop==='boom'?'100%':visibleTop?'0%':(a===b?b:a+'–'+b)+'%'
- const pending=j?.type==='block'?{who:displaySeat(r,j.who),target:j.aim&&displaySeat(r,j.aim),
+ const pending=j?.type==='block'?{who:focus,target:j.aim&&displaySeat(r,j.aim),
   ...(j.twins?.[1]&&{secondTarget:j.twins[1]}),name:displayCards(j.v),cards:j.seq||[],n:j.n||0,
   last:j.n&&j.to?displaySeat(r,j.to):undefined,until:j.until!}:undefined
  const showTwins=twinsEnabled&&controls&&!p.cursed&&has(p,'twins')&&legal(r,p,'twins')
- return {...table,revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
+ const order=r.teams?{turnSeats:players.map(q=>r.players.indexOf(individual(q)))}:{}
+ return {...table,...order,revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
    const q=actorFor(r,entityFor(r,person)),{hand,cause}=q
    return {id:person.id,name:person.name,dog:person.dog,bot:person.bot,away:person.away,dead:q.dead,wins:person.wins,draws:person.draws,
    saves:person.saves,played:person.played,cursed:q.cursed,curseUntilDraw:q.curseUntilDraw,outTurn:q.outTurn,
    barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:q.claim,barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
   }),
   ...(showTwins?{twinsBoost:twinsTargets(r,p.id,true).length>0,twinsDiscard:live(r).length===2}:{}),
-  now,me:member.id,layout:p.cursed?undefined:p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:shuffles?.find(x=>x.who===p.id)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
+  now,me:member.id,layout:p.cursed?undefined:p.layout,hand:p.cursed?[]:p.hand,queuedShuffle:p.cursed?undefined:queuedFor(r,member)?.cardId,top:top(r)||null,pile:deck.length,up:deck[0]==='up',discard:discard.length,godFree:wild(r),
   steals:steals?.filter(s=>s.by===p.id||s.from===p.id)??[],
-  log:log.filter(e=>!e.for||e.for===p.id||e.for===member.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text:displayCards(text),key,revealUntil,placement}),prompt:guest!==null&&controls&&r.pausedAt==null?prompt(r,p):null,waiting,focus,
-  legal:p.cursed?[]:p.hand.map(c=>controls&&r.pausedAt==null&&legal(r,p,c.k)),choices:controls&&!p.cursed&&has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
+  log:log.filter(e=>!e.for||e.for===p.id||e.for===member.id).map(({marked,seq,text,key,revealUntil,placement})=>p.cursed&&marked===p.id?{seq,text:'One of your cards was marked.',key:'mark'}:{seq,text:displayCards(text),key,revealUntil,placement}),prompt:guest!==null&&(controls||sharedResponse(j))&&r.pausedAt==null?prompt(r,p):null,waiting,focus,
+  legal:p.cursed?[]:p.hand.map(c=>(controls||isQueuedAction(c.k))&&r.pausedAt==null&&legal(r,p,c.k)),choices:controls&&!p.cursed&&has(p,'god')?godOptions(r,p):[],history:discard.slice(-40).reverse()}
 }

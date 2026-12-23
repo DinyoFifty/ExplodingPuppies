@@ -1,5 +1,5 @@
 import type {GameDatabase} from './database.ts'
-import {entityFor} from './entities.ts'
+import {displaySeat,entityFor,queuedFor,setTeamAvailability} from './entities.ts'
 import {inventory,assertInventory,checkHandIds,boundEvents} from './integrity.ts'
 import {digest} from './limits.ts'
 import {decodeOptions,options} from './preferences.ts'
@@ -196,6 +196,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    if(c.action!=='join'&&(!member||member.away&&!covered||member.removed))return send({error:'This browser has no active seat in this room.'},403)
    if(member&&(!ownsLease(peer,c)||!peer&&r.leaseCounter&&!c.tabId))return stale()
+   let repeatClaim=false
    if(claiming){
     // An invite or display name never identifies a seat. Authenticate before
     // touching clocks or grace, and repeat these checks on every CAS retry.
@@ -212,15 +213,16 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     }
     // An acknowledgement can disappear during a handoff. A duplicate from
     // the winning tab gets its full snapshot without another write or turn.
-    if(member&&peer?.resumeToken&&peer.tab===c.tabId&&peer.seq===(c.visibilitySeq??0)&&
-       !waking&&connected(state,member,now))return send(playerView(r,guest,state,now,row.version,true))
+    repeatClaim=!!(member&&peer?.resumeToken&&peer.tab===c.tabId&&peer.seq===(c.visibilitySeq??0)&&
+       !waking&&connected(state,member,now))
     if(member&&covered){member.away=false;r.step++}
    }
    if(member&&peer&&peer.tab===c.tabId&&(c.visibilitySeq??0)<peer.seq)return send({ignored:true})
    // A monotonically increasing action number belongs to one seat lease.
    // Check after ownership, on every CAS retry, before timers or side effects.
    const numbered=c.actionSeq!=null
-   if(member&&peer?.tab&&['play','draw','choose','blind','bark'].includes(c.action)){
+   const decision=['play','draw','choose','blind','bark'].includes(c.action)
+   if(member&&peer?.tab&&(decision||r.teams&&['shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle'].includes(c.action))){
     check(numbered,'Missing action number.')
    }
    if(numbered){
@@ -229,15 +231,24 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    const disconnect=c.action==='disconnect'
    if(disconnect&&(!peer||peer.hidden))return send({disconnected:true})
+   const freeze=waking&&r.phase==='play'&&r.pausedAt==null&&!disconnect
+   // Adjust existing clocks before assigning a fresh bot response time.
+   if(freeze)shiftClocks(r,now-(state.sleep??row.touched))
+   // Include the authenticated caller before touch. Recheck after a possible
+   // merger, pause or leave. Resume shifts the frozen bot clock exactly once.
+   const refreshTeams=(beforeTouch:boolean)=>!!r.teams&&setTeamAvailability(r,p=>
+    beforeTouch&&p===member?!disconnect&&!leaving:p.bot||connected(state,p,now),r.pausedAt??now)
+   const deciding=()=>r.queue[0]?.controller??displaySeat(r,r.queue[0]?.who??r.active)
+   const previousController=r.teams&&deciding()
+   const handoff=refreshTeams(true)
+   const controllerChanged=handoff&&previousController!==deciding()
+   if(repeatClaim&&!handoff)return send(playerView(r,guest,state,now,row.version,true))
    const owner=member&&entityFor(r,member)
    const legacy=owner?.hand.some(card=>!card.id)
    const repaired=uniquePups(r)
    if(repaired)r.step++
    const before=r.phase,previousHost=r.host
-   const running=r.phase==='play'&&r.pausedAt==null
    const previousAbsence=state.absent
-   const freeze=waking&&running&&!disconnect
-   if(freeze)shiftClocks(r,now-(state.sleep??row.touched))
    const startSleep=state.sleep
    if(freeze)delete state.sleep
    const heartbeat=r.queue[0]?.until!=null?1000:2500
@@ -245,7 +256,11 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    // A confirmed NOW card gets the gap before the next bot move, even
    // if the bot became due in transit. apply validates the exact held card.
    const expected=before==='play'?inventory(r):undefined
-   const advanced=['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
+   // A request that first reveals a lost connection cannot inherit permission
+   // to decide for the team. Return the new snapshot before accepting a move.
+   const staleMove=controllerChanged&&decision&&deciding()===member?.id&&
+    !(c.action==='choose'&&['block','watch','claim'].includes(r.queue[0]?.type))
+   const advanced=staleMove||!controllerChanged&&['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
    if(!advanced&&!disconnect&&c.action!=='view')apply(r,guest,c,now)
    const seat=r.players.find(q=>q.guest===guest)
    if(seat){
@@ -259,13 +274,14 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
     if(next)r.host=next.id
     delete state.absent
    }
+   const reassigned=refreshTeams(false)||handoff
    const transferred=updateHost(r,state,now,waking)
-   if(transferred||freeze||legacy)r.step++
+   if(reassigned||transferred||freeze||legacy)r.step++
    const enrolling=c.action==='view'&&c.reclaim&&!peer?.resumeToken&&r.phase!=='end'
-   if(c.action==='view'&&!enrolling&&!advanced&&!waking&&!legacy&&!repaired&&!transferred&&
+   if(c.action==='view'&&!enrolling&&!advanced&&!waking&&!legacy&&!repaired&&!transferred&&!reassigned&&
       peer&&!peer.hidden&&peer.seq===(c.visibilitySeq??0)&&now-peer.at<heartbeat&&
       state.absent===previousAbsence){
-    const queued=r.shuffles?.find(x=>x.who===owner!.id)?.cardId
+    const queued=queuedFor(r,member!)?.cardId
     return send((c.version==null||c.version===row.version)&&c.step===r.step&&(c.botTier??0)===(r.botTier??0)&&c.queuedShuffle===queued?
      {same:true,now,version:row.version,leaseEpoch:peer.epoch}:playerView(r,guest,state,now,row.version))
    }
@@ -281,7 +297,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(expected)assertInventory(r,expected)
    const stamp=id()
    const at=Math.max(now,row.touched)
-   const heartbeatOnly=(c.action==='view'||disconnect)&&!advanced&&!freeze&&!repaired&&!legacy&&!transferred&&row.checkpoint!=null
+   const heartbeatOnly=(c.action==='view'||disconnect)&&!advanced&&!freeze&&!repaired&&!legacy&&!transferred&&!reassigned&&row.checkpoint!=null
    const data=heartbeatOnly?'':serializeRoom(r)
    const writes=[heartbeatOnly?
     db.prepare('UPDATE rooms SET version=version+1,stamp=?,touched=?,expires_at=?,presence=? WHERE code=? AND stamp=?')

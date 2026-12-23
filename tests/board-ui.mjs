@@ -309,6 +309,16 @@ test('Turn context follows direction, skips eliminated seats and includes curren
   }
  }
 })
+test('The turn strip follows team positions after the active teammate changes',()=>{
+ const players=[{...human,dead:false},...bots,{...human,dead:false,id:'c',name:'Rex'}]
+ const prompt={kind:'peek',title:'Look',desc:'Test',options:[],cards:['attack','skip','now']}
+ for(const [direction,next] of [[1,'Scout'],[-1,'Bean']]){
+  const html=board({players,active:'c',turnSeats:[3,1,2],direction,prompt})
+  const strip=html.split('class="turnStrip"')[1].split('</div>')[0]
+  assert(strip.includes('Now <strong>Rex</strong>'))
+  assert(strip.includes('Next <strong>'+next+'</strong>'))
+ }
+})
 test('History shows newest server event IDs first even for identical text and a rolling log',()=>{
  const log=[31,29,28].map(seq=>({seq,text:'Same move'}))
  for(const list of [log,[{seq:35,text:'Same move'},...log.slice(0,2)]]){

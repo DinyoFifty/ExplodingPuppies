@@ -76,7 +76,7 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
 // No guest credentials, profiles, connection leases or personal statistics
 // belong in a team's saved state.
 const teamFields=new Set<string>([
- 'id','members','activeMember','rotationIndex','hand','layout','layoutVersion','protection',
+ 'id','members','activeMember','rotationIndex','botSince','hand','layout','layoutVersion','protection',
  'dead','cause','outTurn','cursed','curseUntilDraw','barking','extraBarking','hipBat','claim','inheritedClaims'
 ] satisfies (keyof Team)[])
 function validSharedHand(t:Team,card:typeof registered){
@@ -95,7 +95,7 @@ function validTeams(r:Room,seats:Set<string>,card:typeof registered){
   if(Object.keys(t).some(key=>!teamFields.has(key))||typeof t.id!=='string'||!t.id||seats.has(t.id)||ids.has(t.id)||!Array.isArray(t.members)||
     ![2,3].includes(t.members.length)||!t.members.every(id=>remaining.delete(id))||
     !t.members.includes(t.activeMember)||!Number.isSafeInteger(t.rotationIndex)||
-    t.rotationIndex<0||t.rotationIndex>=t.members.length)return false
+    t.rotationIndex<0||t.rotationIndex>=t.members.length||t.botSince!==undefined&&!Number.isFinite(t.botSince))return false
   ids.add(t.id)
   if(!validSharedHand(t,card)||typeof t.dead!=='boolean'||t.cause!==null&&!card(t.cause)||
     [t.cursed,t.curseUntilDraw,t.barking,t.extraBarking].some(x=>x!==undefined&&typeof x!=='boolean')||
@@ -113,6 +113,8 @@ function validOwnership(r:Room){
  if(seats.size!==r.players.length||new Set(r.players.map(p=>p.guest)).size!==r.players.length||
    !seats.has(r.host)||!r.players.some(p=>p.id===r.host&&!p.bot&&!p.away))return false
  if(r.teams!==undefined&&!validTeams(r,seats,card))return false
+ if(r.teamTurnAt!==undefined&&(!Number.isFinite(r.teamTurnAt)||r.teamTurnAt>r.time||
+    !r.teams?.some(t=>t.id===r.active)))return false
  const players=entities(r)
  const owners=r.teams?new Set(players.map(p=>p.id)):seats
  if((r.retiredBoom!==undefined||r.teams&&(r.deckVersion??0)>=13)&&r.retiredBoom!==seats.size-owners.size)return false

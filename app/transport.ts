@@ -182,6 +182,9 @@ export function validView(v:View){
     new Set(rows.map(p=>p.id)).size!==rows.length||
     !v.spectator&&!rows.some(p=>p.id===v.me)||
     v.phase==='play'&&!rows.some(p=>p.id===v.active))return false
+ if(v.turnSeats!==undefined&&(!Array.isArray(v.turnSeats)||!v.turnSeats.length||
+    !v.turnSeats.every(i=>count(i)&&i<rows.length)||new Set(v.turnSeats).size!==v.turnSeats.length||
+    v.phase==='play'&&!v.turnSeats.some(i=>rows[i].id===v.active)))return false
  if(v.revealed!=null&&(!Array.isArray(v.revealed)||v.revealed.length>v.pile||
     !v.revealed.every((x,i)=>x&&count(x.at)&&x.at<v.pile&&card(x.k)&&(!i||x.at>v.revealed![i-1].at))))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||

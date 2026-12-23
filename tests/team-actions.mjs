@@ -1,0 +1,275 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {game,checkRecovery} from './team-fixture.mjs'
+
+const {tick}=await import('../game/engine.ts')
+const {setTeamAvailability}=await import('../game/entities.ts')
+const {botPaces,turnMs}=await import('../game/model.ts')
+
+function pair(keys=[],n=4,bark=false){
+ const g=game(n,true,bark)
+ g.give(0,'twins',...keys)
+ g.play(0,[0],g.id(1))
+ return g
+}
+function draw({act,r,take},i){
+ r.deck.unshift(take(r.deck.find(k=>k.startsWith('dog'))))
+ act(i,'draw')
+}
+function botLeader(g){
+ g.r.host=g.id(2)
+ g.r.players[0].bot=true
+ g.r.untimed=true
+ g.r.botTier=3
+}
+
+test('Only the first teammate can answer each Nope window, including a counter and a late pass',()=>{
+ for(const answer of ['nope','pass']){
+  const g=pair(['nope','nope']),{r,show,give,act,reject,id,play,choose,reload}=g
+  draw(g,0)
+  give(2,'attack','nope')
+  give(3,'nope')
+  play(2)
+  const {until:window}=show(0).prompt,step=r.step
+  assert.equal(show(1).prompt.until,window)
+  assert.equal(r.queue[0].eligible.filter(x=>x===r.teams[0].id).length,1)
+  act(0,'choose',{v:answer,window,step})
+  reject(()=>act(1,'choose',{v:'nope',window,step}))
+  assert.equal(show(1).prompt,null)
+  if(answer==='nope'){
+   assert.equal(r.players[0].played,2)
+   assert.equal(r.teams[0].hand.filter(c=>c.k==='nope').length,1)
+   choose(2,'nope')
+   assert(show(0).prompt.until>window)
+   reject(()=>act(1,'choose',{v:'pass',window,step}))
+   choose(1,'nope')
+   assert.equal(r.players[1].played,1)
+   assert.equal(show(0).prompt,null)
+  }
+  choose(3,'pass')
+  assert.equal(r.discard.filter(k=>k==='nope').length,answer==='nope'?3:0)
+  assert.equal(r.active,answer==='nope'?id(2):id(3))
+  reload()
+ }
+})
+
+test('Ultra never plays or passes a shared reaction over an eligible human teammate',()=>{
+ const g=pair(['nope']),{r,play,give,show,choose,id,act}=g
+ draw(g,0)
+ r.players[1].bot=true
+ r.botTier=3
+ give(2,'attack')
+ play(2)
+ assert.equal(show(0).prompt.kind,'block')
+ assert.equal(tick(r,r.time+botPaces[3].response),false)
+ assert.equal(tick(r,r.queue[0].until-1),false)
+ choose(0,'nope')
+ assert.equal(r.active,id(2))
+ assert.equal(r.teams[0].activeMember,id(1))
+ // An inactive host can still set speed, but being the controller never grants a crown.
+ act(0,'botSpeed',{v:'-',botTier:3,match:r.match})
+ assert.equal(r.botTier,1)
+})
+
+test('Mixed teams respect personal response settings and never opt a human out through the active member',()=>{
+ const g=pair(['nope']),{r,give,show,play,choose,reject}=g
+ draw(g,0)
+ give(2,'attack')
+ r.players[1].prefs={rules:{attack:'never'},delay:0}
+ play(2)
+ assert.equal(show(1).prompt,null)
+ assert.equal(show(0).prompt.kind,'block')
+ reject(()=>choose(1,'nope'))
+ choose(0,'nope')
+ assert.equal(r.queue.length,0)
+})
+
+test('Inactive teammates may play physical NOWs without taking normal control or spending a second copy',()=>{
+ const {r,id,show,play,act,reject,reload}=pair(['skip','clone','now','now'],6)
+ assert.deepEqual(show(1).legal,[false,false,true,true])
+ for(const slots of [[0],[1],[0,1],[2,3],[0,2]])reject(()=>play(1,slots))
+ const {step,match}=r,cardId=show(1).hand[2].id
+ act(1,'shuffleNow',{cardId,match})
+ reject(()=>act(0,'shuffleNow',{cardId,match}))
+ reject(()=>act(0,'play',{slots:[2],step}))
+ reject(()=>play(1,[1]))
+ play(1,[2])
+ assert.equal(r.discard.filter(k=>k==='now').length,2)
+ assert.equal(r.players[1].played,2)
+ assert.equal(r.players[0].played,1)
+ assert.equal(r.teams[0].activeMember,id(0))
+ assert.equal(r.turn,1)
+ reload()
+})
+
+test('An inactive teammate can play Clairvoyance NOW once and cannot take over placement',()=>{
+ const {r,id,give,act,choose,show,take,reject,reload}=pair(['watch'])
+ r.deck.unshift(take('dog5'),take('boom'))
+ give(2,'zombie')
+ act(0,'draw')
+ act(2,'draw')
+ choose(2,show(2).prompt.options.find(o=>o.card==='zombie').v)
+ assert.equal(show(0).prompt.kind,'watch')
+ assert.equal(show(1).prompt.kind,'watch')
+ choose(0,'watch')
+ assert.equal(r.players[0].played,2)
+ assert.equal(r.teams[0].activeMember,id(1))
+ assert.equal(show(2).prompt.kind,'insert')
+ reject(()=>choose(1,'watch'))
+ reject(()=>choose(0,'0'))
+ choose(2,'0')
+ assert.equal(r.active,id(3))
+ assert.equal(r.discard.filter(k=>k==='watch').length,1)
+ reload()
+})
+
+test('Feed the Dead NOW validates the recipient and allows a noncontroller to choose the target',()=>{
+ const {r,id,play,give,act,show,reject,choose,reload}=pair(['feed','skip'])
+ r.players[3].dead=true
+ give(2,'dog5')
+ const cardId=show(1).hand[0].id
+ reject(()=>act(1,'feedNow',{match:r.match,cardId,target:id(2)}))
+ play(1,[0])
+ assert.equal(show(1).prompt.kind,'target')
+ assert.equal(show(0).prompt,null)
+ reject(()=>choose(0,id(3)))
+ choose(1,id(3))
+ choose(2,'0')
+ assert.equal(r.players[3].hand[0].k,'dog5')
+ assert.equal(r.teams[0].activeMember,id(0))
+ assert.equal(r.turn,1)
+ reload()
+})
+
+test('A cursed noncontroller can try a blind NOW but cannot play a regular card for the team',()=>{
+ for(const k of ['skip','now']){
+  const {r,id,act,show,reload}=pair([k])
+  r.teams[0].cursed=true
+  assert.deepEqual(show(1).hand,[])
+  act(1,'blind')
+  assert.equal(r.discard.at(-1),k)
+  assert.equal(r.turn,1)
+  assert.equal(r.teams[0].activeMember,id(0))
+  assert.equal(r.log.some(e=>e.text.includes('draw pile was shuffled')),k==='now')
+  reload()
+ }
+})
+
+test('A queued Alter NOW follows the human who reserved it, even behind a bot and through a Nope window',()=>{
+ const {r,give,play,show,act,id,reject,choose,reload}=pair(['see','alterNow','plusPlus'],3,true)
+ play(0)
+ botLeader({r,id})
+ give(2,'nope')
+ const {match}=r,[cardId,plusId]=show(1).hand.map(c=>c.id)
+ act(1,'alterNow',{match,cardId,plusId})
+ assert.equal(show(0).queuedShuffle,undefined)
+ assert.equal(show(1).queuedShuffle,cardId)
+ reload()
+ assert(tick(r,r.time+botPaces[3].move))
+ assert.equal(show(2).prompt.kind,'block')
+ choose(2,'pass')
+ assert.equal(show(1).prompt.kind,'order')
+ assert.equal(show(1).prompt.cards.length,4)
+ assert.equal(show(0).prompt,null)
+ assert.equal(show(2).prompt,null)
+ assert.equal(show(1).active,id(0))
+ assert.equal(show(1).focus,id(1))
+ reload()
+ assert.equal(tick(r,r.time+turnMs*2),false)
+ const order=[3,1,0,2],expected=order.map(i=>r.deck[i])
+ reject(()=>act(0,'choose',{v:'',order}))
+ act(1,'choose',{v:'',order})
+ assert.deepEqual(r.deck.slice(0,4),expected)
+ assert.deepEqual(r.discard.slice(-2),['plusPlus','alterNow'])
+ assert.equal(r.teams[0].activeMember,id(0))
+ reload()
+})
+
+test('Card ID reservations and cancellation belong to one teammate, including Plus Plus',()=>{
+ const {r,play,act,show,choose,reject,reload}=pair(['see','alterNow','plusPlus','now'],3,true)
+ play(0)
+ const {match}=r,[cardId,plusId,other]=show(1).hand.map(c=>c.id)
+ const first={match,cardId,plusId}
+ act(1,'alterNow',first)
+ reject(()=>act(0,'alterNow',first))
+ reject(()=>act(0,'cancelNow',first))
+ act(0,'shuffleNow',{match,cardId:other})
+ assert.equal(r.shuffles.length,2)
+ assert.equal(show(0).queuedShuffle,other)
+ assert.equal(show(1).queuedShuffle,cardId)
+ reload()
+ act(1,'cancelNow',first)
+ choose(0,'ok')
+ assert.equal(r.discard.at(-1),'now')
+ assert.deepEqual(show(1).hand.map(c=>c.k),['alterNow','plusPlus'])
+ reload()
+})
+
+test('Human reinsertion assigned under a bot leader keeps the human deadline at all speeds',()=>{
+ for(const tier of [0,1,3])for(const untimed of [true,false]){
+  const g=pair(['zombie']),{r,id,take,act,show,choose,reload}=g
+  r.deck.unshift(take('boom'))
+  act(0,'draw')
+  r.queue[0].controller=id(1)
+  botLeader(g)
+  r.botTier=tier
+  r.untimed=untimed
+  assert.equal(tick(r,r.time+7000),false)
+  choose(1,show(1).prompt.options.find(o=>o.card==='zombie').v)
+  const deadline=show(1).prompt.until
+  assert.equal(show(1).prompt.kind,'insert')
+  reload()
+  assert.equal(tick(r,deadline-1),false)
+  assert.equal(tick(r,deadline),!untimed)
+  if(untimed)choose(1,'0')
+  assert.equal(r.active,id(2))
+  reload()
+ }
+})
+
+test('All-bot and mixed teams rotate at each configured speed without accelerating the next human',()=>{
+ for(const tier of [0,1,3])for(const allBots of [true,false]){
+  const g=pair(),{r,id,take,reload}=g
+  botLeader(g)
+  r.players[1].bot=allBots
+  r.botTier=tier
+  r.deck.unshift(take('dog4'))
+  const due=r.time+botPaces[tier].move
+  assert(!tick(r,due-1))
+  assert(tick(r,due))
+  assert.equal(r.active,id(2))
+  assert.equal(r.teams[0].activeMember,id(1))
+  draw(g,2)
+  draw(g,3)
+  r.deck.unshift(take('dog4'))
+  assert.equal(tick(r,r.time+botPaces[tier].move),allBots)
+  if(!allBots)assert.equal(tick(r,r.time+turnMs*2),false)
+  reload()
+ }
+})
+
+test('Independent teams hand off an assigned action without losing rotation, deadlines, or private state',()=>{
+ const g=game(6),{r,give,id,play,show,reload}=g
+ give(0,'twins','alter')
+ give(2,'twins')
+ play(0,[0],id(1))
+ draw(g,0)
+ play(2,[0],id(3))
+ draw(g,2)
+ draw(g,4)
+ draw(g,5)
+ play(1)
+ const before=show(1).prompt,other=structuredClone(r.teams[1])
+ const start=show(1).time
+ assert(setTeamAvailability(r,p=>p.id!==id(1)))
+ assert.equal(show(1).prompt,null)
+ assert.deepEqual(show(0).prompt,before)
+ assert.deepEqual(r.teams[1],other)
+ assert(!setTeamAvailability(r,()=>true))
+ assert.equal(show(0).time,start)
+ assert.equal(show(0).active,id(0))
+ assert.equal(show(2).prompt,null)
+ assert.equal(show(3).prompt,null)
+ reload()
+ checkRecovery(r,bad=>{bad.teamTurnAt=bad.time+1},bad=>{bad.teams[1].botSince='bad'})
+})

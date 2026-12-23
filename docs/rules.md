@@ -62,6 +62,12 @@ If a blind Nope causes a death that makes a declared merger illegal, the death s
 
 Teams cannot expand. A team that draws Twins discards it and pays one turn. With just two living players or teams, a solo player may discard Twins and continue playing.
 
+The player who played Twins goes first. Control then follows the order in which teammates were selected. One teammate handles the whole sequence of owed turns, including stacked attacks. A successful Reverse or Reverse 2x switches control immediately. If it also ends the sequence, the team switches only once. A Noped reversal leaves control unchanged.
+
+The active teammate plays, draws, chooses targets and handles defenses unless someone else owns a pending choice. Any eligible teammate can respond with Nope or play a NOW card. The first valid response counts for the team. Whoever plays Alter the Future NOW controls that arrangement. A bot waits for a human teammate’s decision at every speed.
+
+The team shares a turn clock. If the controller disconnects, an available teammate continues with the remaining time, turns and pending decisions. Rejoining does not take control away from the current teammate. Host privileges stay with the individual host under the usual host transfer rules.
+
 ## Curse of the Dog Butt
 
 The host can turn this option on before dealing. It starts off. Add one copy for 2 to 5 players or two copies for 6 to 10 without replacing other cards. Choose a living opponent who has no curse. Give them a chance to play Nope first.

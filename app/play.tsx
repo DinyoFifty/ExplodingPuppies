@@ -45,12 +45,14 @@ export function outFor(r:View,id:string){
  const turns=Math.max(0,r.turn-since)
  return turns===0?'Just out':'Out for '+turns+' turn'+(turns===1?'':'s')
 }
+const turnPlayers=(r:View)=>r.turnSeats?.map(i=>r.players[i])??r.players
 function TurnStrip({r}:{r:View}){
- const start=r.players.findIndex(p=>p.id===r.active)
- const n=r.players.length
+ const players=turnPlayers(r)
+ const start=players.findIndex(p=>p.id===r.active)
+ const n=players.length
  if(start<0)return null
- const active=r.players[start]
- const next=Array.from({length:n-1},(_,i)=>r.players[(start+(i+1)*r.direction+n)%n]).find(p=>!p.dead)
+ const active=players[start]
+ const next=Array.from({length:n-1},(_,i)=>players[(start+(i+1)*r.direction+n)%n]).find(p=>!p.dead)
  const name=(p:typeof active)=>p.id===r.me?'You':p.name
  const repeat=r.debt>1&&!active.dead
  return <div className="turnStrip">
@@ -164,7 +166,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  </Modal>
 }
 function matches(r:View,sel:number[]){
- const combo=r.active===r.me&&!r.waiting&&r.players.some(p=>p.id!==r.me&&!p.dead&&(p.count||p.tower))
+ const combo=r.active===r.me&&!r.waiting&&turnPlayers(r).some(p=>p.id!==r.me&&!p.dead&&(p.count||p.tower))
  return r.hand.map((_,i)=>i).filter(i=>{
    if(sel.includes(i))return false
    const ks=[...sel,i].map(j=>r.hand[j].k)
@@ -209,7 +211,7 @@ function NowButton({r,send,busy,cardId,plusId,done}:Props&{cardId:string;plusId?
  const modifier=plusEffects[k]?r.hand.find(c=>c.k==='plusPlus')?.id:undefined
  const paired=plusId??boost
  const missing=!!paired&&!r.hand.some(c=>c.id===paired&&c.k==='plusPlus')
- const recipients=k==='feed'?r.players.filter(p=>p.dead):[]
+ const recipients=k==='feed'?turnPlayers(r).filter(p=>p.dead):[]
  const target=recipients.length===1?recipients[0].id:recipients.find(p=>p.id===aim)?.id
  async function confirm(){
    const action=queued?'cancelNow':k==='feed'?'feedNow':k==='alterNow'?'alterNow':'shuffleNow'
@@ -281,7 +283,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
  const discardTwins=k==='twins'&&!multi&&r.twinsDiscard
  const pairBark=k==='bark'&&(me.barking||sel.length===2)
  const kind=playable&&!quickPlay?(pairBark?'bark':targetKind(effect,boosted?1:sel.length)):undefined
- const targets=kind?r.players.filter(q=>validTarget(kind,r.me,q,q.count)):[]
+ const targets=kind?turnPlayers(r).filter(q=>validTarget(kind,r.me,q,q.count)):[]
  const chosen=targets.length===1?targets[0].id:targets.find(p=>p.id===aim)?.id
  const partners=matches(r,sel)
  const dangerous=multi&&(stack.includes('boom')||(stack.includes('streak')&&r.hand.some(c=>c.k==='boom')))
