@@ -185,7 +185,11 @@ function Game(){
     show(key=>v.phase==='end'&&prev?.match===v.match&&['history','breakdown','discard'].includes(key)?key:'')
    }
    const rollover=prev?.match!==v.match||prev.turn!==v.turn||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt
-   if(rollover){audio.cancel(true);setError('')}
+   if(rollover){
+    // Let a short effect finish across ordinary turn changes, even at Ultrafast.
+    audio.cancel(true,prev?.phase==='play'&&v.phase==='play'&&prev.match===v.match&&v.pausedAt==null)
+    setError('')
+   }
    soundChange(audio,prev,v)
    paint(v,fastBot&&!claim&&prev?.match===v.match&&prev.phase===v.phase&&prev.pausedAt==null&&!prev.prompt)
    if(!v.spectator&&(claim||prev?.code!==v.code||prev.phase!==v.phase||prev.pausedAt!==v.pausedAt))rooms.current?.remember(v)

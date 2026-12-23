@@ -137,6 +137,141 @@ test('Audio follows new public cues, prioritizes decisions and skips replay on r
  assert.equal(new Set(events.map(c=>cueSound(c).join(','))).size,events.length)
 })
 
+test('Table sounds track actual saves, hidden draws, counters, boosts and team results',async t=>{
+ const {soundChange}=await tsImport('../app/effects.tsx',import.meta.url)
+ const {game:fixture}=await import('./team-fixture.mjs')
+ // A client receives immutable wire snapshots. The in-memory engine reuses arrays.
+ function game(...args){
+  const g=fixture(...args)
+  return {...g,show:i=>structuredClone(g.show(i))}
+ }
+ globalThis.document={hidden:false}
+ t.after(()=>{delete globalThis.document})
+ const heard=(before,after)=>{
+  const sounds=[]
+  soundChange({effect(){},chime:(_,fast,cue)=>sounds.push(...cue?.sounds??[])},before,after)
+  return sounds
+ }
+ for(const revive of [false,true]){
+  const {r,give,take,act,choose,show}=game(5,revive)
+  give(0,'zombie')
+  r.deck.unshift(take('boom'))
+  const before=show(0),other=show(2)
+  act(0,'draw')
+  const danger=show(0)
+  assert.deepEqual(heard(before,danger),['fuse'])
+  assert.deepEqual(heard(other,show(2)),['draw'])
+  assert.deepEqual(heard(null,danger),[])
+  assert.deepEqual(heard(danger,show(0)),[])
+  choose(0,'0-zombie')
+  assert.deepEqual(heard(danger,show(0)),[revive?'zombie':'defuse'])
+  const placing=show(0)
+  choose(0,'0')
+  assert.deepEqual(heard(placing,show(0)),['draw'])
+ }
+ {
+  const {r,give,take,act,show}=game(5)
+  give(0,'streak')
+  r.deck.unshift(take('boom'))
+  const before=show(0),other=show(1)
+  act(0,'draw')
+  assert.deepEqual(heard(before,show(0)),['draw'])
+  assert.deepEqual(heard(other,show(1)),['draw','turn'])
+ }
+ {
+  const {give,play,choose,show}=game(5)
+  give(0,'see','nope')
+  give(1,'nope')
+  const before=show(0)
+  play(0)
+  const window=show(0)
+  assert.deepEqual(heard(before,window),['play'])
+  choose(1,'nope')
+  const blocked=show(0)
+  assert.deepEqual(heard(window,blocked),['nope'])
+  choose(0,'nope')
+  assert.deepEqual(heard(blocked,show(0)),['counter','see'])
+  assert.deepEqual(heard(show(0),show(0)),[])
+ }
+ {
+  const {give,play,choose,show}=game(5)
+  give(0,'attack');give(1,'nope')
+  play(0)
+  const before=show(0)
+  choose(1,'nope')
+  assert.deepEqual(heard(before,show(0)),['nope'])
+ }
+ {
+  const {give,play,show}=game(5)
+  give(0,'attack','plusPlus')
+  const before=show(0)
+  play(0,[0,1])
+  assert.deepEqual(heard(before,show(0)),['play','boost','attack'])
+ }
+ {
+  const {r,give,act,show}=game(5)
+  give(0,'attack')
+  r.players[0].hand.push({k:'god',id:crypto.randomUUID()})
+  const before=show(1)
+  act(0,'play',{slots:[0,1],boost:true})
+  assert.deepEqual(heard(before,show(1)),['boost','attack','turn'])
+ }
+ {
+  const {r,id,give,play,show}=game(5)
+  give(0,'twins')
+  const before=show(0)
+  play(0,[0],id(1))
+  assert.equal(r.teams.length,1)
+  assert(heard(before,show(0)).includes('twins'))
+  const playing=show(1)
+  assert.deepEqual(heard(playing,{...playing,phase:'end',winner:id(0)}),['victory'])
+ }
+ {
+  const {r,take,act,show}=game(2,false)
+  r.deck.unshift(take('boom'))
+  const before=show(0),other=show(1)
+  act(0,'draw')
+  assert.deepEqual(heard(before,show(0)),['blast'])
+  assert.deepEqual(heard(other,show(1)),['blast','victory'])
+ }
+})
+
+test('All recorded sounds are reachable without using private cards or placement values',async t=>{
+ const {soundChange}=await tsImport('../app/effects.tsx',import.meta.url)
+ const {clips}=await import('../app/sounds.ts')
+ globalThis.document={hidden:false}
+ t.after(()=>{delete globalThis.document})
+ const reached=new Set()
+ function check(expected,cue,changes={},before={}){
+  const heard=[]
+  const v={...table,cues:cue?[{seq:1,from:'a',to:'discard',kind:'play',...cue}]:[],...changes}
+  soundChange({effect(){},chime:(_,fast,c)=>heard.push(...c?.sounds??[])},{...table,...before},v)
+  assert(heard.includes(expected),expected+' in '+heard)
+  for(const key of heard)reached.add(key)
+ }
+ for(const [k,name] of Object.entries({attack:'attack',reverse:'reverse',skip:'skip',see5:'see',alterNow:'alter',flip4:'flip',
+  hipBat:'bat',archaeology:'dig',bark:'bark',mark:'play'}))check(name,{k})
+ check('draw',{kind:'move',from:'pile',to:'a'})
+ check('snatch',{kind:'move',to:'b'})
+ check('shuffle',{kind:'shuffle'})
+ check('fuse',null,{prompt:{kind:'danger',cards:['boom']}})
+ check('defuse',{kind:'save',k:'defuse'})
+ check('zombie',{kind:'save',k:'clone'},{},{top:'zombie'})
+ check('blast',{kind:'out',k:'boom'})
+ check('implode',{kind:'out',k:'up'})
+ check('revive',{kind:'revive',to:'b'})
+ check('nope',{kind:'nope'})
+ check('counter',{kind:'nope'},{pending:{n:2}})
+ check('boost',{k:'attack'},{pending:{cards:['plusPlus','attack'],n:0}})
+ check('pair',{k:'bark',to:'b'})
+ check('god',{k:'god',from:'discard',to:'a'})
+ check('devil',null,{prompt:{kind:'danger',cards:['devil']}})
+ check('twins',{k:'twins'},{teams:[{id:'a',members:['a','b']}]})
+ check('turn',null,{active:'me',turn:7})
+ check('victory',null,{phase:'end',winner:'me'})
+ assert.deepEqual([...reached].sort(),Object.keys(clips).sort())
+})
+
 test('Recovery diagnostics contain counts and decision type without identifying players or revealing cards',async()=>{
  const {debugState}=await tsImport('../app/recovery.tsx',import.meta.url)
  const state=JSON.parse(debugState({...table,version:7,step:4,code:'private',playerId:'secret',

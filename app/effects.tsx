@@ -1,9 +1,10 @@
 'use client'
 import {useEffect,useLayoutEffect,useRef} from 'react'
 import {ChevronRight,Flame} from 'lucide-react'
-import {type Cue,type View,type Key,label,won} from '../game/model'
+import {type Cue,type View,type Key,label,won,enhancedCard} from '../game/model'
 import {Back,CardArt,Face} from './ui'
 import type {GameAudio} from './audio'
+import type {Sound} from './sounds'
 
 const sounds:Partial<Record<Key,number[]>>={
  curse:[698,466,311,208],attack:[294,147],self:[330,392,165],personal:[220,262,330],haunt:[196,185,147],
@@ -25,32 +26,111 @@ export function cueSound(c:Cue){
  return (c.k&&sounds[c.k])||[440,554]
 }
 
-// Use only new public events. Coalesced snapshots produce a single cue,
-// with reactions and hazards taking precedence over ordinary card sounds.
+const actions:Partial<Record<Key,Sound>>={
+ attack:'attack',self:'attack',personal:'attack',haunt:'attack',reverse:'reverse',reverse2:'reverse',
+ skip:'skip',super:'skip',see:'see',see5:'see',alter:'alter',alter5:'alter',alterNow:'alter',
+ share:'alter',flip4:'flip',hipBat:'bat',archaeology:'dig'
+}
+
+// The public play is the card hitting the table. Wait for a successful
+// resolution before sounding the action. A Nope can still cancel it.
+function playSounds(prev:View,v:View,event?:Cue):Sound[]{
+ const pending=prev.pending
+ if(!event&&(!pending||v.pending))return []
+ const play=event??prev.cues?.findLast(c=>c.kind==='play')
+ const k=play?.k
+ if(!play||!k)return []
+ // A forced Hip Bat discard uses the same public flight as a played card.
+ const debt=(r:View)=>r.players.find(p=>p.id===play.from)?.hipBat??0
+ if(event&&debt(prev)>debt(v))return ['play']
+ if(k==='bark')return [play.to==='discard'?'bark':'pair']
+ if(k==='god'&&play.from==='discard')return ['god']
+ const stack=event?v.pending?.cards:pending?.cards
+ // With no eligible responders a whole stack may arrive in one snapshot.
+ const keys=stack??(v.discard>prev.discard?v.history.slice(0,v.discard-prev.discard):[])
+ // God Dog returns to the mat instead of appearing in the discard pile.
+ if(!stack&&!prev.godFree&&v.godFree)keys.push('god')
+ const boost=enhancedCard(keys,true)
+ const list:Sound[]=event?['play']:[]
+ if(event&&boost)list.push('boost')
+ if(event&&keys.length===1&&keys[0]==='god')list.push('god')
+ if(v.pending||keys.length>1&&!boost)return list
+ const effect=k==='twins'&&(v.teams?.length??0)>(prev.teams?.length??0)?'twins':actions[k]
+ if(effect)list.push(effect)
+ return list
+}
+
+function eventSounds(prev:View,v:View,event:Cue|undefined,fresh:Cue[],prompt:View['prompt']):Sound[]{
+ if(event?.kind==='out'){
+  if(event.k==='up')return ['implode']
+  if(event.k==='bark'&&fresh.some(c=>c.k==='bark'&&c.kind==='play'))return ['pair','blast']
+  if(event.k==='devil'&&fresh.some(c=>c.k==='god'))return ['devil','blast']
+  return ['blast']
+ }
+ if(prompt?.kind==='danger'){
+  if(prompt.cards?.[0]==='devil')return ['devil']
+  if(prompt.cards?.[0]==='bark')return ['pair']
+  return ['fuse']
+ }
+ if(event?.kind==='save'){
+  const save=event.k==='clone'?prev.top:event.k
+  return [v.revive&&(save==='zombie'||save==='god')?'zombie':'defuse']
+ }
+ if(event?.kind==='revive')return ['revive']
+ if(event?.kind==='nope'){
+  const count=v.pending?.n??(prev.pending?.n??0)+fresh.filter(c=>c.kind==='nope').length
+  return count%2?['nope']:['counter',...playSounds(prev,v)]
+ }
+ if(event?.kind==='shuffle')return ['shuffle']
+ if(event?.kind==='move'){
+  // A protected Exploding Puppy has exactly the same sound as any hidden draw.
+  if(event.from==='pile'&&v.log.some(n=>n.seq>(prev.log[0]?.seq??0)&&n.key==='implode'))return ['implode']
+  return [event.from==='pile'||event.to==='pile'?'draw':'snatch']
+ }
+ if(!event&&prev.pending?.n&&prev.pending.n%2)return []
+ const list=playSounds(prev,v,event)
+ if(!list.length&&prompt?.kind==='peek')return ['see']
+ if(!list.length&&prompt?.kind==='order')return ['alter']
+ return list
+}
+
 export function soundChange(audio:GameAudio,prev:View|null,v:View){
  if(v.pausedAt!=null||document.hidden)return
  const continued=prev?.phase==='play'&&prev.match===v.match&&prev.pausedAt==null
- const fresh=continued?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq??0)).reverse():undefined
- const prompt=v.prompt&&(!continued||prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
- const event=fresh?.find(c=>['save','out','revive','nope','shuffle'].includes(c.kind))??fresh?.[0]
+ const fresh=continued?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq??0)).reverse()??[]:[]
+ const prompt=v.prompt&&continued&&(prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
+ const event=fresh.find(c=>c.kind==='out')??fresh.find(c=>c.kind!=='play'&&c.kind!=='move')??fresh[0]
+ const clips=continued?eventSounds(prev,v,event,fresh,prompt):[]
  if(v.phase==='end'&&continued){
-  const result=!v.winner||v.spectator?[392,523,392]:won(v,v.me)?[392,523,659,784]:[349,262,196]
-  audio.chime(event?.kind==='out'?[147,98,...result]:result)
- }else if(prompt?.kind==='danger')audio.chime([240,170,110])
- else if(prompt?.kind==='block'||prompt?.kind==='watch'){
-  if(event?.kind==='nope')audio.chime([...cueSound(event),740])
-  else audio.effect('react')
- }else if(!event&&prompt?.kind==='peek')audio.chime(sounds.see!)
- else if(!event&&prompt?.kind==='order')audio.chime(sounds.alter!)
- else if(event){
-  const bot=v.players.some(p=>p.bot&&(p.id===event.from||event.from==='pile'&&p.id===event.to))
-  const mine=v.active===v.me&&v.turn!==prev?.turn
-  const notes=cueSound(event)
-  audio.chime(mine?[...notes,784]:notes,bot&&v.botTier===3&&!mine&&!prompt&&event.kind!=='out'&&event.kind!=='revive')
- }else if(prompt||v.phase==='play'&&v.active===v.me&&(!continued||v.turn!==prev.turn))audio.chime([523,784])
+  const win=!v.spectator&&won(v,v.me)
+  const result=!v.winner||v.spectator?[392,523,392]:win?[392,523,659,784]:[349,262,196]
+  if(win)clips.push('victory')
+  audio.chime(event?.kind==='out'?[147,98,...result]:result,false,{sounds:clips})
+  return
+ }
+ const mine=!v.spectator&&v.phase==='play'&&v.active===v.me&&
+  (prev?.phase==='lobby'||continued&&(prev.active!==v.active||v.turn!==prev.turn))
+ if(mine)clips.push('turn')
+ // Keep the turn jingle when a boosted action resolves in the same update.
+ if(clips.length>3&&clips[0]==='play')clips.shift()
+ const reaction=prompt?.kind==='block'||prompt?.kind==='watch'
+ if(reaction&&event?.kind!=='nope'&&event?.kind!=='save'&&!v.pending){
+  audio.effect('react')
+  return
+ }
+ if(clips.length){
+  const actor=event?.from==='pile'?event.to:event?.from??prev?.pending?.who
+  const fast=v.botTier===3&&!mine&&!prompt&&v.players.some(p=>p.bot&&p.id===actor)&&
+   !clips.some(c=>['blast','implode','revive','zombie','defuse','twins','pair'].includes(c))
+  const notes=prompt?.kind==='danger'?[240,170,110]:event?cueSound(event):[523,784]
+  audio.chime(mine&&event?[...notes,784]:notes,fast,{sounds:clips})
+ }
+ if(reaction)audio.effect('react')
+ if(clips.length||reaction)return
+ if(prompt)audio.chime([523,784])
  else if(!prev||prev.players.length<v.players.length)audio.effect('join')
  else if(prev.players.length>v.players.length||v.players.some(p=>p.away&&!prev.players.find(q=>q.id===p.id)?.away))audio.effect('leave')
- else if(v.phase==='play'&&prev.turn!==v.turn)audio.chime([392],v.botTier===3)
+ else if(continued&&v.phase==='play'&&prev.turn!==v.turn)audio.chime([392],v.botTier===3)
 }
 
 // The animation layer never takes focus, changes layout or gates an action.

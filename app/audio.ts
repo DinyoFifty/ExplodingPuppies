@@ -1,4 +1,5 @@
 import {debug} from '../game/build.ts'
+import {clips,soundFile,type Sound} from './sounds.ts'
 const effects={
  tap:{notes:[560],length:.035,gap:0},
  toggle:{notes:[420,630],length:.045,gap:.036},
@@ -17,7 +18,9 @@ const effects={
 export class GameAudio{
  private ctx?:AudioContext
  private master?:GainNode
- private voices=new Map<OscillatorNode,{release:()=>void;gain:AudioParam;start:number;end:number;ending:boolean}>()
+ private voices=new Map<AudioScheduledSourceNode,{release:()=>void;gain:AudioParam;start:number;end:number;ending:boolean;sound?:Sound}>()
+ private recording?:AudioBuffer
+ private loading=false
  private idle:GainNode[]=[]
  private clock?:{at:number;time:number}
  private onReady?:(ready:boolean)=>void
@@ -112,10 +115,23 @@ export class GameAudio{
  }
  private unlocked(){
   this.unlocking=false
+  if(this.ctx&&this.ready)void this.loadSounds(this.ctx)
   this.onReady?.(this.ready)
   const cue=this.pending
   this.pending=undefined
   if(cue&&performance.now()-cue.at<250)cue.play()
+ }
+ // Start one same-origin download on unlock. Never replay an event when
+ // decoding finishes late. The original tones cover slow or offline loads.
+ private async loadSounds(ctx:AudioContext){
+  if(this.recording||this.loading||!ctx.decodeAudioData||!ctx.createBufferSource)return
+  this.loading=true
+  try{
+   const file=await fetch(soundFile)
+   if(!file.ok)throw Error('Sound file unavailable')
+   this.recording=await ctx.decodeAudioData(await file.arrayBuffer())
+  }catch{debug('AudioContext','table sounds unavailable')}
+  finally{this.loading=false}
  }
  // Reconnects can restore the same step without producing a new game cue.
  // Reattach the output once, even when WebKit still reports "running".
@@ -239,10 +255,10 @@ export class GameAudio{
   this.arm()
   if(gesture)void this.resume('speaker')
  }
- cancel(fade=false){
+ cancel(fade=false,keepSounds=false){
   this.pending=undefined
   if(!fade){this.cooldown.clear();this.nextBotCue=0}
-  this.stopVoices(fade)
+  this.stopVoices(fade,keepSounds)
   try{this.media?.pause()}catch{}
  }
  private prune(now:number){
@@ -262,16 +278,17 @@ export class GameAudio{
    voice.release()
   }
  }
- private stopVoices(fade=false){
+ private stopVoices(fade=false,keepSounds=false){
   const now=this.ctx?.currentTime??0
   for(const [osc,voice] of this.voices){
+   if(keepSounds&&voice.sound)continue
    if(fade&&voice.ending)continue
    const gain=voice.gain
    if(fade&&voice.start<now&&voice.end>now&&typeof gain.linearRampToValueAtTime==='function'){
     // Older WebKit has ramps but no cancelAndHoldAtTime.
     if(typeof gain.cancelAndHoldAtTime==='function')gain.cancelAndHoldAtTime(now)
     else{
-     const level=Math.max(0,Math.min(.055,gain.value))
+     const level=Math.max(0,Math.min(voice.sound ? .15 : .055,gain.value))
      gain.cancelScheduledValues(now)
      gain.setValueAtTime(level,now)
     }
@@ -315,7 +332,44 @@ export class GameAudio{
   if(name==='lift')this.cooldown.set('swap',now+.06)
   this.chime(cue.notes,false,cue)
  }
- chime(notes:number[],fastBot=false,short?:{length:number;gap:number}){
+ private connect(ctx:AudioContext,node:AudioScheduledSourceNode,start:number,end:number,sound?:Sound){
+  const gain=this.idle.pop()??ctx.createGain()
+  const release=()=>{
+   if(!this.voices.delete(node))return
+   node.onended=null
+   node.disconnect();gain.disconnect()
+   if(this.ctx===ctx&&ctx.state==='running'&&gain.gain.cancelScheduledValues){
+    gain.gain.cancelScheduledValues(0)
+    this.idle.push(gain)
+   }
+  }
+  node.onended=release
+  this.voices.set(node,{release,gain:gain.gain,start,end,ending:false,sound})
+  node.connect(gain);gain.connect(this.master!)
+  return gain
+ }
+ private playSounds(ctx:AudioContext,buffer:AudioBuffer,sounds:Sound[]){
+  // Three clips at .15 and at most nine tones at .055 leave headroom.
+  const resolved=sounds.some(s=>s==='defuse'||s==='zombie'||s==='blast')
+  let remaining=3-sounds.length
+  for(const [node,voice] of [...this.voices].reverse()){
+   if(!voice.sound)continue
+   if(!(resolved&&voice.sound==='fuse')&&remaining>0){remaining--;continue}
+   node.stop();voice.release()
+  }
+  this.makeSpace(sounds.length)
+  let start=ctx.currentTime
+  for(const sound of sounds){
+   const [offset,length]=clips[sound]
+   const source=ctx.createBufferSource()
+   source.buffer=buffer
+   const gain=this.connect(ctx,source,start,start+length/1000,sound)
+   gain.gain.setValueAtTime(.15,start)
+   source.start(start,offset/1000,length/1000)
+   start+=sound==='blast'||sound==='implode' ? .58 : sound==='play' ? .07 : .18
+  }
+ }
+ chime(notes:number[],fastBot=false,options?:{length:number;gap:number}|{sounds:Sound[]}){
   if(!this.active||!this.enabled||!this.volume||this.hidden||document.hidden||!notes.length)return
   try{
    const ctx=this.ctx
@@ -335,13 +389,15 @@ export class GameAudio{
    if(!ctx||!this.master||ctx.state!=='running'||this.stalled()){
     // A click can arrive while Safari is still resuming the first gesture.
     this.onReady?.(false)
-    if(this.unlocking)this.pending={at:performance.now(),play:()=>this.chime(notes,fastBot,short)}
+    if(this.unlocking)this.pending={at:performance.now(),play:()=>this.chime(notes,fastBot,options)}
     this.arm()
     return
    }
    this.prune(ctx.currentTime)
+   const short=options&&'length' in options?options:undefined
+   const sounds=options&&'sounds' in options?options.sounds:undefined
    if(!short){
-    const key='cue:'+notes.slice(0,12).join(',')
+    const key='cue:'+(sounds?.length?sounds:notes.slice(0,12)).join(',')
     const now=performance.now()/1000
     if(now<(this.cooldown.get(key)??0))return
     for(const [k,end] of this.cooldown)if(end<=now)this.cooldown.delete(k)
@@ -353,24 +409,14 @@ export class GameAudio{
     notes=notes.slice(0,2)
    }
    // Replace the previous event's remaining notes when a new one arrives.
-   if(!short)this.stopVoices(true)
-   // Include fading tails in the limit. Peak sum <= 12 × .055 = .66.
+   if(!short)this.stopVoices(true,true)
+   if(this.recording&&sounds?.length)return this.playSounds(ctx,this.recording,sounds.slice(0,3))
    this.makeSpace(Math.min(12,notes.length))
    for(const [i,hz] of notes.slice(0,12).entries()){
-    const t=ctx.currentTime+i*(short?.gap??.08),osc=ctx.createOscillator(),gain=this.idle.pop()??ctx.createGain()
+    const t=ctx.currentTime+i*(short?.gap??.08),osc=ctx.createOscillator()
     const end=t+(short?.length??.18)
-    const release=()=>{
-     if(!this.voices.delete(osc))return
-     osc.onended=null
-     osc.disconnect();gain.disconnect()
-     if(this.ctx===ctx&&ctx.state==='running'&&gain.gain.cancelScheduledValues){
-      gain.gain.cancelScheduledValues(0)
-      this.idle.push(gain)
-     }
-    }
-    osc.onended=release
-    this.voices.set(osc,{release,gain:gain.gain,start:t,end,ending:false})
-    osc.type=short?'triangle':'sine';osc.frequency.value=hz;osc.connect(gain);gain.connect(this.master)
+    const gain=this.connect(ctx,osc,t,end)
+    osc.type=short?'triangle':'sine';osc.frequency.value=hz
     if(short&&short.length<.07){
      osc.frequency.setValueAtTime(hz,t)
      osc.frequency.exponentialRampToValueAtTime(hz*.55,end)

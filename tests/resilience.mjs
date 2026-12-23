@@ -242,6 +242,86 @@ test('A temporary capture resize preserves room scroll and yields to a new gestu
  await fire('resize')
  assert.equal(board.scrollTop,0)
 })
+test('Recorded clips share one decode, respect turn boundaries, mute and Ultra, and never replay a late load',async t=>{
+ const gesture=env()
+ const {clips,soundFile}=await import('../app/sounds.ts')
+ const {readFileSync}=await import('node:fs')
+ const bytes=readFileSync(new URL(soundFile))
+ assert(bytes.length>0&&bytes.length<500000)
+ let finish,downloads=0,tones=0,now=1
+ const starts=[],live=new Set()
+ const fetchFile=globalThis.fetch
+ t.after(()=>{globalThis.fetch=fetchFile})
+ globalThis.fetch=async url=>{
+  assert.equal(url,soundFile)
+  downloads++
+  return new Response(bytes)
+ }
+ window.AudioContext=class{
+  get currentTime(){return now}
+  state='suspended'
+  async resume(){this.state='running'}
+  async close(){this.state='closed'}
+  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},cancelScheduledValues(){},exponentialRampToValueAtTime(){}}}}
+  createOscillator(){return {connect(){},disconnect(){},frequency:{},start(){tones++},stop(){}}}
+  decodeAudioData(data){
+   assert.equal(data.byteLength,bytes.length)
+   return new Promise(resolve=>{finish=resolve})
+  }
+  createBufferSource(){
+   return {connect(){},disconnect(){live.delete(this)},stop(){live.delete(this)},start(time,offset,duration){
+    live.add(this);starts.push([time,Math.round(offset*1000),Math.round(duration*1000)])
+   }}
+  }
+ }
+ const audio=new GameAudio(),unmount=audio.mount(true)
+ t.after(unmount)
+ const cue=(sounds,fast=false)=>audio.chime([440],fast,{sounds})
+ assert.equal(downloads,0)
+ await gesture('pointerdown')
+ await new Promise(resolve=>setImmediate(resolve))
+ cue(['play'])
+ assert.equal(tones,1)
+ finish({duration:26})
+ await new Promise(resolve=>setImmediate(resolve))
+ assert.equal(starts.length,0)
+ cue(['draw'],true)
+ cue(['skip'],true)
+ assert.deepEqual(starts,[[1,...clips.draw]])
+ audio.cancel(true,true)
+ assert.equal(live.size,1)
+ cue(['fuse'])
+ cue(['defuse'])
+ assert.equal(live.size,2) // Defusing cuts off the fuse, even on a very quick tap.
+ now+=.55
+ cue(['attack'],true)
+ assert.deepEqual(starts.at(-1),[now,...clips.attack])
+ for(const key of Object.keys(clips)){
+  now+=.001
+  cue([key])
+  assert(live.size<=3)
+ }
+ audio.cancel()
+ cue(['blast','victory'])
+ assert.deepEqual(starts.slice(-2),[[now,...clips.blast],[now+.58,...clips.victory]])
+ const count=starts.length
+ audio.setVolume(0)
+ cue(['turn'])
+ assert.equal(live.size,0)
+ assert.equal(starts.length,count)
+ audio.setVolume(1)
+ audio.toggle(false)
+ cue(['turn'])
+ assert.equal(starts.length,count)
+ audio.toggle(true)
+ await gesture('touchend')
+ cue(['turn'])
+ assert.equal(live.size,1)
+ assert.equal(downloads,1)
+ await gesture('pagehide')
+ assert.equal(live.size,0)
+})
+
 test('Gesture recovery retries blocked audio, recovers on visibility, and drops scheduled notes on mute and exit',async()=>{
  const gesture=env()
  let calls=0,closed=0,playing=0,nodes=0
