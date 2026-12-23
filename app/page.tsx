@@ -764,7 +764,8 @@ function Game(){
     {p.god&&<small className="historyRow"><Back kind="god"/>God Dog</small>}
     {p.cursed&&<small className="historyRow"><CardArt k="curse"/>Cursed · Hand face down</small>}
     {!!p.tower&&<small className="historyRow"><CardArt k="tower"/>Tower of Power · {p.tower} left{p.dead?' · Inactive':''}</small>}
-    {p.claim&&<small className="historyRow"><CardArt k="take"/>Next draw goes to {p.claim.by===r.me?'you':r.players.find(q=>q.id===p.claim?.by)?.name}</small>}
+    {!!p.hipBat&&<small className="historyRow"><CardArt k="hipBat"/>Hip Bat · {p.hipBat} sequences left</small>}
+    {p.claim&&<small className="historyRow"><CardArt k="take"/>{p.claim.remaining===2?'Next two draws go':'Next draw goes'} to {p.claim.by===r.me?'you':r.players.find(q=>q.id===p.claim?.by)?.name}</small>}
     {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up{p.dead?' · Inactive':''}</small>}
     {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
     {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}</div></div>)}

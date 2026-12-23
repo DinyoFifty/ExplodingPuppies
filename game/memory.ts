@@ -1,4 +1,5 @@
 import type {Room,Seat} from './engine.ts'
+import {faceUp} from './pile.ts'
 import type {Key} from './model.ts'
 
 // A bot owns one sparse map of positions it has actually seen. Neither
@@ -25,7 +26,7 @@ export function placement(r:Room,at:number,k:Key,witnesses:string[]){
  for(const p of r.players)if(witnesses.includes(p.id))remember(r,p,[k],at)
 }
 export function known(r:Room,p:Seat,i=0):Key|undefined{
- if(!i&&r.deck[0]==='up')return 'up'
+ if((!i||r.choices.includes('flip4'))&&faceUp(r,i))return r.deck[i]
  return r.known?.[p.id]?.[i]
 }
 export const hazard=(k?:Key)=>k==='up'||k==='boom'

@@ -1,0 +1,51 @@
+import type {Room} from './engine.ts'
+import type {Key} from './model.ts'
+
+// A pile is still an array of keys for saved games. Positions refer to physical
+// copies, so two identical cards can move independently in either orientation.
+export function faceUp(r:Room,i:number){
+ return r.deck[i]==='up'||!!r.exposed?.includes(i)
+}
+export function flip(r:Room,count:number){
+ const shown=new Set(r.exposed)
+ for(let i=0;i<Math.min(count,r.deck.length);i++){
+  const k=r.deck[i]
+  if(k==='implode'||k==='up'){
+   r.deck[i]=k==='implode'?'up':'implode'
+   for(const memory of Object.values(r.known??{}))if(i in memory)memory[i]=r.deck[i]
+  }else if(shown.has(i))shown.delete(i)
+  else shown.add(i)
+ }
+ r.exposed=[...shown]
+}
+export function reorder(r:Room,order:number[]){
+ const cards=order.map(i=>r.deck[i])
+ if(r.exposed?.length){
+  const shown=new Set(r.exposed)
+  r.exposed=r.exposed.filter(i=>i>=order.length)
+  order.forEach((old,i)=>{if(shown.has(old))r.exposed!.push(i)})
+ }
+ r.deck.splice(0,order.length,...cards)
+}
+export function takeAt(r:Room,i:number){
+ if(r.exposed?.length)r.exposed=r.exposed.filter(x=>x!==i).map(x=>x>i?x-1:x)
+ return r.deck.splice(i,1)[0]
+}
+export function putAt(r:Room,i:number,k:Key){
+ if(r.exposed?.length)r.exposed=r.exposed.map(x=>x>=i?x+1:x)
+ r.deck.splice(i,0,k)
+}
+
+const excluded=new Set<Key>(['boom','implode','up','streak','god','devil','archaeology'])
+export function recoverable(r:Room,committed?:number){
+ const counts=new Map<Key,number>()
+ r.discard.forEach((k,i)=>{
+  if(i!==committed&&!excluded.has(k)&&!r.archaeologyClones?.includes(i))counts.set(k,(counts.get(k)??0)+1)
+ })
+ return counts
+}
+// Only Clone copies of Archaeology are ineligible during this stay in discard.
+export function removeDiscard(r:Room,i:number){
+ if(r.archaeologyClones?.length)r.archaeologyClones=r.archaeologyClones.filter(x=>x!==i).map(x=>x>i?x-1:x)
+ return r.discard.splice(i,1)[0]
+}

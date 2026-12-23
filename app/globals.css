@@ -1319,3 +1319,24 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 }
 
 .buildStamp{margin:8px 0 0;text-align:center;font:700 12px/1.3 Nunito,system-ui,sans-serif;color:var(--teal);font-variant-numeric:tabular-nums}
+
+/* Exposed copies keep their depth labels when the pile moves. */
+.faceUpStrip{display:flex;align-items:center;gap:10px;max-width:100%;margin:0 auto 10px;width:fit-content;overflow-x:auto;padding:6px 12px;border-radius:14px;background:#09263777;color:var(--paper);scrollbar-width:thin}
+.faceUpStrip strong,.faceUpStrip>span{flex:none}
+.faceUpStrip>span{display:flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}
+.faceUpStrip .cardArt{width:36px}
+.faceUpStrip b{font-size:.88rem;color:var(--gold)}
+.extraList .switch .cardArt{width:40px}
+.compatible{padding:0 0 0 20px;font-size:.95rem}
+.compatible li{margin-block:6px}
+.decision .recoveryOptions{max-height:min(41dvh,420px);overflow-y:auto;padding:3px}
+.decision .option[aria-pressed=true],.plusChoice[aria-pressed=true]{background:var(--aqua);color:var(--ink);outline:2px solid var(--ink)}
+.decision .option small{font-weight:900;color:inherit}
+.selectCards{display:flex;align-items:center;gap:8px}
+.selectCards .big{flex:1}
+.plusChoice .cardArt{width:22px}
+@media(max-width:480px){
+ .faceUpStrip{gap:6px;padding:5px 7px}
+ .faceUpStrip .cardArt{width:30px}
+ .faceUpStrip strong{font-size:.82rem}
+}

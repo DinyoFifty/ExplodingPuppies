@@ -9,6 +9,7 @@ for(let n=2;n<=10;n++){
  console.log(n,c.nope,c.feral,c.dog4+(c.dog5||0)+(c.dog6||0)+(c.dog7||0)||8,sum(c))
  assert.equal(c.nope,[0,0,2,3,5,5,6,7,8,9,10][n])
 }
+const extras=process.argv.includes('--extras')
 const curse=process.argv.includes('--curse')
 const checkSaves=process.argv.includes('--snapshots')
 let moves=0,rounds=0
@@ -21,9 +22,10 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
  if(config&16)act('quick')
  if(config&32)act('full')
  if(curse)act('curse')
+ if(extras)act('extraPuppies',{v:'on',step:r.step})
  act('start')
  const baseline=inventory(r)
- const pool=counts(r.packs,n,r.full,!!z,false,curse)
+ const pool=counts(r.packs,n,r.full,!!z,false,curse,undefined,r.extraPuppies)
  if(curse)assert.equal([...r.players.flatMap(p=>p.hand.map(c=>c.k)),...r.deck].filter(k=>k==='curse').length,n<=5?1:2)
  assert(r.players.every(p=>p.hand.length===8&&p.hand.some(c=>c.k==='zombie')))
  assert.equal(r.deck.filter(k=>k==='boom').length,pool.boom)

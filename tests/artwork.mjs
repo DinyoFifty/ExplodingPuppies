@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition} from '../app/artwork.ts'
-test('All 45 game keys resolve to a reviewed print, color and readable name',()=>{
+test('All 51 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
   const bytes=readFileSync('public/'+faceArt(k))
@@ -20,8 +20,8 @@ test('All 45 game keys resolve to a reviewed print, color and readable name',()=
    assert(heading.split('\n').length<=2)
   }
  }
- assert.equal(Object.keys(cards).length,45)
- assert.equal(hashes.size,44) // 'up' is the same physical Imploding Puppy.
+ assert.equal(Object.keys(cards).length,51)
+ assert.equal(hashes.size,50) // 'up' is the same physical Imploding Puppy.
  assert.equal(faceArt('up'),faceArt('implode'))
  assert.equal(faceArt('zombie',false),faceArt('defuse'))
  assert.notEqual(faceArt('zombie'),faceArt('defuse'))
@@ -32,7 +32,7 @@ test('All 45 game keys resolve to a reviewed print, color and readable name',()=
 
 test('Every dealt, mat, orientation and saved-game ID has a reviewed illustration',()=>{
  const keys=Object.keys(cards)
- const pool=counts(packList,5,true,true,false,true)
+ const pool=counts(packList,5,true,true,false,true,undefined,{enabled:true,excluded:[]})
  const dealt=Object.keys(pool).filter(k=>pool[k]>0)
  assert.deepEqual([...dealt,'god','devil','up','defuse'].sort(),keys.sort())
  const expected=new Set(['dogs.webp','puppies.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
@@ -54,16 +54,16 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  }
 })
 
-test('46 different fronts and two backs, with three stable Exploding Puppy scenes',()=>{
+test('52 different fronts and two backs, with three stable Exploding Puppy scenes',()=>{
  const faces=new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions])
  const backs=new Set(Object.values(backArt))
- assert.equal(faces.size,46)
+ assert.equal(faces.size,52)
  assert.equal(backs.size,2)
  assert.equal(backArt.god,backArt.devil)
  assert.equal(backArt.duel,backArt.god)
  assert.notEqual(backArt.deck,backArt.duel)
  const hashes=[...faces,...backs].map(file=>createHash('sha256').update(readFileSync('public/'+file)).digest('hex'))
- assert.equal(new Set(hashes).size,48)
+ assert.equal(new Set(hashes).size,54)
  assert.deepEqual(explosions,['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'])
  assert.deepEqual(new Set(['a','b','c'].map(id=>faceArt('boom',true,explosionEdition(id)))),new Set(explosions))
  for(let i=0;i<3;i++)assert.equal(faceArt('boom',false,i+3),explosions[i])

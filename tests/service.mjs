@@ -65,10 +65,10 @@ test('ten distinct guests join, reject intruders, play a complete game and save 
  const on=await api(0,'extraPuppies',{step:r.step,v:'on'})
  const preview=await api(0,'extraPuppies',{step:on.step,target:'flip4',v:'off'})
  r=await api(0,'start')
- assert.equal(r.extraPuppies,undefined)
+ assert.deepEqual(r.extraPuppies,preview.extraPuppies)
  await api(0,'extraPuppies',{step:r.step,v:'off'},400)
  assert.equal(r.hand.length,8)
- assert.equal(r.pile,115)
+ assert.equal(r.pile,115+4+1+3+3+2)
  const old=r.step
  const ids=r.players.map(p=>p.id)
  await api(1,'draw',{step:old},400)
@@ -106,6 +106,46 @@ function freshClock(t){
 }
 const saved=async i=>(await api(i,'saved')).rooms
 const state=()=>JSON.parse(sqlite.prepare('SELECT data FROM rooms WHERE code=?').get(code).data)
+test('An enhanced six-card order and transferred Defuse stay private across saved-room requests',async t=>{
+ freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(1,'join',{name:'Rival'})
+ const lobby=await api(2,'join',{name:'Observer'})
+ await api(0,'extraPuppies',{step:lobby.step,v:'on'})
+ const start=await api(0,'start'),r=state()
+ const hand=(...keys)=>keys.map(k=>({k,id:crypto.randomUUID()}))
+ r.players[0].hand=hand('alter5','plusPlus','zombie')
+ r.players[1].hand=hand('takeOver')
+ r.players[2].hand=hand('dog4')
+ r.deck=['boom','dog4','dog5','see','skip','attack']
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ const order=await api(0,'play',{step:start.step,slots:[0,1]})
+ assert.deepEqual(order.prompt.cards,r.deck)
+ assert.equal((await api(2,'view')).prompt,null)
+ const done=await api(0,'choose',{step:order.step,order:[0,5,4,3,2,1]})
+ const danger=await api(0,'draw',{step:done.step})
+ const save=await api(0,'choose',{step:danger.step,v:'0-zombie'})
+ assert.equal(save.prompt,null)
+ const claim=await api(1,'view')
+ assert.equal(claim.prompt.kind,'claim')
+ const take={step:claim.step,v:'takeOver',window:claim.prompt.until}
+ const placed=await api(1,'choose',take)
+ assert.equal(placed.prompt.kind,'insert')
+ await api(1,'choose',take,400)
+ const paused=await api(0,'pause',{step:placed.step})
+ await api(1,'rejoin')
+ const resumed=await api(0,'resume',{step:paused.step})
+ assert.equal(resumed.prompt,null)
+ const insert=await api(1,'view')
+ assert.equal(insert.prompt.kind,'insert')
+ const confirm={step:insert.step,v:'2'}
+ await api(0,'choose',confirm,400)
+ const result=await api(1,'choose',confirm)
+ await api(1,'choose',confirm,400)
+ assert.deepEqual(state().deck,['attack','skip','boom','see','dog5','dog4'])
+ assert(result.log.some(x=>x.placement?.slot===3))
+ for(const i of [0,2])assert(!(await api(i,'view')).log.some(x=>x.placement))
+})
 test('Combo results are private across polls, large hands, missed requests and rejoining a saved game',async t=>{
  freshClock(t)
  code=(await api(0,'create',{name:'Taker'})).code
@@ -1148,7 +1188,7 @@ test('Protocol 1 preserves identifier shape, defaults, sparse rules and collecti
  assert(!('extra' in parsed))
  const rules={nope:'never',see:'always'}
  assert.deepEqual((await parse({prefs:{rules}})).prefs,{rules,delay:-1})
- for(const [key,max,value] of [['slots',3,1],['order',5,0],['layout',320,'a']]){
+ for(const [key,max,value] of [['slots',3,1],['order',6,0],['layout',320,'a']]){
   const list=Array(max).fill(value)
   assert.deepEqual((await parse({[key]:list}))[key],list)
   await assert.rejects(parse({[key]:[...list,value]}),Invalid)

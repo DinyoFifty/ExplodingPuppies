@@ -131,7 +131,7 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   await call(alice,'bot',key)
   const play=await call(alice,'start',key)
   assert.equal(play.phase,'play')
-  assert.equal(play.extraPuppies,undefined)
+  assert.deepEqual(play.extraPuppies,selection.extraPuppies)
   await call(alice,'extraPuppies',{...key,step:play.step,v:'off'},400)
   const active=await inspect(code)
   assert.equal(active.alarm-active.row.touched,24*3600000)

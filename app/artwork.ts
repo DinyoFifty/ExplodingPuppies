@@ -2,6 +2,7 @@ import { type Key, label } from '../game/model.ts'
 
 // The same key is used for hand art, the draw/discard piles and every choice.
 export const inks: Record<Key,string> = {
+  reverse2:'#e82079',takeOver:'#13bea9',archaeology:'#9b6238',flip4:'#2a68de',hipBat:'#265a95',plusPlus:'#3939ab',
   attack:'#f57632', self:'#fca11f', haunt:'#a959d3', skip:'#32acd5', super:'#437ae0',
   reverse:'#16b5a5', nope:'#f34043', favor:'#e77faa', now:'#2bb675',
   see:'#2daede', see5:'#4167d8', watch:'#b856c9', alter:'#9060e4', alter5:'#e458ae',
@@ -13,6 +14,7 @@ export const inks: Record<Key,string> = {
   heck:'#ff7a31',take:'#9752dc',bark:'#fa633a',tower:'#677ce0',personal:'#fd942c',share:'#18bcac',alterNow:'#0babe5',potluck:'#e45989'
 }
 const lines:Partial<Record<Key,string>>={
+  takeOver:'I’ll Take It\nFrom Here',archaeology:'Amateur\nArchaeology',
   haunt:'Attack of\nthe Dead',feed:'Feed\nthe Dead',
   see:'See the\nFuture', see5:'See the\nFuture',
   alter:'Alter the\nFuture',alter5:'Alter the\nFuture',alterNow:'Alter the\nFuture',

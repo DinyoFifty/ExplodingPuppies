@@ -14,17 +14,38 @@ Safari Private Browsing uses separate storage. A new private tab can lack the or
 
 ## Table settings
 
-The number of copies in the deck depends on the player count. With every expansion, Zombie rules and Curse on, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
+The number of copies in the deck depends on the player count. With all standard packs, Zombie rules and Curse on and Extra Puppies off, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
 
 The risk meter starts off. The host can use the minus and plus buttons in the header at any point during play, even after elimination. The three bars show Normal (2.1 seconds per bot move), Fast (1.4 seconds) and Ultra (0.1 seconds). The speed stays set after a revival. Nope timers stay the same. When a human can play a NOW card, bots keep the normal 2.1-second gap before playing or drawing.
 
-Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW.
+Each player gets a distinct breed. Drag on desktop or hold and drag on touch to reorder cards. A pair lets you pick a slot in that order. A triple lets you search the cards enabled for the deal. Feed the Dead NOW can target a dead player between actions. Clone needs your own turn even when copying NOW. The Defuse reaction below is the one off-turn exception.
 
-## Extra Puppies preview
+## Extra Puppies
 
 Extra Puppies starts off. In Game setup, the host can turn it on below Curse of the Dog Butt. The first time, every eligible card is selected. Include All and Exclude All affect only eligible cards. Twins needs at least three players, including bots, even with Full deck on. If the room drops to two players, it remembers your Twins choice for the next time a third player joins.
 
-The room saves your picks across rematches, reconnects and host changes, even if you turn the preview off. The projected total estimates the deck with your picks. The count beside Game setup shows the actual deck. The seven previews use temporary icons and contribute zero playable cards. They cannot be drawn, copied with God Dog or Clone, requested by name or used in combos.
+The room saves your picks across rematches, reconnects and host changes, even if you turn Extra Puppies off. The six playable cards count toward the deal. Quick game and the Tower keep these copies in circulation. Twins remains a saved preview and adds no cards. Existing rounds keep their deal until the next match.
+
+Provisional quantities count independent players, including bots.
+
+| Card | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Reverse 2x | 1 | 1 | 2 | 2 | 3 | 3 | 3 | 4 | 4 |
+| I’ll Take It From Here | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
+| Amateur Archaeology | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 | 3 |
+| Flip 4 | 1 | 1 | 2 | 2 | 3 | 3 | 3 | 4 | 4 |
+| Hip Bat | 1 | 1 | 2 | 2 | 2 | 3 | 3 | 3 | 3 |
+| Plus Plus | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 2 |
+
+Reverse 2x changes direction and passes two turns plus any outstanding attack turns. With two players the other player takes them.
+
+I’ll Take It From Here lets a rival claim the secret placement after either Defuse. Clone can respond if the takeover was on top immediately before the save. The first claim closes the window. A Nope returns placement to the original player. A successful claim hides the position from everyone else, including Clairvoyance viewers. The save, revival and turn order stand.
+
+Amateur Archaeology returns one discard at random without shuffling. The history names the card and keeps its position secret. Both Defuses qualify. Exploding, Imploding and Streaking Puppies, both mat cards, Archaeology and Clones that copied Archaeology are excluded. Flip 4 turns over up to four cards. Everyone sees the face-up cards. Their orientation travels with them through a shuffle or reorder. An Imploding Puppy is armed exactly while face up. Neither action spends a turn.
+
+Hip Bat forces one discard before a rival can play or draw on each of their next three visits to the table. Consecutive attack turns count once. An empty hand still counts. More bats add time and death clears the effect. A Nope can block the initial play. It cannot block a required discard. Losing Streaking Puppy can still cause an explosion.
+
+Select Plus Plus and a highlighted card together. One Nope cancels both. The base card lands on top so Clone copies its usual effect. The full list in `game/model.ts` applies equally to players and bots. It adds one to compatible attacks, Future cards, Skip, Flip 4 and Hip Bat. Attack of the Dead gives four turns per dead player. Mark picks two distinct cards. I’ll Take That intercepts two actual draws and expires on the claimant’s death. Favor, Grave Robber, Feed the Dead, Potluck and Garbage Collection take up to two eligible cards per contributor. Archaeology returns up to two cards independently, including duplicates when available. The Plus Plus used for that action stays in the discard pile.
 
 ## Curse of the Dog Butt
 

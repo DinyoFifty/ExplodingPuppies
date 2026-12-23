@@ -2,17 +2,18 @@
 
 Use `game/model.ts` for names and quantities, `game/engine.ts` for visibility
 and `app/artwork.ts` for printed faces and backs.
-The project owner supplied 46 card fronts and two backs for use in the game.
+The project owner supplied 46 fronts and two backs. Six additional fronts use
+original dog illustrations generated from the owner’s directions and references.
 See the [copyright notice](../LICENSE) for the scope of use.
 
 ## What can appear
 
-There are 45 registered IDs. A five-seat deal with all packs, revivals and the
-optional curse has 41 distinct deck IDs. The two mat cards, the face-up state
+There are 51 registered IDs. A five-seat deal with all packs, revivals, the
+optional curse and all six playable Extra Puppies has 47 distinct deck IDs. The two mat cards, the face-up state
 and a compatibility ID account for the rest. Smaller rooms and switches change
 the pool. The row and column numbers below refer to the earlier inventory.
 
-The 45 game keys use 44 base faces. The face-up key `up` displays the same
+The 51 game keys use 50 base faces. The face-up key `up` displays the same
 `implode.webp` as the first draw, with an orientation marker. The three
 Exploding Puppy prints are `boom.webp` (lab), `boom-house.webp` and
 `boom-car.webp`. A match selects its starting scene. Repeated hazards in
@@ -66,6 +67,12 @@ rows. These are cosmetic variants. They do not encode hidden card IDs.
 | 7.2 | Good vs Evil | `god` | God Dog | Starts on the mat |
 | 7.3 | Good vs Evil | `devil` | Devil Dog | Starts on the mat |
 | 7.4 | Good vs Evil | `heck` | Raising Heck | Shares draw slots with Draw from the Bottom |
+| Extra | Extra Puppies | `reverse2` | Reverse (2×) | 1 to 4 |
+| Extra | Extra Puppies | `takeOver` | I’ll Take It From Here | 1 |
+| Extra | Extra Puppies | `archaeology` | Amateur Archaeology | 1 to 3 |
+| Extra | Extra Puppies | `flip4` | Flip 4 | 1 to 4 |
+| Extra | Extra Puppies | `hipBat` | Hip Bat | 1 to 3 |
+| Extra | Extra Puppies | `plusPlus` | Plus Plus | 1 to 2 |
 
 Shuffle NOW (`now`) is the only shuffle card. Other effects can also shuffle the deck. Catomic Bomb, Bury and Reveal the Future have
 no active entries and no assets here. Turning off revivals displays
@@ -73,11 +80,13 @@ the regular Defuse illustration and name for `zombie` without changing the deal.
 
 ## Web exports and visibility
 
-The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 46 fronts, two backs and card guide.
+The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 52 fronts, two backs and card guide.
 
-ImageMagick exported 500 × 700 WebP images at quality 89, method 6, with
+ImageMagick exported the original 500 × 700 WebP images at quality 89, method 6, with
 metadata stripped. Attack and Zombie Defuse had their outer black padding
-trimmed before scaling. Preserve all 48 distinct images in the hash list.
+trimmed before scaling. The six new 500 × 700 WebP fronts use quality 88.
+They follow Potluck’s frame, emblem and margins. The title starts at about
+(128, 49) and the illustration panel at (45, 153). Keep all 54 card images in the hash list.
 The guide and game use the same prints. Small hand and discard cards add a
 readable caption. The image retry and offline recovery paths remain shared.
 
@@ -85,7 +94,7 @@ readable caption. The image retry and offline recovery paths remain shared.
 steal slots. `public/backs/duel.webp` is the identical flame back for both
 mat cards and both blind duel options. A steal picker identifies God Dog
 only when supplied by the server. A public mark shows its face and label.
-The player's own visible hand and authorized future prompts use fronts.
+The player's own visible hand, authorized future prompts, public face-up draw cards and the Archaeology picker use fronts.
 
 ## Sources and permissions
 

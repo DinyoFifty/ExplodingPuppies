@@ -6,8 +6,8 @@ import {basePath,gameBuild} from '../game/build'
 import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
-import {SlidersHorizontal,Pause,Save,House,Repeat2,Hand,Pickaxe,FlipVertical2,MinusCircle,ListPlus} from 'lucide-react'
-import {extraCards,extraPreview,type ExtraId} from '../game/model'
+import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
+import {extraCards,extraPreview,plusEffects,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,towerSize,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,tableCounts,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
@@ -244,34 +244,33 @@ function Switch({name,hint,on,disabled,click,children,saving}:{saving:boolean;na
  return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled} aria-describedby={description} onClick={disabled?undefined:click} disabled={disabled&&!saving}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={on?'on':''}></i></button>
 }
-// Temporary symbols keep previews distinct from playable card fronts and backs.
-const extraIcons={reverse2:Repeat2,takeOver:Hand,archaeology:Pickaxe,flip4:FlipVertical2,hipBat:MinusCircle,plusPlus:ListPlus,twins:UsersRound}
+// Only Twins remains a preview. The six playable rows use the in-game fronts.
 function ExtraSetup({r,size,send,locked,saving}:{r:View;size:number;send:Act;locked:boolean;saving:boolean}){
  const enabled=!!r.extraPuppies?.enabled
  const rows=extraPreview(r.extraPuppies,r.players.length)
  const eligible=rows.filter(row=>row.eligible)
  const all=eligible.every(row=>row.selected)
- const total=rows.reduce((sum,row)=>sum+row.quantity,0)
+ const total=rows.reduce((sum,row)=>sum+(row.id==='twins'?0:row.quantity),0)
  const set=(on:boolean,target?:ExtraId|'all')=>send({action:'extraPuppies',v:on?'on':'off',target})
  return <>
-  <Switch name="Extra Puppies" hint="Save your picks for seven upcoming cards." on={enabled} disabled={locked} saving={saving} click={()=>set(!enabled)}>
+  <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} disabled={locked} saving={saving} click={()=>set(!enabled)}>
    <CardImage file="setup/extra-puppies.webp"/>
   </Switch>
   {enabled&&<details className="more extraSetup" open>
-   <summary>Extra Puppies preview</summary>
+   <summary>Extra Puppies cards</summary>
    <div className="extraTools">
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
-     <small>Projected · {size+total} cards (+{total})</small>
+     <small>Deck · {size} cards (+{total})</small>
     </span>
     <button className="pill" disabled={locked&&!saving} aria-disabled={locked} onClick={locked?undefined:()=>set(!all,'all')}>{all?'Exclude All':'Include All'}</button>
    </div>
-   <small>Preview only. No extra cards dealt yet.</small>
+   <small>Twins is a preview. Its selection is saved for later.</small>
    <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}>
     {rows.map(({id,eligible,selected,quantity})=>{
-     const Icon=extraIcons[id],card=extraCards[id]
+     const card=extraCards[id]
      return <Switch key={id} name={card.name} on={selected} disabled={locked||!eligible} saving={saving&&eligible}
-      click={()=>set(!selected,id)} hint={<><b>{eligible?quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
-      <span className="extraBadge" aria-hidden="true"><Icon/></span>
+      click={()=>set(!selected,id)} hint={<><b>{eligible?id==='twins'?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
+      {id==='twins'?<span className="extraBadge" aria-hidden="true"><UsersRound/></span>:<CardArt k={id}/>}
      </Switch>
     })}
    </div>
@@ -289,6 +288,7 @@ export function DeckList({r}:{r:View}){
  {!!reserve&&<p>The Tower holds {reserve} separate cards. Its stash stays hidden until someone steals from it.</p>}
  {r.packs.includes('bark')&&!reserve&&<p>Tower of Power enters at four players or with Full deck. Potluck enters at three.</p>}
  <div className="decklist">{keys.map(k=><details key={k}><summary><CardArt k={k} revive={r.revive}/>{label(k,r.revive)}<b>×{pool[k]}</b></summary><p>{explain(k,r.revive)}</p>
+  {k==='plusPlus'&&<ul className="compatible">{keys.filter(key=>plusEffects[key]).map(key=><li key={key}><b>{label(key,r.revive)}</b> · {plusEffects[key]!.desc}</li>)}</ul>}
   {k==='boom'&&<div className="explosionPrints">{explosions.map((file,i)=><CardArt key={file} k={k} offset={i}/>)}</div>}
  </details>)}</div>
  {r.packs.includes('good')&&<><p>God Dog and Devil Dog start on the duel mat, outside the draw pile.</p><DuelBacks/></>}

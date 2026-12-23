@@ -16,7 +16,7 @@ export function inventory(r:Room){
  for(const p of r.players){
   for(const c of p.hand)add(c.k)
   if(p.barking)add('bark')
-  if(p.claim)add(p.claim.card)
+  if(p.claim&&!p.claim.remaining)add(p.claim.card)
   if(p.cause&&p.dead){
    if(p.cause!=='bark')add(p.cause)
    else if(r.revive)add('bark',2)

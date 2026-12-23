@@ -29,7 +29,7 @@ npm run test:worker
 
 The Worker tests load the bundle produced by `npm run build`. The build runs Wrangler in dry-run mode and writes the static client to `out/`.
 
-The service tests use the room and directory schemas from `worker/sqlite.ts` in memory. The Worker tests run the built code with separate SQLite Durable Objects in Miniflare. They check HTTP and WebSocket handling, saved seats, draining and restart recovery. Run `npm run simulate` to check complete games for 2–10 players.
+The service tests use the room and directory schemas from `worker/sqlite.ts` in memory. The Worker tests run the built code with separate SQLite Durable Objects in Miniflare. They check HTTP and WebSocket handling, saved seats, draining and restart recovery. Run `npm run simulate` to check complete games for 2–10 players. Use `npm run simulate -- --extras --curse --snapshots` to include all six playable Extra Puppies, Curse and per-move saved-state checks.
 
 ## Hosting
 

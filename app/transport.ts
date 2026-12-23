@@ -176,11 +176,14 @@ export function validView(v:View){
  const rows=v.players
  if(!Array.isArray(rows)||!rows.length||rows.length>capacity()||
     !rows.every(p=>p&&typeof p.id==='string'&&p.id&&typeof p.name==='string'&&validAvatar(p.dog)&&
-     (p.tower==null||count(p.tower))&&(p.outTurn==null||count(p.outTurn))&&
+     (p.hipBat==null||count(p.hipBat)&&p.hipBat>0&&!p.dead)&&
+     (p.claim?.remaining==null||[1,2].includes(p.claim.remaining))&&(p.tower==null||count(p.tower))&&(p.outTurn==null||count(p.outTurn))&&
      [p.count,p.draws,p.wins,p.saves,p.played].every(count)&&Array.isArray(p.marks)&&p.marks.every(card))||
     new Set(rows.map(p=>p.id)).size!==rows.length||
     !v.spectator&&!rows.some(p=>p.id===v.me)||
     v.phase==='play'&&!rows.some(p=>p.id===v.active))return false
+ if(v.revealed!=null&&(!Array.isArray(v.revealed)||v.revealed.length>v.pile||
+    !v.revealed.every((x,i)=>x&&count(x.at)&&x.at<v.pile&&card(x.k)&&(!i||x.at>v.revealed![i-1].at))))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
     !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||!validExtras(v.extraPuppies)||
     ![v.revive,v.meter,v.combos,v.quick,v.full,v.curse??false,v.untimed??false].every(b=>typeof b==='boolean')||
@@ -198,8 +201,8 @@ export function validView(v:View){
      typeof c.from==='string'&&typeof c.to==='string'&&(c.k==null||card(c.k)))))return false
  const m=v.prompt
  if(m&&(typeof m.kind!=='string'||typeof m.title!=='string'||typeof m.desc!=='string'||
-    !count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
-    !m.options.every(o=>o&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
+    m.select!=null&&![1,2].includes(m.select)||!count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
+    !m.options.every(o=>o&&(o.quantity==null||count(o.quantity)&&o.quantity>0)&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
     m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))))return false
  return !v.pending||typeof v.pending.name==='string'&&count(v.pending.until)&&count(v.pending.n)&&Array.isArray(v.pending.cards)&&v.pending.cards.every(card)
 }

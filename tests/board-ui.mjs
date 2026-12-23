@@ -382,7 +382,7 @@ test('Expansion and More settings switches share save, offline and non-host guar
  }
 })
 
-test('Extra Puppies shows seven previews below Curse and keeps the playable guide separate',()=>{
+test('Extra Puppies shows six playable fronts below Curse and preserves the Twins preview',()=>{
  const lobby=(r,busy=false)=>render(Lobby,{r,busy,savingSetup:busy})
  const r={...table,phase:'lobby'}
  const off=lobby(r)
@@ -394,7 +394,7 @@ test('Extra Puppies shows seven previews below Curse and keeps the playable guid
  assert(on.indexOf('Extra Puppies')<on.indexOf('Exclude All')&&on.indexOf('Exclude All')<on.indexOf('Reverse 2x'))
  assert.match(on,/7 of 7 selected/)
  const live=Object.values(tableCounts(r,3)).reduce((sum,n)=>sum+n,0)
- assert(on.includes(live+' cards')&&on.includes('Projected · '+(live+7)+' cards (+7)'))
+ assert(on.includes(live+' cards')&&on.includes('Deck · '+live+' cards (+6)'))
  const guide=render(DeckList,{r})
  const cover='setup/extra-puppies.webp'
  for(const html of [off,on]){
@@ -403,9 +403,10 @@ test('Extra Puppies shows seven previews below Curse and keeps the playable guid
  }
  assert(!guide.includes(cover))
  assert(!board({}).includes(cover))
- for(const card of Object.values(extraCards)){
+ for(const [id,card] of Object.entries(extraCards)){
   assert(on.includes('aria-label="'+card.name+'" aria-checked="true"'))
-  assert(!guide.includes(card.name))
+  assert.equal(guide.includes('cards/'+id+'.webp'),id!=='twins')
+  assert.equal(on.includes('cards/'+id+'.webp'),id!=='twins')
  }
  for(const [me,busy] of [['a',false],['me',true]]){
   const preview=lobby({...r,me},busy).split('extraSetup')[1].split('</details>')[0]
@@ -419,7 +420,7 @@ test('Extra Puppies shows seven previews below Curse and keeps the playable guid
  assert.match(two,/Needs 3\+ players/)
  r.extraPuppies.excluded=['flip4']
  assert.match(lobby(r),/Include All/)
- assert(lobby(r).includes('Projected · '+(live+6)+' cards (+6)'))
+ assert(lobby(r).includes('Deck · '+(live-1)+' cards (+5)'))
 })
 
 test('Dead hand brightness follows legal plays, queue constraints and reaction choices',()=>{

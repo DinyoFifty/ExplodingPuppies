@@ -1,6 +1,6 @@
 import type {GameDatabase} from './database.ts'
 import {boundEvents,checkHandIds} from './integrity.ts'
-import {validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
+import {enhancedCard,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Command,type View,type SavedRoom} from './model.ts'
 import {view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
@@ -11,7 +11,7 @@ export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,
 export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|'host'|'quarantine',now:number){
  console.info('room',JSON.stringify({event,at:now}))
 }
-const jobs=new Set('block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
+const jobs=new Set('batDiscard claim recover block danger deal dig duel end give heck insert mix order peek request revive steal target watch wild'.split(' '))
 const card=(k:string)=>typeof k==='string'&&Object.hasOwn(cards,k)
 const strings=(list:unknown)=>Array.isArray(list)&&list.every(x=>typeof x==='string')
 function validPrompt(j:Room['queue'][number],players:Seat[],seats:Set<string>){
@@ -20,7 +20,13 @@ function validPrompt(j:Room['queue'][number],players:Seat[],seats:Set<string>){
    (j.until!=null&&!Number.isFinite(j.until))||(j.v!=null&&typeof j.v!=='string')||
    [j.pass,j.eligible,j.seen,j.ids].some(list=>list!=null&&!strings(list))||
    (j.auto!=null&&(typeof j.auto!=='object'||!Object.values(j.auto).every(Number.isFinite))))return false
+ if(j.enhanced!=null&&(typeof j.enhanced!=='boolean'||j.enhanced&&(!j.k||!plusEffects[j.k]||
+   j.type==='block'&&enhancedCard(j.seq??[])!==j.k)))return false
+ if(j.cloneOK!=null&&typeof j.cloneOK!=='boolean')return false
  switch(j.type){
+  case 'claim':return !!j.pass&&(j.k==='defuse'||j.k==='zombie')
+  case 'batDiscard':return j.k==='hipBat'
+  case 'recover':return j.k==='archaeology'
   case 'block':case 'watch':return !!j.pass
   case 'peek':case 'order':return !!j.k&&!!j.seq&&(j.type!=='peek'||j.k!=='share'||!!j.to)
   case 'wild':return !!j.ids
@@ -49,6 +55,11 @@ function decode(value:string|null,code:string){
     (r.leaseCounter!=null&&!Number.isSafeInteger(r.leaseCounter))||(r.pausedAt!=null&&!Number.isFinite(r.pausedAt))||
     !Number.isFinite(r.time)||typeof r.match!=='string'||!Array.isArray(r.players)||!r.players.length||r.players.length>capacity()||
     ![r.queue,r.deck,r.discard,r.packs,r.choices,r.log].every(Array.isArray))return
+  for(const [indices,pile] of [[r.exposed,r.deck],[r.archaeologyClones,r.discard]] as const){
+   if(indices!=null&&(!Array.isArray(indices)||indices.length>pile.length||new Set(indices).size!==indices.length||
+     indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=pile.length)))return
+  }
+  if(r.archaeologyClones?.some(i=>r.discard[i]!=='clone')||r.exposed?.some(i=>['up','implode'].includes(r.deck[i])))return
   const seats=new Set(r.players.map(p=>p.id))
   if(r.queue.length>64||(r.shuffles?.length??0)>capacity()||
     new Set(r.players.map(p=>p.guest)).size!==r.players.length)return
@@ -56,12 +67,14 @@ function decode(value:string|null,code:string){
     !r.players.some(p=>p.id===r.host&&!p.bot&&!p.away))return
   if(!r.players.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.guest==='string'&&typeof p.bot==='boolean'&&
     Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout))&&
-    (!p.claim||seats.has(p.claim.by)&&card(p.claim.card)))||!r.packs.every(p=>packList.includes(p))||
+    (p.hipBat==null||!p.dead&&Number.isSafeInteger(p.hipBat)&&p.hipBat>0)&&
+    (!p.claim||seats.has(p.claim.by)&&card(p.claim.card)&&(p.claim.remaining==null||[1,2].includes(p.claim.remaining))))||!r.packs.every(p=>packList.includes(p))||
     !r.deck.every(card)||!r.discard.every(card)||!r.choices.every(card)||(r.stash&&!r.stash.every(card))||
     !r.log.every(n=>typeof n.text==='string'&&(!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil)))||
     !r.queue.every(j=>validPrompt(j,r.players,seats))||
     (r.chain&&!r.chain.every(l=>Number.isFinite(l.remaining)&&Number.isFinite(l.added)&&(!l.k||card(l.k))))||
-    (r.shuffles&&!r.shuffles.every(q=>seats.has(q.who)&&typeof q.cardId==='string'))||
+    (r.shuffles&&!r.shuffles.every(q=>seats.has(q.who)&&typeof q.cardId==='string'&&
+      (q.plusId==null||typeof q.plusId==='string'&&!!q.plusId&&!!plusEffects[q.kind??'now'])))||
     (r.cues&&!r.cues.every(c=>Number.isFinite(c.seq)&&(!c.k||card(c.k))))||
     (r.steals&&!r.steals.every(s=>card(s.card)))||
     (r.invites&&!r.invites.every(p=>typeof p.guest==='string'))||
