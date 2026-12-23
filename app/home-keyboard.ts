@@ -8,16 +8,9 @@ export function bindHomeKeyboard(panel:HTMLElement){
  const form=panel.querySelector<HTMLElement>('.entry')
  let resting=0,shrunk=false,frame=0
  let pressed:number|undefined
- let slides:Animation[]=[]
- // Change the layout once, then move the live form from its previous
- // position. A quick reversal starts where the form is on screen now.
+ let fade:Animation|undefined
  function layout(editing:boolean,animate=true){
-  const move=animate&&form?.animate&&!document.hidden&&(!viewport||viewport.scale===1)&&
-   !panel.closest('.calm')&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const parts=move?[form,...form.children]:[]
-  const from=parts.map(el=>el.getBoundingClientRect())
-  for(const slide of slides)slide.cancel()
-  slides=[]
+  fade?.cancel()
   if(editing){
    panel.setAttribute('data-editing','')
    resize()
@@ -25,44 +18,12 @@ export function bindHomeKeyboard(panel:HTMLElement){
    panel.removeAttribute('data-editing')
    panel.style.removeProperty('--entry-space')
   }
-  if(!move)return
-  const to=parts.map(el=>el.getBoundingClientRect())
-  if(!from[0].height||!to[0].height)return
-  const center=(r:DOMRect)=>r.top+r.height/2
-  const scale=from[0].height/to[0].height
-  const travel=center(from[0])-center(to[0])
-  if(Math.abs(travel)<1&&Math.abs(from[0].height-to[0].height)<1)return
-  // Scale the card shell, counter the scale on its contents and move each
-  // row from its own center. The focused field stays live throughout.
-  const timing={duration:260,easing:'cubic-bezier(.38,.05,.36,1)'}
-  parts.forEach((part,i)=>{
-   if(!to[i].height)return
-   // The actions change from two rows to one. Fade the new layout in
-   // together instead of moving the buttons through one another.
-   if(!from[i].height||part.matches('.big')&&Math.abs(from[i].width-to[i].width)>40){
-    slides.push(part.animate([{opacity:0},{opacity:1}],{
-     delay:editing?35:105,duration:120,fill:'backwards',easing:'ease-out'
-    }))
-    return
-   }
-   if(part.matches('.picker')){
-    const pup=part.querySelector('.portrait')
-    if(pup)slides.push(pup.animate([{scale:String(from[i].height/to[i].height)},{scale:'1'}],timing))
-   }
-   const y=i?(center(from[i])-center(from[0]))/scale-(center(to[i])-center(to[0])):travel
-   const k=i?1/scale:scale
-   slides.push(part.animate([
-    {transform:`translateY(${y}px) scaleY(${k})`},
-    {transform:'translateY(0) scaleY(1)'}
-   ],timing))
-  })
-  // Let WebKit paint the starting geometry before the motion clock runs.
-  // A blur, refocus or navigation can replace the group before that paint.
-  const group=slides
-  for(const slide of group)slide.pause()
-  window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{
-   if(group===slides)for(const slide of group)slide.play()
-  }))
+  // WebKit can pan to the field's first painted position. Keep the field
+  // and all its ancestors at their final coordinates throughout focus.
+  if(animate&&form?.animate&&!document.hidden&&(!viewport||viewport.scale===1)&&
+     !panel.closest('.calm')&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+   fade=form.animate([{opacity:.55},{opacity:1}],{duration:130,easing:'ease-out'})
+  }
  }
  function reset(animate=true){
   window.cancelAnimationFrame(frame)
@@ -81,18 +42,27 @@ export function bindHomeKeyboard(panel:HTMLElement){
   else if(shrunk&&pressed===undefined){reset();return}
   panel.style.setProperty('--entry-space',Math.max(0,Math.floor(visible-panel.offsetTop))+'px')
  }
- function focus(){
-  if(!touch.matches||!panel.querySelector('input:focus'))return
+ function begin(){
   window.cancelAnimationFrame(frame)
   if(resting){resize();return}
   resting=window.innerHeight
   layout(true)
  }
- // Use the trusted mouse down (including the one following a touch tap).
- // Leave selection, the native keyboard and canceled gestures to the browser.
+ function focus(){
+  if(touch.matches&&panel.querySelector('input:focus'))begin()
+ }
+ // Prepare the compact layout before Safari chooses the keyboard's scroll
+ // target. Keep native selection and never activate a canceled gesture.
  panel.addEventListener('mousedown',e=>{
-  if(!resting&&touch.matches&&e.button===0&&e.target instanceof HTMLInputElement)
+  if(resting||!touch.matches||e.button!==0||!(e.target instanceof HTMLInputElement))return
+  panel.setAttribute('data-focusing','')
+  try{
+   begin()
    e.target.focus({preventScroll:true})
+  }finally{
+   panel.removeAttribute('data-focusing')
+   if(!panel.querySelector('input:focus'))reset(false)
+  }
  },options)
  panel.addEventListener('focusin',focus,options)
  panel.addEventListener('click',focus,options)

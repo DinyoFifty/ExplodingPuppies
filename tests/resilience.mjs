@@ -66,23 +66,25 @@ test('Home reserves keyboard space without following Safari pan or scrolling the
  panel.dispatchEvent(new Event('focusin'))
  assert.equal(styles.size+attrs.size,0)
 })
-test('The keyboard transition keeps native focus, reverses on dismissal and ignores pan updates',async t=>{
+test('Home settles before native focus and never moves the field during keyboard animations',async t=>{
  const fire=env()
  const viewport=Object.assign(new EventTarget(),{height:800,scale:1})
- let focused=false,editing=false,frame,reduce=false
+ let focused=false,frame,reduce=false,accept=true
+ const attrs=new Set(),moves=[]
  Object.assign(window,{innerHeight:800,visualViewport:viewport,matchMedia:q=>({matches:q.includes('coarse')||reduce}),
   requestAnimationFrame:cb=>{frame=cb;return 1},cancelAnimationFrame:()=>{frame=undefined}})
- const moves=[]
- const form={children:[],matches:()=>false,
-  getBoundingClientRect:()=>editing?{top:60,height:250}:{top:300,height:400},
+ const form={
   animate(keys){
-   const move={keys,cancel(){this.canceled=true},pause(){this.paused=true},play(){this.played=true}}
+   const move={keys,cancel(){this.canceled=true}}
    moves.push(move)
    return move
-  }}
+  }
+ }
  class Field extends EventTarget{
   focus(options){
    assert.equal(options.preventScroll,true)
+   this.compactAtFocus=attrs.has('data-editing')&&attrs.has('data-focusing')
+   if(!accept)return
    focused=true
    this.dispatchEvent(new Event('focusin'))
   }
@@ -92,17 +94,13 @@ test('The keyboard transition keeps native focus, reverses on dismissal and igno
  const panel=Object.assign(new Field(),{offsetTop:60,closest:()=>null,
   style:{setProperty(){},removeProperty(){}},
   querySelector:s=>s==='.entry'?form:focused?panel:null,
-  setAttribute(){editing=true},removeAttribute(){editing=false}})
+  setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k)})
  const stop=bindHomeKeyboard(panel)
  const tap=()=>panel.dispatchEvent(Object.assign(new Event('mousedown'),{button:0}))
  tap()
- assert(editing&&focused)
+ assert.equal(panel.compactAtFocus,true)
+ assert(focused&&attrs.has('data-editing')&&!attrs.has('data-focusing'))
  assert.equal(moves.length,1)
- assert(moves[0].paused&&!moves[0].played)
- frame()
- assert(!moves[0].played)
- frame()
- assert(moves[0].played)
  viewport.height=360
  viewport.dispatchEvent(new Event('resize'))
  panel.dispatchEvent(new Event('click'))
@@ -110,23 +108,24 @@ test('The keyboard transition keeps native focus, reverses on dismissal and igno
  focused=false
  panel.dispatchEvent(new Event('focusout'))
  frame()
- assert(!editing&&moves[0].canceled)
+ assert(!attrs.size&&moves[0].canceled)
  assert.equal(moves.length,2)
- assert.notDeepEqual(moves[0].keys[0],moves[1].keys[0])
- frame()
- const oldStart=frame
  tap()
- oldStart()
- assert(!moves[1].played&&!moves[2].played)
- assert(moves[1].canceled&&editing)
+ assert(moves[1].canceled&&attrs.has('data-editing'))
+ for(const move of moves)for(const key of move.keys)assert.deepEqual(Object.keys(key),['opacity'])
  await fire('pagehide')
- assert(moves[2].canceled&&!editing)
+ assert(moves[2].canceled&&!attrs.size)
  reduce=true
  focused=false
+ accept=false
  tap()
- assert(editing)
+ assert(!attrs.size&&!focused)
+ accept=true
+ tap()
+ assert(attrs.has('data-editing')&&focused)
  assert.equal(moves.length,3)
  stop()
+ assert(!attrs.size)
 })
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()

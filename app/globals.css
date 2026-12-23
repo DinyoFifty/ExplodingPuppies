@@ -713,6 +713,9 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  main.play:has(.hand){padding-bottom:0}
  main.play .hand{padding-bottom:var(--hand-clearance)}
  @supports (-webkit-touch-callout:none){
+  /* Exclude the field from Safari's initial pan calculation only during
+     the synchronous focus call. Restore it before the next paint. */
+  main.home .landing[data-focusing] .inbox input{opacity:0}
   /* Only the hidden outer canvas aligns the artwork behind Safari's bars. */
   html:has(.scene){
    --menu-top:80px;--toolbar:min(180px,30svh);
@@ -967,31 +970,48 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
  @container (height < 288px){
   .landing[data-editing] .entry .portrait{width:42px}
   .landing[data-editing] .entry .picker{margin-block:2px}
+ }
+ @container (height < 270px){
   .landing[data-editing][data-join] .entry :is(.pickTitle,.goBack){display:none}
  }
  @container (height < 254px){
   .landing[data-editing] :is(.picker,.breedName,.fine){display:none}
  }
  @container (height < 230px){
-  .landing[data-editing] .entry :is(.pickTitle,.goBack,.big,.warning){display:none}
+  .landing[data-editing][data-join] .entry :is(.big,.warning){display:none}
+  .landing[data-editing] .entry:has(.warning) .big{display:none}
  }
  @container (height < 190px){
-  .landing[data-editing] .entry :is(label,.inbox:not(:focus-within)){display:none}
+  .landing[data-editing] .entry :is(.pickTitle,.goBack,.big,.warning,label,.inbox:not(:focus-within)){display:none}
  }
  @container (height < 100px){
   main.home .landing[data-editing] .entry{padding-block:3px 4px}
   .landing[data-editing] .entry .inbox{outline-offset:0}
  }
 }
-/* Let the emblem fade behind the moving form without taking keyboard space. */
-@media(max-width:735px) and (orientation:portrait){
- .landing{position:relative}
- .landing .hero{transition:opacity .14s ease-out .08s,visibility .14s}
- .landing .entry{z-index:3}
- main.home .landing[data-editing] .hero{
-  display:flex;position:absolute;top:4px;height:var(--emblem);pointer-events:none;
-  visibility:hidden;opacity:0;transition:opacity .1s ease-out,visibility .1s
+/* Use the compact picker from the first frame on phones. Allow room for
+   both fields on Join, and keep the actions accessible on short screens. */
+@media(max-width:500px) and (orientation:portrait){
+ .landing[data-editing] .entry .portrait{width:42px}
+ .landing[data-editing] .entry .picker{margin-block:2px}
+ .landing[data-editing][data-join] :is(.picker,.breedName,.fine){display:none}
+}
+@media(max-width:380px) and (max-height:680px),(max-width:500px) and (max-height:600px){
+ .landing[data-editing][data-join] .entry>:is(.pickTitle,.goBack){display:none}
+}
+@media(max-width:500px) and (max-height:600px){
+ .landing[data-editing] :is(.picker,.breedName,.fine){display:none}
+ .landing[data-editing]:not([data-join]) .entry .big{font-size:.98rem}
+ main.home .landing[data-editing][data-join] .entry{padding-block:8px 10px}
+ /* Leave the nickname label accessible while keeping Join above the keyboard. */
+ .landing[data-editing][data-join] label[for=name]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ @container (190px <= height < 230px){
+  .landing[data-editing][data-join] .entry:not(:has(.warning,.recoveryHeading)) .big{display:flex}
  }
+}
+/* Wait for a real focus target before collapsing the other row. */
+@media(orientation:landscape) and (max-height:500px) and (any-pointer:coarse){
+ .landing[data-editing] .entry:has(input:focus) :is(.picker,.breedName,.fine,.pickTitle,.goBack,label,.inbox:not(:focus-within)){display:none}
 }
 .board{margin:0 auto;--banner:98px;--activity:64px;overflow-anchor:none}
 .tableplayers{height:96px;scrollbar-width:none;overflow-y:hidden;contain:paint}
