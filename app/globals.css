@@ -272,7 +272,22 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .duelBacks figure{margin:0;min-width:0;width:min(36%,112px);font-weight:900;text-align:center}
 .duelBacks figcaption{margin-top:8px;color:var(--ink);line-height:1.2}
 /* The print includes its own title, icon and border. Reserve its size before decode. */
-.cardArt{display:block;width:39px;height:auto;aspect-ratio:5/7;flex:none;pointer-events:none}
+.cardArt{display:block;position:relative;width:39px;height:auto;aspect-ratio:5/7;flex:none;pointer-events:none}
+.cardArt>picture,.backArt>picture{display:contents}
+.cardMotion{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;opacity:0;transition:opacity .12s ease-out}
+.cardMotion.playing{opacity:1}
+/* The regular back needs only a compositor-driven diagonal reflection. */
+@keyframes deckGlint{
+ 0%,4%{transform:translate3d(-36%,-36%,0)}
+ 86%,100%{transform:translate3d(36%,36%,0)}
+}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ :root:not([data-card-rest]) main:not(.calm) .back[data-back=deck] .backArt:not(.artFallback)::after{
+  content:"";position:absolute;inset:-50%;pointer-events:none;
+  background:linear-gradient(145deg,transparent 42%,#84cdff32 47%,#ecffffa3 50%,#87dcff40 52%,transparent 58%);
+  animation:deckGlint 3s cubic-bezier(.32,.1,.68,.9) infinite
+ }
+}
 .logoArt{display:block;width:100%;aspect-ratio:1}
 .logoArt img,.cardArt img{display:block;width:100%;height:100%;object-fit:contain}
 .switch .cardArt{width:46px}

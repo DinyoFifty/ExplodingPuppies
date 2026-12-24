@@ -23,6 +23,15 @@ if(!table||head.includes(table)||head.includes('dogs.webp'))
 if((process.env.VITE_BACKEND_URL||!home.includes('Multiplayer is offline'))&&!home.includes(table.slice('assets/'.length)))
  throw Error('The configured client must be able to open the table')
 const board=readFileSync('out/'+table,'utf8')
+const clips=globSync('assets/*.mp4',{cwd:'out'})
+const motion=scripts.find(file=>file.startsWith('assets/card-motion-'))
+if(!motion||head.includes(motion)||clips.length!==54)
+ throw Error('Card animation assets must be separate from Home')
+const manifest=readFileSync('out/'+motion,'utf8')
+for(const file of clips){
+ if(!manifest.includes(file)||head.includes(file)||home.includes(file)||board.includes(file))
+  throw Error('Only the on-demand motion module should reference '+file)
+}
 for(const file of ['see','see5']){
  const image=readFileSync('public/cards/'+file+'.webp','base64')
  if(home.includes(image)||!board.includes(image))throw Error('Future cards must ship with the table')

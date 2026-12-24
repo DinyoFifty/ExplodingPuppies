@@ -173,7 +173,8 @@ test('A drag leans with movement, commits immediately, then lands only in the ex
  for(const mode of ['normal','reduced','off','replaced','outside']){
   const rack=new Tile(),other=new Tile(),moves=[]
   other.offsetLeft=100
-  let ghost
+  let ghost,removed=false
+  rack.children=[{cloneNode:()=>({querySelector:q=>q==='video'?{remove(){removed=true}}:null})}]
   win.matchMedia=()=>({matches:mode==='reduced'})
   rack.appendChild=tile=>{ghost=tile}
   rack.querySelectorAll=()=>[rack,other]
@@ -184,6 +185,7 @@ test('A drag leans with movement, commits immediately, then lands only in the ex
    {pointerType:'mouse',button:0,buttons:1,pointerId:1,isPrimary:true,clientX:x,clientY:110}))
   pointer('pointerdown',50)
   pointer('pointermove',220)
+  assert(removed,'A lifted copy must not play the card movie again')
   const decorated=mode!=='off'&&mode!=='reduced'
   assert.match(ghost.style.transform,decorated?/rotate\(5deg\)/:/rotate\(0deg\)/)
   pointer('pointermove',140)

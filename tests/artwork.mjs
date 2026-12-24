@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
+import {motionPath} from '../app/card-motion.ts'
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
@@ -72,6 +73,28 @@ test('53 different fronts and two backs, with three stable Exploding Puppy scene
  assert.deepEqual(explosions,['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'])
  assert.deepEqual(new Set(['a','b','c'].map(id=>faceArt('boom',true,explosionEdition(id)))),new Set(explosions))
  for(let i=0;i<3;i++)assert.equal(faceArt('boom',false,i+3),explosions[i])
+})
+
+test('Card motion follows the visible print, including aliases and both blind positions',()=>{
+ const fronts=[...new Set([...Object.keys(cards).map(k=>faceArt(k)),...explosions])]
+ assert.equal(motionPath(backArt.deck),undefined)
+ assert.equal(motionPath('setup/extra-puppies.webp'),undefined)
+ assert.equal(motionPath(faceArt('up')),motionPath(faceArt('implode')))
+ assert.equal(motionPath(faceArt('zombie',false)),motionPath(faceArt('defuse')))
+ for(const kind of ['duel','god','devil'])assert.equal(motionPath(backArt[kind]),'./motion/duel.mp4')
+ const files=[...fronts,backArt.duel].map(print=>'app/'+motionPath(print).slice(2))
+ assert.deepEqual(files.sort(),globSync('app/motion/**/*').sort())
+ const hashes=new Set()
+ for(const file of files){
+  const bytes=readFileSync(file)
+  assert.equal(bytes.toString('ascii',4,8),'ftyp',file)
+  assert(bytes.indexOf('moov')>0&&bytes.indexOf('moov')<bytes.indexOf('mdat'),file)
+  const header=bytes.subarray(0,bytes.indexOf('mdat'))
+  assert(header.includes('avc1')&&header.includes('vide')&&!header.includes('soun'),file)
+  assert(bytes.length<270000,file)
+  hashes.add(createHash('sha256').update(bytes).digest('hex'))
+ }
+ assert.equal(hashes.size,54)
 })
 
 test('Preview crops cover every public print exactly once, including the shared blind back',()=>{

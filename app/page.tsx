@@ -835,7 +835,7 @@ function Game(){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <CardSet active={needsArt} match={r?.match} revive={r?.revive} futureArt={table?.futureArt}>
+ return <CardSet active={needsArt} motion={prefs.motion} match={r?.match} revive={r?.revive} futureArt={table?.futureArt}>
   {!r&&!resume&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
   data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 'use client'
-import {lazy,Suspense,createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
+import {lazy,Suspense,createContext,useCallback,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import {ActionButton} from './pending'
@@ -588,8 +588,8 @@ function printPreview(file:string){
  return previews.get(file)
 }
 type FutureArt=Record<string,unknown>
-const ArtContext=createContext<{revive:boolean;edition:number;futureArt?:FutureArt;preview?:boolean}>({revive:true,edition:0})
-export function CardSet({match='',revive=true,futureArt,active=false,children}:{match?:string;revive?:boolean;futureArt?:FutureArt;active?:boolean;children:ReactNode}){
+const ArtContext=createContext<{revive:boolean;edition:number;futureArt?:FutureArt;preview?:boolean;motion?:boolean}>({revive:true,edition:0})
+export function CardSet({match='',revive=true,futureArt,active=false,motion=true,children}:{match?:string;revive?:boolean;futureArt?:FutureArt;active?:boolean;motion?:boolean;children:ReactNode}){
  // Keep only the small shared sheet decoded for the life of the room.
  // The normal full-size images and their retry path work independently.
  const [ready,setReady]=useState(false)
@@ -604,7 +604,7 @@ export function CardSet({match='',revive=true,futureArt,active=false,children}:{
   image.src=sheet
   return()=>{live=false;image.onload=image.onerror=null}
  },[active])
- const value=useMemo(()=>({revive,edition:explosionEdition(match),futureArt,preview:active&&ready}),[revive,match,futureArt,active,ready])
+ const value=useMemo(()=>({revive,edition:explosionEdition(match),futureArt,preview:active&&ready,motion}),[revive,match,futureArt,active,ready,motion])
  return <ArtContext.Provider value={value}>{children}</ArtContext.Provider>
 }
 export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:number}){
@@ -613,7 +613,17 @@ export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:numbe
  return <CardImage key={file} file={file}/>
 }
 function CardImage({file,back}:{file:string;back?:BackKind}){
- const {futureArt,preview}=useContext(ArtContext)
+ const {futureArt,preview,motion}=useContext(ArtContext)
+ // Tiny status badges and fleeting deal animations only need the static print.
+ const animate=useCallback((node:HTMLSpanElement|null)=>{
+  if(!motion||!node||file===backArt.deck||node.closest('.flyingCard')||
+   !node.closest('.face,.duelBacks,.pickerSlot,.orderline,.decklist'))return
+  let mounted=true,stop:(()=>void)|undefined
+  void import('./card-motion').then(({watchPrint})=>{
+   if(mounted)stop=watchPrint(node,file)
+  }).catch(()=>{/* Static prints also work offline or after a new deployment. */})
+  return ()=>{mounted=false;stop?.()}
+ },[file,motion])
  const [attempt,setAttempt]=useState(0)
  useEffect(()=>{
   if(attempt<2)return
@@ -637,16 +647,16 @@ function CardImage({file,back}:{file:string;back?:BackKind}){
  const src=!attempt&&typeof art==='string'?art:basePath+file+'?v='+artVersion+(attempt?'&retry=1':'')
  // Cached cards need no preview. Painting the entire sheet beneath each
  // already loaded print costs WebKit a rescale on fast hand changes.
- return <picture className={frame}>
+ return <span className={frame} ref={animate}><picture>
   <img ref={node=>{
-    const frame=node?.parentElement
+    const frame=node?.parentElement?.parentElement
     if(style&&node&&frame&&(!node.complete||!node.naturalWidth))Object.assign(frame.style,style)
    }} onLoad={e=>{
-    const frame=e.currentTarget.parentElement
+    const frame=e.currentTarget.parentElement?.parentElement
     if(frame?.style.backgroundImage)frame.removeAttribute('style')
    }}
    onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} src={src}/>
- </picture>
+ </picture></span>
 }
 export function Face({k,revive,marked=false,offset=0}:{k:Key;revive:boolean;marked?:boolean;offset?:number}){
  const {name,badge,caption}=cardPrint(k,revive)

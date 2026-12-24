@@ -103,6 +103,27 @@ mat cards and both blind duel options. A steal picker identifies God Dog
 only when supplied by the server. A public mark shows its face and label.
 The player's own visible hand, authorized future prompts, public face-up draw cards and the Archaeology picker use fronts.
 
+## Card animation
+
+The original print stays in place while the scene loads. The 53 face
+animations and the shared duel back in `app/motion/` use the approved card
+art, including the latest Zombie Defuse with a stationary branch. Each file
+is silent H.264 at 320 × 448, with its metadata before the video data.
+The regular back uses a diagonal CSS reflection and needs no extra file.
+
+`app/card-motion.ts` selects the clip from the visible print. It waits for
+input to settle and for at least half the card to be visible. The touch
+board plays one scene at a time. Desktop and open dialogs can play two.
+The scheduler gives priority to inspected cards and cycles through the
+visible hand. Scrolling pauses playback. Badges, moving deal copies and
+drag copies use static art. Visual effects off or reduced motion keeps the
+original artwork. A missing clip or blocked playback cannot hide the print.
+
+To replace a scene, keep the print's filename stem, use MP4 fast start,
+and check the size budget in `tests/artwork.mjs`. Check the first paint,
+hand rotation, inspection, drag, scroll, reduced motion and both duel
+positions on mobile and desktop. Home should load no animation files.
+
 ## Sources and permissions
 
 The phone logo in `public/puppies-small.webp` is a 544-pixel copy of `public/puppies.webp`. The original title and avatar art first appeared in `4b617c3`. The project owner confirmed permission to publish the artwork in this game. That confirmation does not establish redistribution rights for other projects. The Zombie Defuse illustration shares elements of its composition with the reference card. Verify permissions for any reuse with the relevant rights holders.

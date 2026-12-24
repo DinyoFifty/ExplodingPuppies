@@ -116,7 +116,12 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   ghost.className='handFloat'
   ghost.setAttribute('aria-hidden','true')
   ghost.style.width=s.card.offsetWidth+'px'
-  for(const child of s.card.children)ghost.appendChild(child.cloneNode(true))
+  for(const child of s.card.children){
+   const copy=child.cloneNode(true) as Element
+   // Keep the instant print without a second decoder on the lifted card.
+   copy.querySelector('video')?.remove()
+   ghost.appendChild(copy)
+  }
   s.centers=s.cards.map(c=>({x:c.offsetLeft+c.offsetWidth/2,y:c.offsetTop+c.offsetHeight/2}))
   rack.appendChild(ghost)
   s.lifted=ghost
