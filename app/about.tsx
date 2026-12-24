@@ -98,13 +98,16 @@ export function About({close,erase}:{close:()=>void;erase:()=>Promise<boolean>})
     </button>)}</div>:<>
     <button className="aboutBack" onClick={back} disabled={busy}><ChevronLeft size={18}/>About &amp; Legal</button>
     {topic==='Delete My Data'?<div className="erasePanel">
-     <h3>This cannot be undone.</h3>
-     <p>Delete this browser’s guest profile, preferences, setups, stats, round history, feedback and saved seats. You’ll lose access in other tabs too.</p>
-     <p>Solo rooms close. In shared games a bot takes over your seat. Other players keep their own results and may have already seen your nickname.</p>
-     <p>Hosting logs, prior shared history and a one-way record that blocks your old guest key may remain.</p>
+     <div id="eraseNotice">
+      <h3>This cannot be undone.</h3>
+      <p>Delete this browser’s guest profile, preferences, setups, stats, round history, feedback and saved seats. You’ll lose access in other tabs too.</p>
+      <p>Solo rooms close. In shared games a bot takes over your seat. Other players keep their own results and may have already seen your nickname.</p>
+      <p>Hosting logs, prior shared history and a one-way record that blocks your old guest key may remain.</p>
+     </div>
      <label htmlFor="eraseConfirm">Type DELETE to confirm</label>
-     <input id="eraseConfirm" enterKeyHint="done" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={12}
-      value={answer} onChange={e=>type(e.target.value)} disabled={busy}/>
+     <input id="eraseConfirm" aria-describedby="eraseNotice" enterKeyHint="done" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={12}
+      value={answer} onChange={e=>type(e.target.value)} disabled={busy}
+      onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.blur()}}}/>
      {status==='failed'&&<p role="alert">Couldn’t confirm deletion. Check your connection and try again. This browser still has your data.</p>}
      {status==='pending'&&<p role="status">Room cleanup is still in progress. Try again to confirm completion.</p>}
      <div className="eraseActions">

@@ -1,3 +1,20 @@
+// WebKit can blur a field on mouse down. Keep its neighboring buttons
+// under the pointer until release without capturing swipes or faking clicks.
+function keepButtonPosition(panel:HTMLElement,options:AddEventListenerOptions,editing:()=>boolean,resume:()=>void){
+ let pressed:number|undefined
+ panel.addEventListener('pointerdown',e=>{
+  if(editing()&&e.isPrimary&&e.button===0&&(e.target as Element).closest('button'))pressed=e.pointerId
+ },options)
+ function release(e:PointerEvent){
+  if(pressed!==e.pointerId)return
+  pressed=undefined
+  resume()
+ }
+ window.addEventListener('pointerup',release,options)
+ window.addEventListener('pointercancel',release,options)
+ return {get held(){return pressed!==undefined},reset(){pressed=undefined}}
+}
+
 // Make space before Safari pans to the focused input. Only the entry panel
 // needs the remaining height. Safari can report a stale pan even after Done.
 export function bindHomeKeyboard(panel:HTMLElement){
@@ -7,7 +24,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
  const options={signal:controller.signal}
  const form=panel.querySelector<HTMLElement>('.entry')
  let resting=0,shrunk=false,frame=0
- let pressed:number|undefined
+ const buttons=keepButtonPosition(panel,options,()=>!!resting,blur)
  let fade:Animation|undefined
  function layout(editing:boolean,animate=true){
   fade?.cancel()
@@ -27,7 +44,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
  }
  function reset(animate=true){
   window.cancelAnimationFrame(frame)
-  pressed=undefined
+  buttons.reset()
   if(!resting&&animate)return
   resting=0
   shrunk=false
@@ -39,7 +56,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
   if(!visible)return
   if(visible<resting-80)shrunk=true
   // Android Back can dismiss the keyboard without blurring the field.
-  else if(shrunk&&pressed===undefined){reset();return}
+  else if(shrunk&&!buttons.held){reset();return}
   panel.style.setProperty('--entry-space',Math.max(0,Math.floor(visible-panel.offsetTop))+'px')
  }
  function begin(){
@@ -66,23 +83,11 @@ export function bindHomeKeyboard(panel:HTMLElement){
  },options)
  panel.addEventListener('focusin',focus,options)
  panel.addEventListener('click',focus,options)
- // WebKit can blur the field on mouse down. Keep the button under the
- // pointer until release, without synthesizing a click or capturing a swipe.
  function blur(){
   window.cancelAnimationFrame(frame)
-  frame=window.requestAnimationFrame(()=>{if(pressed===undefined&&!panel.querySelector('input:focus'))reset()})
- }
- panel.addEventListener('pointerdown',e=>{
-  if(resting&&e.isPrimary&&e.button===0&&(e.target as Element).closest('button'))pressed=e.pointerId
- },options)
- function release(e:PointerEvent){
-  if(pressed!==e.pointerId)return
-  pressed=undefined
-  blur()
+  frame=window.requestAnimationFrame(()=>{if(!buttons.held&&!panel.querySelector('input:focus'))reset()})
  }
  panel.addEventListener('focusout',blur,options)
- window.addEventListener('pointerup',release,options)
- window.addEventListener('pointercancel',release,options)
  viewport?.addEventListener('resize',resize,options)
  window.addEventListener('resize',resize,options)
  window.addEventListener('pagehide',()=>reset(false),options)
@@ -99,14 +104,29 @@ export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
  const viewport=window.visualViewport
  const controller=new AbortController()
  const options={signal:controller.signal}
- let frame=0
+ let frame=0,resting=0,width=0,shrunk=false
+ const buttons=keepButtonPosition(box,options,()=>!!resting,schedule)
+ function editing(on:boolean){
+  if(on===!!resting)return
+  resting=on?window.innerHeight:0
+  width=window.innerWidth
+  shrunk=false
+  box.toggleAttribute('data-typing',on)
+  box.scrollTop=0
+ }
+ function begin(){
+  editing(true)
+  schedule()
+ }
  function reset(){
   dialog.style.height=''
   dialog.style.top=''
  }
  function fit(){
   frame=0
-  if(document.hidden||viewport&&viewport.scale!==1)return
+  if(buttons.held||document.hidden)return
+  if(document.activeElement!==field)editing(false)
+  if(viewport&&viewport.scale!==1)return
   const height=Math.floor(viewport?.height??window.innerHeight)
   if(height<=0)return
   const hidden=window.innerHeight-height
@@ -115,7 +135,16 @@ export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
    dialog.style.height=height+'px'
    dialog.style.top=Math.max(0,Math.min(hidden,viewport?.offsetTop??0))+'px'
   }else reset()
-  if(document.activeElement!==field)return
+  if(!resting)return
+  // Back can dismiss a software keyboard without blurring the field.
+  // Rotation changes the resting height even while the keyboard stays up.
+  if(width!==window.innerWidth){
+   width=window.innerWidth
+   resting=window.innerHeight
+   shrunk=false
+  }
+  if(height<resting-80)shrunk=true
+  else if(shrunk){editing(false);return}
   const area=box.getBoundingClientRect(),input=field.getBoundingClientRect()
   const bottom=area.bottom-10
   // Scroll the sheet only. In short landscape windows prioritize the
@@ -128,8 +157,11 @@ export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
  function schedule(){
   if(!frame)frame=window.requestAnimationFrame(fit)
  }
- field.addEventListener('focus',schedule,options)
- field.addEventListener('input',schedule,options)
+ // Collapse synchronously on focus. Keep the same input and caret mounted.
+ field.addEventListener('focus',begin,options)
+ field.addEventListener('click',begin,options)
+ field.addEventListener('input',begin,options)
+ field.addEventListener('blur',schedule,options)
  viewport?.addEventListener('resize',schedule,options)
  viewport?.addEventListener('scroll',schedule,options)
  window.addEventListener('resize',schedule,options)
@@ -138,6 +170,7 @@ export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
  return()=>{
   controller.abort()
   window.cancelAnimationFrame(frame)
+  editing(false)
   reset()
  }
 }

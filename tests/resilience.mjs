@@ -84,23 +84,25 @@ test('Home reserves keyboard space without following Safari pan or scrolling the
  panel.dispatchEvent(new Event('focusin'))
  assert.equal(styles.size+attrs.size,0)
 })
-test('Delete My Data keeps its field above a keyboard after Safari pans back, without scrolling Home',async()=>{
+test('Delete My Data collapses while typing, survives Safari pan and restores the notice on dismissal',async()=>{
  const fire=env()
  const viewport=Object.assign(new EventTarget(),{height:640,offsetTop:0,scale:1})
  let frame
  Object.assign(window,{innerHeight:640,visualViewport:viewport,requestAnimationFrame:fn=>{frame=fn;return 1},
   cancelAnimationFrame:()=>{frame=undefined}})
  const style={height:'',top:''}
- const box={scrollTop:0,closest:()=>({style}),getBoundingClientRect:()=>{
-  const top=parseInt(style.top)||0
-  return {top:top+12,bottom:top+(parseInt(style.height)||640)-12}
- }}
+ const attrs=new Set()
+ const box=Object.assign(new EventTarget(),{scrollTop:0,closest:()=>({style}),
+  toggleAttribute:(name,on)=>on?attrs.add(name):attrs.delete(name),getBoundingClientRect:()=>{
+   const top=parseInt(style.top)||0
+   return {top:top+12,bottom:top+(parseInt(style.height)||640)-12}
+  }})
  const rect=(a,b)=>()=>{
-  const y=(parseInt(style.top)||0)-box.scrollTop
+  const y=(parseInt(style.top)||0)-box.scrollTop+(attrs.has('data-typing')?0:348)
   return {top:y+a,bottom:y+b}
  }
- const field=Object.assign(new EventTarget(),{getBoundingClientRect:rect(493,541)})
- box.querySelector=()=>({getBoundingClientRect:rect(541,601)})
+ const field=Object.assign(new EventTarget(),{getBoundingClientRect:rect(145,193)})
+ box.querySelector=()=>({getBoundingClientRect:rect(193,253)})
  const stop=bindDeleteKeyboard(box,field)
  const paint=()=>{const fn=frame;frame=undefined;fn?.()}
  function change(height,offsetTop,event='resize'){
@@ -108,8 +110,13 @@ test('Delete My Data keeps its field above a keyboard after Safari pans back, wi
   viewport.dispatchEvent(new Event(event));paint()
  }
  document.activeElement=field
- field.dispatchEvent(new Event('focus'));paint()
+ assert.equal(field.getBoundingClientRect().top,493)
+ box.scrollTop=165
+ field.dispatchEvent(new Event('focus'))
+ assert(attrs.has('data-typing'))
+ paint()
  assert.equal(box.scrollTop,0)
+ assert.equal(field.getBoundingClientRect().top,145)
  change(394,246)
  assert.equal(style.top,'246px')
  assert.equal(style.height,'394px')
@@ -123,16 +130,36 @@ test('Delete My Data keeps its field above a keyboard after Safari pans back, wi
  // Dismissal with stale pan and no blur must restore the full dialog.
  change(640,125)
  assert.deepEqual(style,{height:'',top:''})
+ assert(!attrs.has('data-typing'))
+ assert.equal(field.getBoundingClientRect().top,493)
+ // Android Back may dismiss the keyboard but leave focus on the input.
+ field.dispatchEvent(new Event('click'));paint()
+ assert(attrs.has('data-typing'))
+ const press=type=>Object.assign(new Event(type),{pointerId:5,isPrimary:true,button:0})
+ box.dispatchEvent(press('pointerdown'))
+ document.activeElement=null
+ field.dispatchEvent(new Event('blur'));paint()
+ assert(attrs.has('data-typing'),'do not move a button between press and release')
+ window.dispatchEvent(press('pointerup'));paint()
+ assert(!attrs.has('data-typing'))
+ document.activeElement=field
+ field.dispatchEvent(new Event('focus'));paint()
+ assert(attrs.has('data-typing'))
+ field.dispatchEvent(new Event('blur'));document.activeElement=null;paint()
+ assert(!attrs.has('data-typing'))
  viewport.scale=2
  change(320,70)
  assert.deepEqual(style,{height:'',top:''})
  viewport.scale=1
+ document.activeElement=field
+ field.dispatchEvent(new Event('focus'))
  change(380,0)
  assert.equal(style.height,'380px')
  await fire('resize')
  stop();paint()
  change(345,0)
  assert.deepEqual(style,{height:'',top:''})
+ assert(!attrs.has('data-typing'))
 })
 
 test('Home settles before native focus and never moves the field during keyboard animations',async t=>{
