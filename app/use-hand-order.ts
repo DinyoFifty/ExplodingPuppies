@@ -68,12 +68,13 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
  }
  // Polls and other players' turns can update the table mid-drag. Only a
  // change to the visible hand itself or a private decision cancels a drag.
- const latest=useRef(move)
- useLayoutEffect(()=>{latest.current=move})
+ const fast=r.botTier===3
+ const latest=useRef({move,motion})
+ useLayoutEffect(()=>{latest.current={move,motion:motion&&!fast}})
  const gesture=useRef<ReturnType<typeof bindHandDrag>|undefined>(undefined)
  useLayoutEffect(()=>{
   if(!visible||!rack.current)return
-  const drag=bindHandDrag(rack.current,(from,to)=>latest.current(from,to),setDragging,effect)
+  const drag=bindHandDrag(rack.current,(from,to)=>latest.current.move(from,to),setDragging,effect,()=>latest.current.motion)
   gesture.current=drag
   return ()=>{gesture.current=undefined;drag.dispose()}
  },[visible,effect])
@@ -84,8 +85,8 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
  // A teammate can move the same cards during a drag. Cancel the captured
  // indices, but keep the listeners and post-drop click suppression in place.
  useLayoutEffect(()=>{if(shared)gesture.current?.cancel()},[shared,signature])
- const fast=r.botTier===3
  useLayoutEffect(()=>{
+  if(dragging)return
   const root=rack.current
   const before=positions.current
   positions.current=new Map()
@@ -98,13 +99,13 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
    positions.current.set(id,{x,y})
    return {card,x,y,old:before.get(id)}
   })
-  if(!before.size||root.hasAttribute('data-settling')||root.hasAttribute('data-arranging'))return
-  const animations:Animation[]=[]
-  for(const {card,x,y,old} of moves){
+  const animations=gesture.current?.land(cards)??[]
+  if(before.size&&!root.hasAttribute('data-settling')&&!root.hasAttribute('data-arranging'))for(const {card,x,y,old} of moves){
    if(old&&old.x===x&&old.y===y)continue
    const transform=old?'translate3d('+(old.x-x)+'px,'+(old.y-y)+'px,0)':'translate3d(0,8px,0)'
    animations.push(card.animate([{transform,opacity:old?1:0},{opacity:1}],{duration:180,easing:'cubic-bezier(.2,.7,.3,1)'}))
   }
+  if(!animations.length)return
   const cancel=()=>animations.forEach(a=>a.cancel())
   root.addEventListener('pointerdown',cancel,{once:true})
   reduce.addEventListener?.('change',cancel)
@@ -113,7 +114,7 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
    root.removeEventListener('pointerdown',cancel)
    reduce.removeEventListener?.('change',cancel)
   }
- },[signature,motion,fast])
+ },[signature,motion,fast,dragging])
  const focusFrame=useRef<number|undefined>(undefined)
  useLayoutEffect(()=>()=>{if(focusFrame.current!==undefined)cancelAnimationFrame(focusFrame.current)},[])
  function onKey(e:KeyboardEvent<HTMLDivElement>,pos:number){

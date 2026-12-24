@@ -5,7 +5,7 @@ type Gesture={
  card:HTMLButtonElement;id:number;touch:boolean;startX:number;startY:number;x:number;y:number
  timer?:number;frame?:number;lifted?:HTMLDivElement;last?:number;fraction:number
  cards:HTMLButtonElement[];centers:{x:number;y:number}[]
- from:number;to:number;gripX:number;gripY:number
+ from:number;to:number;gripX:number;gripY:number;tilt:number;paintedX:number
 }
 
 // A release over the original button can still generate a click. The next
@@ -22,13 +22,34 @@ function suppressRelease(){
  return stop
 }
 
-export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void,dragging:(active:boolean)=>void,effect:(cue:'lift'|'swap'|'drop')=>void){
+export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void,dragging:(active:boolean)=>void,effect:(cue:'lift'|'swap'|'drop')=>void,motion=()=>true){
  const listeners=new AbortController()
  const {signal}=listeners
  const table=rack.closest('main')
  const scroller=table&&getComputedStyle(table).overflowY==='auto'?table:window
  let g:Gesture|undefined
  let settling:number|undefined,release:(()=>void)|undefined
+ const reduce=window.matchMedia?.('(prefers-reduced-motion: reduce)')
+ let dropPoint:{card:HTMLButtonElement;to:number;left:number;top:number;tilt:number}|undefined
+
+ // React has put the real card into its slot by the time this runs.
+ // Move only the artwork so the button is immediately tappable.
+ function land(cards:HTMLElement[]){
+  const point=dropPoint
+  dropPoint=undefined
+  if(!point||cards[point.to]!==point.card)return []
+  const face=point.card.querySelector('.face')
+  if(!face)return []
+  const rect=face.getBoundingClientRect()
+  const transform=pose(point.left-rect.left,point.top-rect.top,point.tilt)
+  return [
+   point.card.animate([{zIndex:2},{zIndex:2}],140),
+   face.animate([{transform},{}],{duration:140,easing:'cubic-bezier(.18,.9,.32,1.16)'})
+  ]
+ }
+ function pose(x:number,y:number,tilt:number){
+  return 'translate3d('+x+'px,'+y+'px,0) rotate('+tilt+'deg) scale(1.06)'
+ }
 
  function preview(s:Gesture,to:number){
   if(s.to===to)return
@@ -43,14 +64,21 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   s.lifted!.classList.toggle('outside',to<0)
  }
 
- function paint(s:Gesture,now?:number){
+ function paint(s:Gesture,now?:number,dropping=false){
   const bounds=rack.getBoundingClientRect()
   const x=s.x-bounds.left,y=s.y-bounds.top
   const over=x>=-18&&x<=bounds.width+18&&y>=-24&&y<=bounds.height+24
   const moved=Math.hypot(s.x-s.startX,s.y-s.startY)>4
   const to=!over?-1:!moved?s.from:nearestSlot(s.centers,x,y)
   preview(s,to)
-  s.lifted!.style.transform='translate3d('+(s.x-s.gripX)+'px,'+(s.y-s.gripY-(s.touch?32:8))+'px,0) rotate(-4deg) scale(1.06)'
+  // Travel since the last paint lets the lean follow reversals smoothly
+  // without waking a stationary drag or depending on the refresh rate.
+  const animate=reduce&&!reduce.matches&&motion()
+  s.tilt=animate?Math.max(-5,Math.min(5,s.tilt+(s.x-s.paintedX)/7)):0
+  s.paintedX=s.x
+  const left=s.x-s.gripX,top=s.y-s.gripY-(s.touch?32:8)
+  s.lifted!.style.transform=pose(left,top,s.tilt)
+  if(dropping&&animate&&to>=0)dropPoint={card:s.card,to,left,top,tilt:s.tilt}
   if(now!==undefined&&over&&moved){
    const edge=64
    const amount=s.y<edge&&bounds.top<0?s.y-edge:
@@ -106,7 +134,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   window.clearTimeout(s.timer)
   if(!s.lifted)return
   if(s.frame!==undefined)cancelAnimationFrame(s.frame)
-  if(drop)paint(s)
+  if(drop)paint(s,undefined,true)
   s.lifted.remove()
   // Do not animate the preview offsets back from the new DOM positions.
   rack.dataset.settling=''
@@ -126,12 +154,13 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  function start(target:EventTarget|null,point:Point,id:number,touch:boolean){
   const card=target instanceof Element?target.closest<HTMLButtonElement>('.inhand'):null
   if(!card||g)return
+  dropPoint=undefined
   const cards=Array.from(rack.querySelectorAll<HTMLButtonElement>('.inhand'))
   const from=cards.indexOf(card)
   if(cards.length<2||from<0)return
   const rect=card.getBoundingClientRect(),x=point.clientX,y=point.clientY
   const s:Gesture={card,id,touch,x,y,startX:x,startY:y,gripX:x-rect.left,gripY:y-rect.top,
-   cards,from,to:from,centers:[],fraction:0}
+   cards,from,to:from,centers:[],fraction:0,paintedX:x,tilt:0}
   g=s
   if(touch)s.timer=window.setTimeout(()=>lift(s),320)
  }
@@ -198,5 +227,5 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   delete rack.dataset.settling
   release?.()
  }
- return {dispose,cancel}
+ return {dispose,cancel,land}
 }

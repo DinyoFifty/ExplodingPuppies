@@ -111,7 +111,7 @@ test('A same-tab rejoin releases the shared hand before an old request returns',
  }finally{await act(async()=>root.unmount())}
 })
 
-test('A held card sleeps while stationary and scrolls the same distance across refresh rates',t=>{
+function dragHarness(t){
  let now=0,frame,scrolled=0,reads=0
  t.mock.method(performance,'now',()=>now)
  class Tile extends EventTarget{
@@ -130,7 +130,7 @@ test('A held card sleeps while stationary and scrolls the same distance across r
   remove(){}
   getBoundingClientRect(){reads++;return {left:0,top:0,width:360,height:3000,bottom:3000}}
  }
- const win=Object.assign(new EventTarget(),{setTimeout,clearTimeout,scrollBy:(_,y)=>{scrolled+=y}})
+ const win=Object.assign(new EventTarget(),{setTimeout,clearTimeout,matchMedia:()=>({matches:false}),scrollBy:(_,y)=>{scrolled+=y}})
  const env={innerHeight:844,Element:Tile,document:Object.assign(new EventTarget(),{createElement:()=>new Tile()}),
   window:win,requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{frame=undefined}}
  for(const [key,value] of Object.entries(env)){
@@ -139,6 +139,12 @@ test('A held card sleeps while stationary and scrolls the same distance across r
   globalThis[key]=value
  }
  const render=ms=>{now+=ms;const paint=frame;frame=undefined;paint?.(now)}
+ return {Tile,win,render,get reads(){return reads},get scrolled(){return scrolled},get frame(){return frame},reset(){reads=scrolled=0}}
+}
+
+test('A held card sleeps while stationary and scrolls the same distance across refresh rates',t=>{
+ const harness=dragHarness(t)
+ const {Tile,win,render}=harness
  for(const hz of [60,90,120]){
   const rack=new Tile(),other=new Tile()
   other.offsetLeft=100
@@ -148,16 +154,49 @@ test('A held card sleeps while stationary and scrolls the same distance across r
   rack.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerType:'mouse',button:0,pointerId:1,isPrimary:true,clientX:50,clientY:110}))
   move(300)
   render(16)
-  reads=scrolled=0
+  harness.reset()
   for(let i=0;i<hz;i++)render(1000/hz)
-  assert.equal(reads,0)
+  assert.equal(harness.reads,0)
   move(820);move(840)
   for(let i=0;i<hz;i++)render(1000/hz)
-  assert.equal(reads,hz)
-  assert.equal(scrolled,840)
+  assert.equal(harness.reads,hz)
+  assert.equal(harness.scrolled,840)
   render(1000)
-  assert(scrolled<=869)
+  assert(harness.scrolled<=869)
   drag.dispose()
-  assert.equal(frame,undefined)
+  assert.equal(harness.frame,undefined)
+ }
+})
+
+test('A drag leans with movement, commits immediately, then lands only in the expected slot',t=>{
+ const {Tile,win,render}=dragHarness(t)
+ for(const mode of ['normal','reduced','off','replaced','outside']){
+  const rack=new Tile(),other=new Tile(),moves=[]
+  other.offsetLeft=100
+  let ghost
+  win.matchMedia=()=>({matches:mode==='reduced'})
+  rack.appendChild=tile=>{ghost=tile}
+  rack.querySelectorAll=()=>[rack,other]
+  rack.querySelector=()=>({getBoundingClientRect:()=>({left:100,top:60}),animate:(keys,opts)=>({keys,opts})})
+  rack.animate=()=>({})
+  const drag=bindHandDrag(rack,(...move)=>moves.push(move),()=>{},()=>{},()=>mode!=='off')
+  const pointer=(name,x)=>(name==='pointerdown'?rack:win).dispatchEvent(Object.assign(new Event(name),
+   {pointerType:'mouse',button:0,buttons:1,pointerId:1,isPrimary:true,clientX:x,clientY:110}))
+  pointer('pointerdown',50)
+  pointer('pointermove',220)
+  const decorated=mode!=='off'&&mode!=='reduced'
+  assert.match(ghost.style.transform,decorated?/rotate\(5deg\)/:/rotate\(0deg\)/)
+  pointer('pointermove',140)
+  render(16)
+  assert.match(ghost.style.transform,decorated?/rotate\(-5deg\)/:/rotate\(0deg\)/)
+  pointer('pointerup',mode==='outside'?600:140)
+  assert.deepEqual(moves,mode==='outside'?[]:[[0,1]])
+  const animations=drag.land(mode==='replaced'?[rack,other]:[other,rack])
+  if(mode==='normal'){
+   assert.match(animations[1].keys[0].transform,/translate3d\(-10px,-68px,0\) rotate\(-5deg\)/)
+   assert(animations[1].opts.duration<=160)
+  }else assert.deepEqual(animations,[])
+  assert.deepEqual(drag.land([other,rack]),[])
+  drag.dispose()
  }
 })
