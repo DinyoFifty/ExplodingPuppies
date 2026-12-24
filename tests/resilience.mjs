@@ -976,6 +976,15 @@ test('Landing and lobby panels start opaque before room data arrives',async()=>{
   assert.doesNotMatch(body,/(?:^|;)\s*(?:animation(?:-name)?|opacity|filter)\s*:/)
 })
 
+test('Visual effects keep existing entrance animations attached',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const css=readFileSync('app/globals.css','utf8')
+ const calm=css.match(/\.calm \*[^{}]*\{([^}]*)\}/)?.[1]
+ assert.match(calm,/animation-duration:\s*0s!important/)
+ assert.match(calm,/animation-delay:\s*0s!important/)
+ assert.doesNotMatch(calm,/\banimation(?:-name)?:/)
+})
+
 test('Pages service worker cleans up legacy caches without serving old CSS',async()=>{
  const {cleanupScript}=await import('../worker/cache.ts')
  const {runInNewContext}=await import('node:vm')

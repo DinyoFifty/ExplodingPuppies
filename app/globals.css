@@ -528,7 +528,13 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .reactChoices{justify-content:center;flex-wrap:wrap;margin-top:10px}
 .reactChoices .pill{font-size:1.05rem;min-height:44px;flex:1 0 auto;box-shadow:0 2px var(--ink)}
 .reactChoices .cardArt{width:29px}
-.calm *,.calm *::before,.calm *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+/* Keep each animation's start time. Removing its name would replay entrances
+   on already visible screens when Visual effects is turned back on. */
+.calm *,.calm *::before,.calm *::after{
+ animation-duration:0s!important;animation-delay:0s!important;
+ animation-iteration-count:1!important;animation-fill-mode:none!important;
+ transition:none!important;scroll-behavior:auto!important
+}
 @media(min-width:900px){
  .actionDock{display:flex;gap:17px;align-items:center;justify-content:space-between}
  .selectedInfo{flex:1}
