@@ -1,4 +1,4 @@
-import type {KeyboardEvent,MouseEvent,PointerEvent} from 'react'
+import type {ChangeEvent,KeyboardEvent,MouseEvent,PointerEvent} from 'react'
 
 // Keep held keys from activating a new button after a prompt changes.
 export function stopRepeat(e:KeyboardEvent){
@@ -92,20 +92,24 @@ export function bindDialogFocus(root:HTMLDialogElement,active:()=>boolean){
 // A press anywhere on the track starts the drag immediately, including on iOS.
 // Keep the native range for keyboard and assistive technology changes.
 export const depthThumb=26
-export function dragDepth(e:PointerEvent<HTMLInputElement>,setPos:(pos:number)=>void){
- const input=e.currentTarget
- if(input.disabled||!e.isPrimary)return
- if(e.type==='pointerdown'){
-  if(e.button!==0)return
-  input.setPointerCapture(e.pointerId)
-  input.focus({preventScroll:true})
- }else if(!input.hasPointerCapture(e.pointerId))return
- e.preventDefault()
- const {left,width}=input.getBoundingClientRect()
- if(width<=depthThumb)return
- const fraction=(e.clientX-left-depthThumb/2)/(width-depthThumb)
- const pos=Math.round(Math.max(0,Math.min(1,fraction))*Number(input.max))
- if(pos!==input.valueAsNumber)setPos(pos)
+export function sliderEvents(setValue:(value:number)=>void,thumb:number){
+ function drag(e:PointerEvent<HTMLInputElement>){
+  const input=e.currentTarget
+  if(input.disabled||!e.isPrimary)return
+  if(e.type==='pointerdown'){
+   if(e.button!==0)return
+   // Capture the drag without forcing the dialog's keyboard focus outline.
+   input.setPointerCapture(e.pointerId)
+  }else if(!input.hasPointerCapture(e.pointerId))return
+  e.preventDefault()
+  const {left,width}=input.getBoundingClientRect()
+  if(width<=thumb)return
+  const fraction=Math.max(0,Math.min(1,(e.clientX-left-thumb/2)/(width-thumb)))
+  const min=Number(input.min),max=Number(input.max),step=Number(input.step)||1
+  const value=min+Math.round(fraction*(max-min)/step)*step
+  if(value!==input.valueAsNumber)setValue(value)
+ }
+ return {onPointerDown:drag,onPointerMove:drag,onChange:(e:ChangeEvent<HTMLInputElement>)=>setValue(e.currentTarget.valueAsNumber)}
 }
 
 // Short sheets and the backdrop have no scroll range to contain a gesture.

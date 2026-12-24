@@ -1,6 +1,6 @@
 'use client'
 import {bindEditor} from './home-keyboard'
-import {depthThumb,dragDepth} from './input'
+import {depthThumb,sliderEvents} from './input'
 import {memo,useContext,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,Bone,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {teamOf,won,zombieFaces,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
@@ -329,8 +329,8 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
   {insert&&!awaitingPlacement&&<div className="insertion">
     <label htmlFor="depth">Position {pos+1} of {r.pile+1}{pos===0?' · Next draw':pos===r.pile?' · Bottom':''}</label>
     <input id="depth" type="range" style={css({'--thumb':depthThumb+'px','--fill':(r.pile?pos/r.pile*100:0)+'%'})} min={0} max={r.pile} value={pos} disabled={locked}
-     onPointerDown={e=>dragDepth(e,setPos)} onPointerMove={e=>dragDepth(e,setPos)}
-     aria-label="Deck position" aria-valuetext={(pos+1)+' of '+(r.pile+1)+(pos===0?', next draw':pos===r.pile?', bottom':'')} onChange={e=>setPos(e.target.valueAsNumber)}/>
+     {...sliderEvents(setPos,depthThumb)}
+     aria-label="Deck position" aria-valuetext={(pos+1)+' of '+(r.pile+1)+(pos===0?', next draw':pos===r.pile?', bottom':'')}/>
     {!m.readOnly&&<div className="row"><button className="pill" data-current={pos===0||undefined} disabled={busy} onClick={()=>setPos(0)}>Top</button>
     <button data-repeat="" className="pill" disabled={busy} onClick={()=>setPos(Math.floor(Math.random()*(r.pile+1)))}><Dices/> Random</button>
     <button className="pill" data-current={pos===r.pile||undefined} disabled={busy} onClick={()=>setPos(r.pile)}>Bottom</button></div>}

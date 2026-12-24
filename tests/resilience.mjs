@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
-import {bindDialogFocus,containDialogScroll,depthThumb,dragDepth,guardClicks,showPress,stopRepeat} from '../app/input.ts'
+import {bindDialogFocus,containDialogScroll,depthThumb,sliderEvents,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard,bindDeleteKeyboard,bindEditor} from '../app/home-keyboard.ts'
 import {bindPlayerScroll,revealHandPrompt,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
@@ -45,13 +45,15 @@ test('A tap can focus the Delete field before the dialog recovers lost focus',as
 test('Pressing away from the thumb selects immediately and tracks one pointer until release',()=>{
  let capture
  const positions=[]
- const slider={max:'50',valueAsNumber:0,disabled:false,
+ const slider={min:'0',max:'50',valueAsNumber:0,disabled:false,
   getBoundingClientRect:()=>({left:50,width:200+depthThumb}),
   setPointerCapture:id=>{capture=id},hasPointerCapture:id=>capture===id,
-  focus:opts=>assert.equal(opts.preventScroll,true)}
+  focus:()=>assert.fail('Touch must not force keyboard focus')}
+ const events=sliderEvents(pos=>{positions.push(pos);slider.valueAsNumber=pos},depthThumb)
  function press(type,x,overrides={}){
-  dragDepth({currentTarget:slider,type,clientX:50+depthThumb/2+x,pointerId:1,isPrimary:true,
-   button:0,preventDefault(){},...overrides},pos=>{positions.push(pos);slider.valueAsNumber=pos})
+  const drag=type==='pointerdown'?events.onPointerDown:events.onPointerMove
+  drag({currentTarget:slider,pointerType:'touch',type,clientX:50+depthThumb/2+x,pointerId:1,isPrimary:true,
+   button:0,preventDefault(){},...overrides})
  }
  press('pointermove',100)
  press('pointerdown',180,{button:2})
@@ -69,6 +71,22 @@ test('Pressing away from the thumb selects immediately and tracks one pointer un
  press('pointerdown',60)
  assert.deepEqual(positions,[45,25,0,50])
  assert.equal(capture,undefined)
+})
+
+test('Volume snaps to 5% steps and keeps native keyboard changes',()=>{
+ const values=[]
+ const events=sliderEvents(value=>values.push(value),24)
+ const slider={min:'0',max:'100',step:'5',valueAsNumber:85,
+  getBoundingClientRect:()=>({left:0,width:224}),
+  setPointerCapture(){},hasPointerCapture:()=>true,
+  focus:()=>assert.fail('Touch must not force keyboard focus')}
+ const e={currentTarget:slider,pointerType:'touch',pointerId:1,isPrimary:true,button:0,preventDefault(){}}
+ events.onPointerDown({...e,type:'pointerdown',clientX:64})
+ events.onPointerMove({...e,type:'pointermove',clientX:139})
+ events.onPointerMove({...e,type:'pointermove',clientX:229})
+ slider.valueAsNumber=95
+ events.onChange({currentTarget:slider})
+ assert.deepEqual(values,[25,65,100,95])
 })
 
 test('Touch drags stay with an enabled placement slider even across the backdrop',t=>{

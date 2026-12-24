@@ -1,4 +1,5 @@
 'use client'
+import {sliderEvents} from './input'
 import {ActionButton} from './pending'
 import {useId,useState} from 'react'
 import {Check,Layers3} from 'lucide-react'
@@ -34,7 +35,8 @@ export function SettingsPanel({awake,setAwake,motion,animations,setAnimation,cus
   <Setting name="Custom sounds" hint="Turn off to use the original game sounds." on={custom} change={setCustom}/>
   <label htmlFor="volume">Sound volume · {percent}%{muted?' (muted)':''}</label>
   <input id="volume" type="range" min="0" max="100" step="5" value={percent}
-   aria-label="Sound volume" aria-valuetext={percent+' percent'+(muted?', muted':'')} onChange={e=>setVolume(e.target.valueAsNumber/100)}/>
+   aria-label="Sound volume" aria-valuetext={percent+' percent'+(muted?', muted':'')}
+   {...sliderEvents(value=>setVolume(value/100),24)}/>
  </div>
 }
 
