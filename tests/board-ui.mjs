@@ -2,13 +2,17 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
-import {tsImport} from 'tsx/esm/api'
+import {register,tsImport} from 'tsx/esm/api'
 import {apply,createRoom,view} from '../game/engine.ts'
 import {botQueue,previewBots} from '../app/lobby-bots.ts'
 import {deckPreview,previewSetup,switchQueue} from '../app/setup.ts'
 import {cards,label,packList,pups,colors,botPaces,extraCards,presetFor,tableCounts} from '../game/model.ts'
 
-const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await tsImport('../app/play.tsx',import.meta.url)
+// The board and test provider must share the same React context.
+const modules=register({namespace:'board-ui'})
+const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await modules.import('../app/play.tsx',import.meta.url)
+const {Pending,ActionButton}=await modules.import('../app/pending.tsx',import.meta.url)
+await modules.unregister()
 const {Header,Avatar,DeckList,Help,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
@@ -330,6 +334,38 @@ test('Host sees three speed steps, including both saved Fast tiers, while alive,
  assert.doesNotMatch(board({...group,revive:false}),/aria-label="Increase bot speed"[^>]* disabled/)
  assert.match(board({...group,revive:false}),/class="botSpeed"/)
 })
+test('Decision popups keep Close and leave saving to the room header',()=>{
+ const players=[{...human,dead:false},...bots]
+ const prompt={kind:'give',title:'Potluck',desc:'Choose one card.',options:[{v:'0',label:'Skip',card:'skip'},{v:'1',label:'Dig Deeper',card:'dig'}]}
+ for(const host of ['me','a']){
+  const html=board({players,host,prompt})
+  assert.match(html,host==='me'?/aria-label="Save or leave room"/:/aria-label="Leave room"/)
+  const dialog=html.match(/<dialog [^>]*aria-label="Potluck".*?<\/dialog>/s)?.[0]
+  assert.ok(dialog)
+  assert.match(dialog,/aria-label="Close"/)
+  assert.match(dialog,/Dig Deeper/)
+  assert.doesNotMatch(dialog,/Save &amp; exit/)
+ }
+})
+test('Submitting one choice locks the whole list and highlights only the tapped row',()=>{
+ const prompt={kind:'give',title:'Potluck',until:100,options:[{v:'0',label:'Skip',card:'skip'},{v:'1',label:'Dig Deeper',card:'dig'}]}
+ const rows=(change={},window=100)=>{
+  const r={...table,step:7,prompt:{...prompt,...change}}
+  const value={action:'choose',step:7,v:'1',window}
+  const html=renderToStaticMarkup(createElement(Pending.Provider,{value},createElement(Board,{r,busy:true})))
+  return html.match(/<button [^>]*class="option [^>]*>/g)
+ }
+ const buttons=rows()
+ assert.equal(buttons.length,2)
+ for(const row of buttons)assert.match(row,/disabled=""/)
+ assert.match(buttons[0],/aria-label="Skip".*data-choice-locked="true"/)
+ assert.match(buttons[1],/aria-label="Dig Deeper".*aria-busy="true"/)
+ assert.doesNotMatch(buttons[0],/aria-busy/)
+ assert.doesNotMatch(buttons[1],/data-choice-locked/)
+ for(const other of [rows({readOnly:true}),rows({select:1}),rows({},101)]){
+  assert.doesNotMatch(other.join(''),/data-choice-locked|aria-busy/)
+ }
+})
 test('The host can still respond to a Nope window at every speed',()=>{
  const until=Date.now()+10000
  const pending={who:'a',name:'Skip',cards:['skip'],n:0,until}
@@ -381,7 +417,7 @@ test('Reading game history keeps one Nope dock and the original auto-pass deadli
  assert.match(history,/class="historyScroll"/)
  const otherSheet=render(Board,{r,covered:true})
  assert.match(otherSheet,/class="decision"/)
- assert.doesNotMatch(otherSheet,/class="reactionTray"/)
+ assert.doesNotMatch(otherSheet,/class="reactionTray"|Save &amp; exit for everyone/)
 })
 test('Three of a kind filters stale options by the active packs and rule switches',()=>{
  const options=Object.keys(cards).map((card,i)=>({card,label:label(card,true),v:String(i)}))
@@ -1057,8 +1093,7 @@ test('Round awards credit all tied leaders by visible seat name',()=>{
  assert.match(html,/Professional Hater.*Nopes played · 3.*Luna \+ Scout/s)
 })
 
-test('Submission feedback follows only the chosen action, option and physical NOW card',async()=>{
- const {Pending,ActionButton}=await tsImport('../app/pending.tsx',import.meta.url)
+test('Submission feedback follows only the chosen action, option and physical NOW card',()=>{
  const button=props=>createElement(ActionButton,{disabled:true,...props},'Ready')
  const controls=[
   button({action:'draw',pendingLabel:'Drawing…'}),

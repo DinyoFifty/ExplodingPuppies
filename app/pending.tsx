@@ -8,5 +8,6 @@ type Props=ComponentProps<'button'>&{action:string;choice?:string;cardId?:string
 export function ActionButton({action,choice,cardId,pendingLabel,children,...props}:Props){
  const sending=useContext(Pending)
  const active=sending?.action===action&&(choice===undefined||choice===sending.v)&&(cardId===undefined||cardId===sending.cardId)
- return <button {...props} aria-busy={active||undefined}>{active&&pendingLabel?pendingLabel:children}</button>
+ const waiting=choice!==undefined&&sending?.action===action&&!active
+ return <button {...props} aria-busy={active||undefined} data-choice-locked={waiting||undefined}>{active&&pendingLabel?pendingLabel:children}</button>
 }

@@ -457,9 +457,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .pickerSlot .slotLabel small{display:flex;align-items:center;gap:4px;color:inherit;font-weight:800;margin:0 0 2px}
 .slotLabel svg{width:1.1em;height:1.1em}
 .pickerSlot>svg{flex:none}
-.pickerSlot[data-back=god]:disabled>svg{color:inherit}
+.pickerSlot[data-back=god]:disabled:not([data-choice-locked])>svg{color:inherit}
 .pickerSlot:focus-visible{outline-offset:1px}
-.decision .pickerSlot:disabled{background:#dae0e4;color:#394856}
 .many .option{justify-content:flex-start;text-align:left;font-size:.96rem}
 .order{display:grid;gap:10px}.orderline{gap:10px;background:var(--tone);box-shadow:0 2px var(--ink)}
 .orderline strong{flex:1 1 6rem;line-height:1.24}
@@ -648,8 +647,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .savedRow strong{font:400 1.42rem/1.1 var(--display);display:block}.savedRow small{font-weight:900;color:#12505b;margin-top:2px}
 .savedGames summary{text-align:center;color:var(--teal);font-weight:950;cursor:pointer;padding:15px 0 0}
 .savedGames details .savedRow{background:#fffbec;border-width:2px}.savedGames details .pup{width:38px}
-.savedRetry,.pauseDecision{width:100%;font-weight:900;text-decoration:underline;color:var(--teal);min-height:44px}
-.savedRetry{margin-bottom:8px}.pauseDecision{margin-top:14px;gap:7px}
+.savedRetry{width:100%;font-weight:900;text-decoration:underline;color:var(--teal);min-height:44px;margin-bottom:8px}
 .pauseIcon{position:relative;width:96px;margin:0 auto 20px}
 .pauseIcon .pup{width:100%}.pauseIcon svg{position:absolute;bottom:0;right:-6px;background:var(--gold);border:var(--stroke);border-radius:50%;padding:7px;width:39px;height:39px}
 .paused small{margin-top:20px;color:#36505a}.paused p{margin:12px auto}
@@ -1267,8 +1265,8 @@ dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:var(
 .reactionText strong{flex:1;overflow-wrap:anywhere}
 .reactionTray .reactChoices{margin-top:6px}
 .reactionTray .pill{max-width:100%;white-space:normal}
-.reactionTray .reactChoices small,dialog.shade[data-table-sheet] :is(.pauseDecision,.readingCard>small){color:var(--aqua)}
-.reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle,.pill,.chooseTarget){color:var(--ink)}
+.reactionTray .reactChoices small,dialog.shade[data-table-sheet] .readingCard>small{color:var(--aqua)}
+.reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle,.pill,.chooseTarget):not([aria-busy=true]){color:var(--ink)}
 dialog.shade[data-table-sheet] .modal :focus-visible{outline-color:var(--gold)}
 dialog.shade[data-table-sheet] .clock:not(.urgent){background:#061b2d;color:var(--paper)}
 .board:has(.reactionTray),.board[data-history-reaction]{
@@ -1315,7 +1313,6 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 .decision .intro p{flex:1 1 9rem;overflow-wrap:anywhere}
 .decision .intro,.insertion .row{flex-wrap:wrap}
 .decision .insertion .pill{max-width:100%;white-space:normal}
-.decision .pauseDecision{height:auto;white-space:normal}
 .targets .option,.chooseTarget{justify-content:flex-start;text-align:left;gap:10px}
 .targets .option[aria-pressed=true]{background:#c1f4df}
 .playerLabel{flex:1;min-width:0;line-height:1.2}
@@ -1335,7 +1332,6 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 .modal .prefsave{position:sticky;z-index:2;bottom:calc(-24px - var(--safe-bottom));padding:8px 0 calc(14px + var(--safe-bottom));background:var(--paper)}
 .decisionFooter{padding:8px 0 4px}
 .decisionFooter .big{margin-top:4px}
-.modal .pauseDecision{min-height:44px}
 /* Leave order and position confirmations below their rows during scroll. */
 @media(max-height:740px){
  .modal:has(.decision) :is(.order,.options){gap:8px}
@@ -1348,7 +1344,6 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
  .decision:has(.insertion) .facepair{margin:8px auto 14px}
  .decision:has(.insertion) .face:only-child{max-width:clamp(56px,calc(50dvh - 220px),112px)}
  .insertion input{display:block;margin:3px 0 6px}
- .decision:has(.insertion) .pauseDecision{margin-top:6px}
 }
 .modal:has(.historyPanel){display:flex;flex-direction:column;height:min(720px,86dvh);overflow:hidden;padding-bottom:calc(8px + var(--safe-bottom))}
 .modal:has(.historyPanel) .modalHead{flex:none;margin-bottom:10px}
@@ -1552,13 +1547,15 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 .playerchip strong{line-height:1.35;unicode-bidi:isolate;max-width:min(18em,55vw);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .turncopy h2,.declared h3{line-height:1.18}
 .marked{white-space:nowrap;line-height:1.1}
-.move button:disabled,.draw:disabled,.option:disabled,.decision button:disabled,.pill:disabled{
+/* A submitted choice locks its siblings without repainting them as unavailable. */
+.move button:disabled,.draw:disabled,:is(.option,.decision button,.pill):disabled:where(:not([data-choice-locked])){
  opacity:1;background:#dae0e4;color:#394856;border-color:#65737e;box-shadow:none
 }
-button[aria-busy=true]:is(.big,.option,.pill,.pauseDecision,.topdeck){
+button[data-choice-locked]{opacity:1;-webkit-text-fill-color:currentColor}
+button[aria-busy=true]:is(.big,.option,.pill,.topdeck){
  opacity:1;outline:3px solid var(--gold);outline-offset:-4px
 }
-button[aria-busy=true]:is(.big,.option,.pill,.pauseDecision){background:var(--ink)!important;color:var(--gold)}
+button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;color:var(--gold)}
 @media(max-width:735px){
  .board{--banner:max(86px,5.8rem)}
  .tableplayers{height:max(79px,5.35rem)}

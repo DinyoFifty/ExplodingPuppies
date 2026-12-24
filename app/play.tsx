@@ -5,7 +5,7 @@ import {teamOf,won,plusEffects,revealMs,type Note,requestCards,botsRemaining,can
 import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,partnerFlags,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
 import {useCounter,Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
-import {LockKeyhole,Save} from 'lucide-react'
+import {LockKeyhole} from 'lucide-react'
 import type {Draft,Steal} from '../game/model'
 import type {GameAudio} from './audio'
 import {Scoreboard} from './scoreboard'
@@ -241,6 +241,11 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
  const paused=m.kind==='watch'&&!!r.pausedWatch
  const nope=paused&&r.prompt?.kind==='block'?<ReactionTray r={r} send={send} busy={busy}/>:null
  const locked=busy||!!m.readOnly||paused
+ // A suspended prompt can share a choice value with the active reaction.
+ // Multi-select rows are local toggles. Only their footer submits a choice.
+ const pending=useContext(Pending)
+ const submitting=!paused&&!m.readOnly&&!m.select&&pending?.action==='choose'&&pending.window===m.until
+  &&(pending.step===undefined||pending.step===r.step)
  const [query,search]=useState('')
  const asking=m.kind==='request',recover=m.kind==='recover'
  const term=cardSearch(query)
@@ -309,12 +314,14 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   {(asking||recover)&&<div className="findCard"><Search size={19}/><input type="search" aria-label="Search cards" placeholder="Search cards" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>}
   {(asking||recover)&&!options.length&&<p role="status">No matching cards.</p>}
   <div className={'options '+(targets?'targets':options.length>4?'many':'')+(recover?' recoveryOptions':'')}>
+  <Pending.Provider value={submitting?pending:null}>
   {!(m.previewUntil&&m.kind==='peek')&&options.map((o,i)=>m.kind==='steal'||m.kind==='duel'?
    <PickerSlot key={o.v} option={o} kind={m.kind} busy={locked} choose={choose}/>:
    <ActionButton action="choose" choice={o.v} data-repeat={m.select?"":undefined} key={o.v} data-cue={o.v==='pass'?'pass':undefined} aria-label={o.dog===undefined?o.label+(o.quantity?' · '+o.quantity+' available':''):undefined}
     aria-pressed={m.select?picked.includes(o.v):undefined} disabled={locked||!!m.select&&picked.length>=m.select&&!picked.includes(o.v)} onClick={()=>pickOption(o)} className={'option '+(o.v==='die'?'die':!paused&&i===0&&m.options.length<=2?'gold':'')}>
    {o.dog!==undefined?<PlayerLabel r={r} id={o.v} who={o.label} dog={o.dog}/>:<>{o.card&&<CardArt k={o.card}/>}<span>{o.label}{o.quantity&&<small> ×{o.quantity}</small>}</span>{picked.includes(o.v)&&<b>✓{picked.filter(x=>x===o.v).length}</b>}</>}
   </ActionButton>)}
+  </Pending.Provider>
   </div>
   {m.select&&!m.readOnly&&<div className="decisionFooter selectCards">
     <button data-repeat="" className="pill" disabled={busy||!picked.length} onClick={()=>setPicked(picked.slice(0,-1))}>Undo</button>
@@ -322,7 +329,6 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
      <Check/>{recover?'Recover':'Give'} {picked.length} / {m.select}
     </ActionButton>
   </div>}
-  {r.me===r.host&&<ActionButton action="pause" pendingLabel="Saving…" className="pauseDecision" disabled={busy} onClick={()=>send({action:'pause'})}><Save size={17}/>Save &amp; exit for everyone</ActionButton>}
   </div>
  </Modal>
 }
