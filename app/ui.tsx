@@ -3,6 +3,7 @@
 import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
+import {Scoreboard} from './scoreboard'
 import {Presets} from './presets'
 import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
 import {bindHomeKeyboard} from './home-keyboard'
@@ -453,6 +454,7 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
     {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} onClick={()=>send({action:'kick',target:p.id})} disabled={busy}><X size={17}/></button>}
    </div>)}
    </div>
+   <Scoreboard r={r}/>
    {n<2&&<p className="waiting">Invite a friend or add a bot to start.</p>}
    {host?<button className="big gold start" data-ripple="" data-ready={n>=2||undefined} data-saving-setup={n>=2&&savingSetup?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><i aria-hidden="true"/><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting"><span className="shimmer">Waiting for the host to start…</span></div>}
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>

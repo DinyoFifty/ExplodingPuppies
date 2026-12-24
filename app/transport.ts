@@ -243,6 +243,7 @@ export function validView(v:View){
     !rows.every(p=>p&&typeof p.id==='string'&&p.id&&typeof p.name==='string'&&validAvatar(p.dog)&&
      (p.hipBat==null||count(p.hipBat)&&p.hipBat>0&&!p.dead)&&
      (p.claim?.remaining==null||count(p.claim.remaining)&&p.claim.remaining>=1&&p.claim.remaining<=((v.deckVersion??0)>=13?4:2))&&
+     (p.session==null||[p.session.rounds,p.session.saves,p.session.played].every(count))&&
      (p.tower==null||count(p.tower))&&(p.outTurn==null||count(p.outTurn))&&
      (p.deaths==null||count(p.deaths))&&(p.placement==null||count(p.placement)&&p.placement>0&&p.placement<=rows.length)&&
      [p.count,p.draws,p.wins,p.saves,p.played].every(count)&&Array.isArray(p.marks)&&p.marks.every(card))||

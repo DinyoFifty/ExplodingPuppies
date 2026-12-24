@@ -308,7 +308,8 @@ export function counts(packs:Pack[],n:number,full=false,revive=true,legacy=false
 }
 export type Cue={seq:number;from:string;to:string;k?:Key;kind:'move'|'play'|'nope'|'save'|'out'|'revive'|'shuffle'}
 export type Link={by?:string;to:string;k?:Key;added:number;remaining:number}
-export type Player={placement?:number;deaths?:number;connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;hipBat?:number;claim?:{by:string;card:Key;remaining?:number;playedAt?:number}}
+export type SessionScore={rounds:number;played:number;saves:number}
+export type Player={session?:SessionScore;placement?:number;deaths?:number;connected?:boolean;cursed?:boolean;curseUntilDraw?:boolean;outTurn?:number;id:string;name:string;dog:number;bot:boolean;away:boolean;dead:boolean;wins:number;draws:number;saves:number;played:number;barking?:boolean;tower?:number;hipBat?:number;claim?:{by:string;card:Key;remaining?:number;playedAt?:number}}
 // The room clock gates each bot decision. Polls only wake the clock.
 // Wire values 1 and 2 are the same Fast speed for saved rooms and older clients.
 // Keep Ultra on value 3 so older tabs still recognize its animation budget.

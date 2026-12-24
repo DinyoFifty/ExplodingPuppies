@@ -180,3 +180,20 @@ test('Awards count a real Nope and attack, hide live counters and reset on a rem
  act(0,'start')
  assert.equal(r.study.marks[p[0].id].attacks,undefined)
 })
+
+test('Session scores accumulate once per completed round and stay out of active snapshots',()=>{
+ const {r,p,act,s}=table(2,false)
+ for(let i=1;i<=2;i++){
+  assert.equal(s(0).players[0].session,undefined)
+  p[0].hand=hand('skip')
+  p[1].hand=[] // A random Nope in the rematch would open a reaction window.
+  act(0,'play',{slots:[0]})
+  r.deck=['up','dog5']
+  act(1,'draw')
+  assert.equal(r.phase,'end')
+  assert.deepEqual(s(0).players[0].session,{rounds:i,played:i,saves:0})
+  act(0,'lobby')
+  assert.equal(s(0).players[0].wins,i)
+  if(i===1)act(0,'start')
+ }
+})

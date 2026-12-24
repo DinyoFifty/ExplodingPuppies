@@ -1591,3 +1591,10 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 .roundAwards>div{display:grid;grid-template-columns:auto 1fr 35%;align-items:center;gap:10px;border-top:1px solid #76562c40;padding:9px 0}
 .roundAwards small{color:var(--teal)}
 .roundAwards strong{text-align:right}
+
+.scoreboard{text-align:left}
+.scoreboard table{border-collapse:collapse;width:100%;font-size:.9rem;font-variant-numeric:tabular-nums}
+.scoreboard :is(td,th){text-align:right;padding:7px 3px;border-bottom:1px solid #a1906c66}
+.scoreboard th:first-child{text-align:left;overflow-wrap:anywhere}
+.scoreboard span,.scoreboard small{color:var(--teal)}
+.scoreboard small{margin-top:6px}

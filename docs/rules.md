@@ -142,6 +142,8 @@ Run `npm run downtime` to compare 600 simulated rounds per table size at 3, 5, 8
 
 **Round awards** recognize the leaders in each category after play ends. Tied leaders share the award. A category with no activity or a tie across the whole table is skipped. Lucky Dog counts survived face-down draws when at least a quarter of the face-down pile was Exploding Puppies. Award totals start with newly dealt games.
 
+**Session scoreboard** ranks current seats by wins in this room. Wins, plays and saves carry across rematches. A team win counts for every teammate. Cards played and saves start accumulating with the first round tracked for that seat.
+
 ## Barking Puppies
 
 New rooms have this expansion on by default. The host can change it in Game setup before the next round. Bots count toward the table size. With Full deck turned on, a two- or three-player table uses the five-player quantities.

@@ -206,6 +206,12 @@ function finish(r:Room,winner?:Seat){
     .forEach((q,i)=>{q.placement=i+2})
   }
  }
+ // This runs once inside the same room transaction as the win. Do not
+ // reconstruct missed totals for an older lobby or a newly joined seat.
+ for(const person of r.players){
+  const total=person.session??={rounds:0,played:0,saves:0}
+  total.rounds++;total.played+=person.played;total.saves+=person.saves
+ }
  r.winner=winner?.id??'';r.phase='end';r.queue=[];r.active=''
  r.debt=0;r.attacked=false
  delete r.chain;delete r.botTier;delete r.shuffles;delete r.teamTurnAt
@@ -1961,6 +1967,7 @@ export function view(r:Room,guest:string|null,now:number):View{
  return {...table,...order,...(r.phase==='end'&&{awards:awards(r)}),revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
    const q=actorFor(r,entityFor(r,person)),{hand,cause}=q
    return {id:person.id,name:person.name,dog:person.dog,bot:person.bot,away:person.away,dead:q.dead,wins:person.wins,draws:person.draws,
+   ...(r.phase!=='play'&&person.session&&{session:{rounds:person.session.rounds,played:person.session.played,saves:person.session.saves}}),
    saves:person.saves,played:person.played,cursed:q.cursed,curseUntilDraw:q.curseUntilDraw,outTurn:q.outTurn,
    barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:r.teams&&q.claim?{...q.claim,by:displaySeat(r,q.claim.by)}:q.claim,
    ...(r.teams&&{placement:q.placement,deaths:person.deaths}),barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}

@@ -77,6 +77,7 @@ for(const size of [2,3,4,5])test('A '+size+'-member win survives the inactive ho
   assert.equal(stats.wins,Number(win))
   assert.equal(stats.deaths,Number(!win))
   assert.equal(stats.tricks,i===0?size:0)
+  assert.deepEqual(end.players[i].session,{rounds:1,played:i===0?size:0,saves:0})
   assert.equal(end.players[i].wins,Number(win))
   assert.equal(end.players[i].placement,place)
   for(const record of [stats.history[0],stats.recent[0],await send(i,'report',{match:r.match})]){
@@ -93,6 +94,7 @@ for(const size of [2,3,4,5])test('A '+size+'-member win survives the inactive ho
  const lobby=await send(0,'lobby')
  assert.equal(lobby.phase,'lobby')
  assert.equal(lobby.teams,undefined)
+ assert.deepEqual(lobby.players.map(p=>p.session),end.players.map(p=>p.session))
  assert.deepEqual(lobby.extraPuppies,r.extraPuppies)
  const profile=p=>[p.id,p.name,p.dog]
  assert.deepEqual(lobby.players.map(profile),r.players.map(profile))
