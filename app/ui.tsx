@@ -48,8 +48,10 @@ function subscribeSprite(changed:()=>void){
  }
 }
 const spriteReady=()=>spriteState==='ready'
-export function Avatar({dog}:{dog:number}){
+export function Avatar({dog,portrait=false}:{dog:number;portrait?:boolean}){
  const ready=useSyncExternalStore(subscribeSprite,spriteReady,()=>false)
+ // Keep the default portrait visible from the first render while the other pups load.
+ if(portrait&&dog===0)return <span className="pup corgi" role="img" aria-label={pups[dog]}/>
  return <span className="pup" style={{backgroundPosition:(dog%4)*100/3+'% '+Math.floor(dog/4)*50+'%',backgroundImage:ready?'url('+sprite+')':undefined}} role="img" aria-label={pups[dog]}>
   {!ready&&<PawPrint aria-hidden="true"/>}
  </span>
@@ -198,7 +200,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    {playing?<div className="recoveryHeading">{heading}</div>:heading}
    {!playing&&<><div className="picker">
     <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(-1)} aria-label="Previous pup"><ChevronLeft/></button>
-    <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog}/></div>
+    <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog} portrait/></div>
     <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(1)} aria-label="Next pup"><ChevronRight/></button>
    </div>
    <div className="breedName" aria-live="polite">{full?'Room full':pups[dog]}</div>

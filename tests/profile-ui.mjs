@@ -7,6 +7,13 @@ import {tsImport} from 'tsx/esm/api'
 const {Reviews}=await tsImport('../app/reviews.tsx',import.meta.url)
 const {Landing,StatsPanel}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
+test('The first portrait shows the Corgi without waiting for the sprite and respects saved pups',()=>{
+ const entry=dog0=>render(Landing,{saved:[],name0:'',dog0,initial:''})
+ assert.match(entry(0),/class="pup corgi" role="img" aria-label="Corgi"><\/span>/)
+ const saved=entry(1)
+ assert.match(saved,/class="pup"[^>]*aria-label="Husky"/)
+ assert.doesNotMatch(saved,/class="pup corgi"/)
+})
 test('The home emblem stays on Pick your pup and is absent from Join room',()=>{
  const entry=initial=>render(Landing,{saved:[],name0:'',dog0:1,initial})
  assert.match(entry(''),/class="logoArt".*Pick your pup/s)

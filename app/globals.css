@@ -94,6 +94,7 @@ section.lobby .wins svg{color:var(--gold)}
 .portrait{width:clamp(124px,17vh,158px);aspect-ratio:1;background:repeating-conic-gradient(#fff3 0 10deg,transparent 10deg 20deg),var(--tone);border:var(--stroke);border-radius:50%;display:grid;place-items:center;animation:pupIn .44s ease-out}
 .breedName{text-align:center;font:1.15rem/1.1 var(--display);color:var(--teal)}
 .portrait .pup{width:105%;filter:drop-shadow(0 4px 0 #00101e66);transform:rotate(-5deg)}
+.portrait .corgi{background-image:url(./corgi.webp?inline);background-size:contain}
 .circle{width:46px;height:46px;flex:none;background:#fffaf0;border:var(--stroke);box-shadow:0 3px 0 var(--ink);border-radius:50%}.circle svg{stroke-width:3.3}.circle.little{width:35px;height:35px;border-width:2px;box-shadow:0 2px var(--ink)}.little svg{width:19px}
 label,.tag{display:block}.tag,label{color:#36505a;font:950 .85rem/1.2 Nunito,sans-serif;text-transform:uppercase;letter-spacing:.09em;margin:18px 0 8px}
 .entry label{margin:15px 0 7px 2px}
