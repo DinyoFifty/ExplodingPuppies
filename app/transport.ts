@@ -1,7 +1,7 @@
 import {socketUrl,debug} from '../game/build.ts'
 import {validDraft} from '../game/draft.ts'
 import type {TeamUpdate} from '../game/model.ts'
-import {cards,capacity,normalizeCode,packList,validRoomCode,validExtras,type View} from '../game/model.ts'
+import {awardKeys,cards,capacity,normalizeCode,packList,validRoomCode,validExtras,type View} from '../game/model.ts'
 import {validAvatar,validPlayerId} from '../game/profile.ts'
 import {supportedSchema} from './storage.ts'
 import {telemetry} from './telemetry.ts'
@@ -252,6 +252,9 @@ export function validView(v:View){
  if(v.turnSeats!==undefined&&(!Array.isArray(v.turnSeats)||!v.turnSeats.length||
     !v.turnSeats.every(i=>count(i)&&i<rows.length)||new Set(v.turnSeats).size!==v.turnSeats.length||
     v.phase==='play'&&!v.turnSeats.some(i=>rows[i].id===v.active)))return false
+ if(v.awards!==undefined&&(v.phase!=='end'||!Array.isArray(v.awards)||v.awards.length>awardKeys.length||
+    v.awards.some(a=>!a||!awardKeys.includes(a.kind)||!count(a.score)||!a.score||!Array.isArray(a.ids)||!a.ids.length||
+     a.ids.length>rows.length||!a.ids.every(id=>rows.some(p=>p.id===id)))))return false
  if(!validTeamViews(v))return false
  if(v.revealed!=null&&(!Array.isArray(v.revealed)||v.revealed.length>v.pile||
     !v.revealed.every((x,i)=>x&&count(x.at)&&x.at<v.pile&&card(x.k)&&(!i||x.at>v.revealed![i-1].at))))return false

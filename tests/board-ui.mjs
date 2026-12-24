@@ -834,3 +834,8 @@ test('Invite QR encodes the canonical room URL without private query or seat dat
  const {QRCodeSVG}=await import('qrcode.react')
  assert(html.includes(render(QRCodeSVG,{title:'Scan to join room ABC2345',value:origin+'/?room=ABC2345',marginSize:4,level:'M',size:205})))
 })
+
+test('Round awards credit all tied leaders by visible seat name',()=>{
+ const html=render(Winner,{r:{...table,phase:'end',awards:[{kind:'nopes',ids:['me','a'],score:3}]}})
+ assert.match(html,/Professional Hater.*Nopes played · 3.*Luna \+ Scout/s)
+})

@@ -151,3 +151,32 @@ test('Elimination lines are public and independent of the eliminated hand',()=>{
  assert.equal(view(r,null,t).log.find(e=>e.key==='up').text,line)
  assert.doesNotMatch(line,/Nope|Future/)
 })
+
+test('Lucky Dog counts survived draws from the hidden pool and ignores face-up hazards',()=>{
+ for(const exposed of [[],[1]]){
+  const {r,p,act}=table(2,false)
+  r.deck=['dog4','boom','dog5','dog6']
+  r.exposed=exposed
+  act(0,'draw')
+  assert.equal(r.study.marks[p[0].id].lucky,exposed.length?undefined:1)
+ }
+})
+test('Awards count a real Nope and attack, hide live counters and reset on a rematch',()=>{
+ const {r,p,play,choose,s,act}=table(2,false)
+ p[0].hand=hand('attack')
+ p[1].hand=hand('nope')
+ play(0)
+ choose(1,s(1).prompt.options.find(o=>o.card==='nope').v)
+ assert.equal(s(0).awards,undefined)
+ assert.equal(view(r,null,t).study,undefined)
+ r.deck=['up','skip']
+ act(0,'draw')
+ const list=s(1).awards
+ assert.deepEqual(list,view(r,null,t).awards)
+ for(const [kind,index] of [['attacks',0],['nopes',1],['firstOut',0]])
+  assert.deepEqual(list.find(a=>a.kind===kind),{kind,ids:[p[index].id],score:1})
+ assert(!list.some(a=>a.kind==='lucky'))
+ act(0,'lobby')
+ act(0,'start')
+ assert.equal(r.study.marks[p[0].id].attacks,undefined)
+})

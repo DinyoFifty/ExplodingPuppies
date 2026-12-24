@@ -8,6 +8,7 @@ import {Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui
 import {LockKeyhole,Save} from 'lucide-react'
 import type {Draft,Steal} from '../game/model'
 import type {GameAudio} from './audio'
+import {RoundAwards} from './awards'
 import {Chain,Flights} from './effects'
 import {GripHorizontal,Search} from 'lucide-react'
 import {useHandOrder} from './use-hand-order'
@@ -717,6 +718,7 @@ export function Winner({r,send,busy,show}:Props&{show:(s:string)=>void}){
    <span role="cell">{p.played}</span><span role="cell">{p.saves}</span><span role="cell">{p.wins}</span>
   </div>})}
  </div>
+ <RoundAwards r={r}/>
  {r.me===r.host?<button className="big gold" disabled={busy} onClick={()=>send({action:'lobby'})}><RotateCcw/>Back to lobby</button>:<div className="waiting shimmer">Waiting for the host to reopen the lobby.</div>}
  <button className="big plain" onClick={()=>show('review')}><Trophy/>Round stats &amp; feedback</button>
  <button className="big plain" onClick={()=>show('history')}><History/>Game history</button></section>

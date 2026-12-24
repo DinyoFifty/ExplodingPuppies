@@ -1,15 +1,45 @@
 import type {Room,Seat} from './engine.ts'
 import {displaySeat,entityFor,individual} from './entities.ts'
-import type {Cue,Key,Review,WaitStats} from './model.ts'
+import {awardKeys,type Award,type AwardKind,type Cue,type Key,type Review,type WaitStats} from './model.ts'
 
+// Aggregate counts stay inside the room. Only the winning seats and scores
+// of completed rounds are public. Older saves have no speculative history.
+type Marks=Partial<Record<AwardKind,number>>
+export function credit(r:Room,p:Seat,kind:AwardKind,n=1){
+ const row=r.study?.marks?.[individual(p).id]
+ if(row)row[kind]=(row[kind]??0)+n
+}
+export function firstOut(r:Room,members:Seat[]){
+ const marks=r.study?.marks
+ if(marks&&!Object.values(marks).some(s=>s.firstOut))
+  for(const p of members)credit(r,p,'firstOut',r.turn)
+}
+export function awards(r:Room):Award[]{
+ if(r.phase!=='end')return []
+ const team=r.teams?.find(t=>t.id===r.winner)
+ const list:Award[]=[]
+ for(const kind of awardKeys){
+  if(kind==='twins'){
+   if(team)list.push({kind,ids:[...team.members],score:team.members.length})
+   continue
+  }
+  const scores=r.players.map(p=>kind==='saves'?p.saves:r.study?.marks?.[p.id]?.[kind]??0)
+  const score=Math.max(...scores)
+  if(!Number.isSafeInteger(score)||score<=0)continue
+  const ids=r.players.filter((_,i)=>scores[i]===score).map(p=>p.id)
+  if(ids.length<r.players.length)list.push({kind,ids,score})
+ }
+ return list
+}
 type Wait={ms:number;turn:number;plays:number}
 type Usage={held:Key[];played:Key[]}
 export type Study={
+ marks?:Record<string,Marks>;riskyDraw?:string
  elapsed:number;peak:number;out:Record<string,Wait>;users:Record<string,Usage>;waits:WaitStats
 }
 export function startStudy(r:Room,now:number){
  r.time=now
- r.study={elapsed:0,peak:0,out:{},users:{},waits:{count:0,revived:0,ms:0,longest:0,turns:0,active:0,plays:0}}
+ r.study={marks:Object.fromEntries(r.players.map(p=>[p.id,{hand:p.hand.length}])),elapsed:0,peak:0,out:{},users:{},waits:{count:0,revived:0,ms:0,longest:0,turns:0,active:0,plays:0}}
  for(const p of r.players)if(!p.bot)r.study.users[p.id]={held:[],played:[]}
 }
 export function used(r:Room,p:Seat,...keys:Key[]){
@@ -30,9 +60,14 @@ export function measure(r:Room,now:number){
  s.elapsed+=Math.max(0,now-r.time)
  if(r.attacked)s.peak=Math.max(s.peak,r.debt)
  for(const p of r.players){
+  const owner=entityFor(r,p),row=s.marks?.[p.id]
+  if(row)row.hand=Math.max(row.hand??0,owner.hand.length)
+  if(s.riskyDraw===p.id&&(owner.dead||!r.queue.some(j=>j.type==='danger'&&j.who===owner.id))){
+   if(!owner.dead)credit(r,p,'lucky')
+   delete s.riskyDraw
+  }
   const u=s.users[p.id]
   if(!u)continue
-  const owner=entityFor(r,p)
   if(!p.away)for(const c of owner.hand)if(!u.held.includes(c.k))u.held.push(c.k)
   if(!r.revive)continue
   const w=s.out[p.id]

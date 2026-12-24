@@ -140,6 +140,8 @@ Attack chains remain uncapped. Tap the chain for the full breakdown. Bots use pr
 
 Run `npm run downtime` to compare 600 simulated rounds per table size at 3, 5, 8 and 10 seats. The output counts turn changes, including waits that end without revival. Bot games cannot predict how long your friends take to play.
 
+**Round awards** recognize the leaders in each category after play ends. Tied leaders share the award. A category with no activity or a tie across the whole table is skipped. Lucky Dog counts survived face-down draws when at least a quarter of the face-down pile was Exploding Puppies. Award totals start with newly dealt games.
+
 ## Barking Puppies
 
 New rooms have this expansion on by default. The host can change it in Game setup before the next round. Bots count toward the table size. With Full deck turned on, a two- or three-player table uses the five-player quantities.

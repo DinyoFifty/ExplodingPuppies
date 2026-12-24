@@ -3,7 +3,7 @@ import {hazardBalance,mergeTwins,promoteClaim,twinsSizes,twinsTargets} from './t
 import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts'
 import {accessFor,actorFor,actors,availableMembers,displaySeat,entityFor,individual,queuedFor,rotateTeam,twinsEnabled,type Team} from './entities.ts'
 import {limitName,cleanName,validAvatar} from './profile.ts'
-import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
+import {awards,credit,firstOut,cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,recoverable,removeDiscard} from './pile.ts'
 import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
 import {parsePreset,boostCount,godBoostEnabled,protectedCards,quickCutSize,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
@@ -166,6 +166,7 @@ function advance(r:Room,all=false,reverse=false){
 }
 function attack(r:Room,to:string,n:number,k:Key,by?:string){
  discardBarks(r)
+ if(k==='self')for(const member of participants(r,seat(r,to)))credit(r,member,'targeted')
  stackAttack(r,to,n,k,by);passControl(r,to);r.turn++;r.playedTurn=0
  log(r,seat(r,to).name+' owes '+r.debt+' turns.',k)
 }
@@ -241,6 +242,7 @@ function kill(r:Room,p:Seat,k:Key){
  }
  delete p.hipBat
  if(r.teams||(r.deckVersion??0)>=13)p.placement=live(r).length
+ firstOut(r,participants(r,p))
  for(const member of participants(r,p))member.deaths++
  p.dead=true;p.cause=k;p.outTurn=r.turn
  cue(r,'pile',individual(p).id,'out',k)
@@ -334,6 +336,18 @@ function draw(r:Room,p:Seat,i=0,drawer=p){
  if(!refill(r))return
  if(i===-1)i=r.deck.length-1
  check(Number.isInteger(i)&&i>=0&&i<r.deck.length,'Invalid draw position.')
+ // Use the face-down pool before the draw. Visible hazards cannot
+ // inflate the odds. Credit only the recipient after any save resolves.
+ let risky=false
+ if(r.study?.marks&&!faceUp(r,i)){
+  let hidden=0,bombs=0
+  r.deck.forEach((k,index)=>{
+   if(faceUp(r,index))return
+   hidden++
+   if(k==='boom')bombs++
+  })
+  risky=bombs*4>=hidden
+ }
  const card=takeAt(r,i)
  remap(r,x=>x===i?-1:x>i?x-1:x)
  drawer.draws++
@@ -347,9 +361,11 @@ function draw(r:Room,p:Seat,i=0,drawer=p){
    liftCurse(r,p)
    log(r,taker.name+' intercepted '+drawer.name+'’s draw.','take')
    log(r,'You passed '+label(card,r.revive)+' to '+taker.name+'.',card,p.id)
+   if(risky&&r.study)r.study.riskyDraw=individual(taker).id
    get(r,taker,card,{interceptedFrom:drawer})
  }else{
    log(r,drawer.name+(i===0?' drew a card.':' drew from the pile.'))
+   if(risky&&r.study)r.study.riskyDraw=individual(drawer).id
    get(r,p,card,{drawer})
  }
 }
@@ -359,6 +375,7 @@ function recordSteal(r:Room,by:Seat,from:Seat,kind:Steal['kind'],card:Key,result
  if(result==='miss')log(r,'No match. No card changed hands.')
  else if(result==='tower')logTower(r,by,from)
  else log(r,by.name+' took a card from '+from.name+'.')
+ if(result!=='miss')credit(r,by,'steals')
  r.steals??=[]
  r.steals.unshift({seq:r.serial,turn:r.turn,by:by.id,from:from.id,kind,card,result,
   ...(individual(by)!==by&&{actor:individual(by).id}),...(individual(from)!==from&&{victim:individual(from).id})})
@@ -529,6 +546,7 @@ function play(r:Room,p:Seat,slots:number[],as?:string,aim?:string,selected:strin
  // A discarded hidden bomb goes into the explosion decision, not both piles.
  if(k==='archaeology'&&ks[0]==='clone'&&count===1)(r.archaeologyClones??=[]).push(r.discard.length)
  ks.forEach(x=>{if(x!=='boom')discard(r,x)});p.played+=ks.length
+ if((boosted||count===1)&&['attack','haunt','self','reverse2','personal'].includes(k))credit(r,p,'attacks')
  used(r,p,...ks)
  cue(r,individual(p).id,'discard','play',count>1?ks.at(-1):k)
  if(p.id===r.active)r.playedTurn++
@@ -578,6 +596,7 @@ function resolve(r:Room,j:Job){
  switch(k){
   case 'skip':{
    const skip=Math.min(r.debt,amount(j))
+   credit(r,author(r,j),'skips',skip)
    for(let i=0;i<skip;i++)advance(r)
    break
   }
@@ -588,7 +607,7 @@ function resolve(r:Room,j:Job){
   }
   case 'archaeology':push(r,decision('recover',p,{k,enhanced:j.enhanced,boosts:j.boosts,plusUsed:j.boosts?j.seq!.filter(x=>x==='plusPlus').length:undefined}));break
   case 'reverse2':r.direction*=-1;attack(r,next(r),amount(j,2),k,j.playedBy);break
-  case 'super':advance(r,true);break
+  case 'super':credit(r,author(r,j),'skips',r.debt);advance(r,true);break
   case 'reverse': if(live(r).length>2)r.direction*=-1;advance(r,false,true);break
   case 'attack':attack(r,next(r),amount(j,2),k,j.playedBy);break
   case 'personal':
@@ -1047,6 +1066,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    discard(r,k);p.played++;used(r,p,k)
    cue(r,individual(p).id,'discard',j.type==='block'?'nope':'play',k)
    if(j.type==='block'){
+     credit(r,p,'nopes')
      if(individual(p)!==p)j.nopeBy=individual(p).id
      else delete j.nopeBy
      j.to=p.id;j.n=(j.n||0)+1;j.pass=[];j.until=Math.max((j.until||0)+1,now+r.reaction*1000)
@@ -1072,9 +1092,10 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  const q=j.to?seat(r,j.to):null
  switch(j.type){
  case 'wild':play(r,p,j.ids!.map(Number),v);break
- case 'peek':remember(r,p,j.seq!);break
+ case 'peek':credit(r,p,'future',j.seq!.length);remember(r,p,j.seq!);break
  case 'order':{
    const n=j.seq!.length
+   credit(r,p,'future',n)
    remap(r,i=>i<n?-1:i)
    const arranged=order.map(i=>j.seq![i])
    remember(r,p,arranged)
@@ -1158,6 +1179,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  case 'revive':{
    const balanced=twinsEnabled&&(r.deckVersion??0)>=13&&hazardBalance(r)
    const deadPup=seat(r,v);deadPup.dead=false;delete deadPup.outTurn;delete deadPup.placement
+   for(const member of participants(r,deadPup))credit(r,member,'revivals')
    cue(r,individual(p).id,v,'revive','zombie')
    log(r,p.name+' revived '+deadPup.name+'!','zombie')
    if(deadPup.cause==='bark')push(r,...[1,2].map(n=>job('insert',p.id,{k:'bark',n,seen:j.seen,...assigned(p)})))
@@ -1936,7 +1958,7 @@ export function view(r:Room,guest:string|null,now:number):View{
   turnSeats:players.map(q=>r.players.indexOf(individual(q))),
   chain:r.chain?.map(link=>({...link,by:link.by&&displaySeat(r,link.by),to:displaySeat(r,link.to)}))
  }:{}
- return {...table,...order,revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
+ return {...table,...order,...(r.phase==='end'&&{awards:awards(r)}),revealed,reactionUntil:j?.until,spectator:guest===null||undefined,risk:guest===null?'?':p.cursed&&!up&&!visibleTop?'?':risk,pending,canBark:guest!==null&&controls&&r.pausedAt==null&&canBark(r,p),players:r.players.map(person=>{
    const q=actorFor(r,entityFor(r,person)),{hand,cause}=q
    return {id:person.id,name:person.name,dog:person.dog,bot:person.bot,away:person.away,dead:q.dead,wins:person.wins,draws:person.draws,
    saves:person.saves,played:person.played,cursed:q.cursed,curseUntilDraw:q.curseUntilDraw,outTurn:q.outTurn,
