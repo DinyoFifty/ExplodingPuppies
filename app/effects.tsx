@@ -2,7 +2,7 @@
 import {useEffect,useLayoutEffect,useRef} from 'react'
 import {ChevronRight,Flame} from 'lucide-react'
 import {type Cue,type View,type Key,label,won,enhancedCard} from '../game/model'
-import {Back,CardArt,Face} from './ui'
+import {Back,CardArt,Face,useCounter} from './ui'
 import type {GameAudio} from './audio'
 import type {Sound} from './sounds'
 
@@ -215,13 +215,14 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
 export function Chain({r,open}:{r:View;open?:()=>void}){
  const strip=useRef<HTMLSpanElement>(null)
  useEffect(()=>{if(strip.current)strip.current.scrollLeft=strip.current.scrollWidth},[r.chain?.length,r.debt,r.top])
+ const remaining=useCounter(r.debt,r.botTier===3)
  if(!r.chain?.length||!r.attacked||r.phase!=='play')return null
  const name=(id?:string)=>id===r.me?'You':r.players.find(p=>p.id===id)?.name||'Earlier turns'
  const paid=r.chain.reduce((n,l)=>n+l.added-l.remaining,0)
  if(open)return <button className="chainStrip" onClick={open} aria-label={'Attack chain, '+r.debt+' turns left. Show breakdown'}>
   <Flame size={18}/><span className="links" ref={strip}>{r.chain.map((l,i)=>
    <span className={l.remaining?'':'spent'} key={i}>{l.k&&<CardArt k={l.k}/>}<span>{name(l.by)}</span> +{l.added}</span>
-  )}{!!paid&&<b>{paid} completed</b>}</span><strong>{r.debt} left</strong><ChevronRight size={16}/>
+  )}{!!paid&&<b>{paid} completed</b>}</span><strong>{remaining} left</strong><ChevronRight size={16}/>
  </button>
  return <div className="chainDetail"><h3>Attack chain</h3>
   {r.chain.map((l,i)=><div key={i}>{l.k&&<CardArt k={l.k}/>}<span>{name(l.by)} → {name(l.to)}<small>{l.k?label(l.k,r.revive):'Already owed'}</small></span><b>+{l.added}</b></div>)}

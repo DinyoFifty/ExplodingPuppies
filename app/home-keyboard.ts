@@ -23,7 +23,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
  const controller=new AbortController()
  const options={signal:controller.signal}
  const form=panel.querySelector<HTMLElement>('.entry')
- let resting=0,shrunk=false,frame=0
+ let resting=0,width=0,shrunk=false,frame=0,lastSpace=-1
  const buttons=keepButtonPosition(panel,options,()=>!!resting,blur)
  let fade:Animation|undefined
  function layout(editing:boolean,animate=true){
@@ -32,6 +32,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
    panel.setAttribute('data-editing','')
    resize()
   }else{
+   lastSpace=-1
    panel.removeAttribute('data-editing')
    panel.style.removeProperty('--entry-space')
   }
@@ -53,16 +54,24 @@ export function bindHomeKeyboard(panel:HTMLElement){
  function resize(){
   if(!resting||document.hidden||viewport&&viewport.scale!==1)return
   const visible=Math.min(window.innerHeight,viewport?.height??window.innerHeight)
-  if(!visible)return
+  if(visible<=0)return
+  if(width!==window.innerWidth){
+   width=window.innerWidth
+   resting=window.innerHeight
+   shrunk=false
+  }
   if(visible<resting-80)shrunk=true
   // Android Back can dismiss the keyboard without blurring the field.
   else if(shrunk&&!buttons.held){reset();return}
-  panel.style.setProperty('--entry-space',Math.max(0,Math.floor(visible-panel.offsetTop))+'px')
+  const space=Math.max(0,Math.floor(visible-panel.offsetTop))
+  if(space!==lastSpace)panel.style.setProperty('--entry-space',space+'px')
+  lastSpace=space
  }
  function begin(){
   window.cancelAnimationFrame(frame)
   if(resting){resize();return}
   resting=window.innerHeight
+  width=window.innerWidth
   layout(true)
  }
  function focus(){
@@ -91,9 +100,82 @@ export function bindHomeKeyboard(panel:HTMLElement){
  viewport?.addEventListener('resize',resize,options)
  window.addEventListener('resize',resize,options)
  window.addEventListener('pagehide',()=>reset(false),options)
- window.addEventListener('pageshow',focus,options)
+ function resume(){
+  if(document.hidden)return
+  buttons.reset()
+  if(!panel.querySelector('input:focus'))reset(false)
+  else if(resting)resize()
+  else if(viewport&&viewport.height<window.innerHeight-80)focus()
+ }
+ window.addEventListener('pageshow',resume,options)
+ document.addEventListener('visibilitychange',resume,options)
  focus()
  return()=>{controller.abort();reset(false)}
+}
+
+// Use the visible rectangle once. A browser that has already resized its
+// layout viewport must not lose the keyboard height a second time.
+function fitSheet(dialog:HTMLDialogElement,height:number){
+ const hidden=window.innerHeight-height
+ const top=Math.max(0,Math.min(hidden,window.visualViewport?.offsetTop??0))
+ const size=hidden>1?height+'px':''
+ const offset=size?top+'px':''
+ if(dialog.style.height!==size){
+  dialog.style.height=size
+  dialog.toggleAttribute?.('data-fitted',!!size)
+ }
+ if(dialog.style.top!==offset)dialog.style.top=offset
+}
+
+// A React callback ref shared by lobby presets and gameplay card search.
+// Scroll only the owning surface, leaving native gestures and zoom alone.
+export function bindEditor(field:HTMLInputElement|null){
+ if(!field)return
+ const dialog=field.closest('dialog')
+ const surface=field.closest<HTMLElement>('.modal,.lobbyScroll')
+ if(!surface)return
+ const viewport=window.visualViewport
+ const controller=new AbortController()
+ const options={signal:controller.signal}
+ const buttons=keepButtonPosition(surface,options,()=>document.activeElement===field,schedule)
+ let frame=0,fitted=false
+ function reset(){
+  if(!fitted)return
+  fitted=false
+  if(dialog)fitSheet(dialog,window.innerHeight)
+  else surface!.style.removeProperty('--keyboard-gap')
+ }
+ function fit(){
+  frame=0
+  if(buttons.held||document.hidden)return
+  if(document.activeElement!==field){reset();return}
+  if(viewport&&viewport.scale!==1)return
+  const height=Math.floor(Math.min(window.innerHeight,viewport?.height??window.innerHeight))
+  if(height<=0)return
+  fitted=true
+  if(dialog)fitSheet(dialog,height)
+  else{
+   const gap=Math.max(0,window.innerHeight-height)
+   surface!.style.setProperty('--keyboard-gap',gap+'px')
+   if(!gap||getComputedStyle(surface!).overflowY!=='auto')return
+  }
+  const area=surface!.getBoundingClientRect(),input=field!.getBoundingClientRect()
+  const bottom=Math.min(area.bottom,height+(viewport?.offsetTop??0))-8
+  const top=Math.max(area.top,viewport?.offsetTop??0)+8
+  if(input.top<top)surface!.scrollTop+=input.top-top
+  else if(input.bottom>bottom)surface!.scrollTop+=input.bottom-bottom
+ }
+ function schedule(){
+  if(!frame&&(fitted||document.activeElement===field))frame=window.requestAnimationFrame(fit)
+ }
+ field.addEventListener('focus',schedule,options)
+ field.addEventListener('blur',schedule,options)
+ viewport?.addEventListener('resize',schedule,options)
+ viewport?.addEventListener('scroll',schedule,options)
+ window.addEventListener('resize',schedule,options)
+ window.addEventListener('pageshow',schedule,options)
+ document.addEventListener('visibilitychange',()=>{buttons.reset();schedule()},options)
+ return()=>{controller.abort();window.cancelAnimationFrame(frame);reset()}
 }
 
 // A fixed dialog stays as tall as Safari's layout viewport while the
@@ -119,8 +201,7 @@ export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
   schedule()
  }
  function reset(){
-  dialog.style.height=''
-  dialog.style.top=''
+  fitSheet(dialog,window.innerHeight)
  }
  function fit(){
   frame=0
@@ -129,12 +210,7 @@ export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
   if(viewport&&viewport.scale!==1)return
   const height=Math.floor(viewport?.height??window.innerHeight)
   if(height<=0)return
-  const hidden=window.innerHeight-height
-  // Done can leave a stale offset. Never move a full-height sheet.
-  if(hidden>0){
-   dialog.style.height=height+'px'
-   dialog.style.top=Math.max(0,Math.min(hidden,viewport?.offsetTop??0))+'px'
-  }else reset()
+  fitSheet(dialog,height)
   if(!resting)return
   // Back can dismiss a software keyboard without blurring the field.
   // Rotation changes the resting height even while the keyboard stays up.
@@ -166,6 +242,7 @@ export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
  viewport?.addEventListener('scroll',schedule,options)
  window.addEventListener('resize',schedule,options)
  window.addEventListener('pageshow',schedule,options)
+ document.addEventListener('visibilitychange',()=>{buttons.reset();schedule()},options)
  schedule()
  return()=>{
   controller.abort()

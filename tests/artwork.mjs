@@ -290,3 +290,54 @@ test('Picker text contrasts with both rays of each card back',()=>{
   }
  }
 })
+
+test('A decoded print clears its preview only after paint, never after a retry or failed decode',async t=>{
+ const {settlePrint}=await import('../app/artwork.ts')
+ const frames=[]
+ const original=globalThis.requestAnimationFrame
+ globalThis.requestAnimationFrame=fn=>frames.push(fn)
+ t.after(()=>{globalThis.requestAnimationFrame=original})
+ let cleared=0
+ const frame={style:{backgroundImage:'url(sheet)'},removeAttribute:()=>cleared++}
+ const image={isConnected:true,complete:true,naturalWidth:500,src:'first',parentElement:{parentElement:frame},decode:async()=>{}}
+ settlePrint(image)
+ await Promise.resolve()
+ assert.equal(cleared,0)
+ image.src='retry'
+ frames.shift()()
+ assert.equal(cleared,0)
+ settlePrint(image)
+ await Promise.resolve()
+ frames.shift()()
+ assert.equal(cleared,1)
+ image.decode=async()=>{throw Error('decode failed')}
+ settlePrint(image)
+ await Promise.resolve()
+ assert.equal(frames.length,0)
+})
+
+test('Cards keep a paused frame and fall back to the print during decoder loss or a seek',async()=>{
+ const {showFrame}=await import('../app/card-motion.ts')
+ let paint
+ const classes=new Set()
+ const video={isConnected:true,readyState:2,seeking:false,paused:true,
+  classList:{add:name=>classes.add(name),contains:name=>classes.has(name),remove:name=>classes.delete(name)},
+  requestVideoFrameCallback:fn=>{paint=fn}}
+ showFrame(video)
+ video.onwaiting()
+ assert(classes.has('playing'))
+ video.readyState=1
+ video.onwaiting()
+ assert(!classes.has('playing'))
+ video.readyState=2
+ video.paused=false
+ paint(0,{mediaTime:.2})
+ assert(classes.has('playing'))
+ video.seeking=true
+ video.onseeking()
+ assert(!classes.has('playing'))
+ video.seeking=false
+ video.onwaiting=null
+ paint(0,{mediaTime:.3})
+ assert(!classes.has('playing'))
+})

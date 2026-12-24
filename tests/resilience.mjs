@@ -4,7 +4,7 @@ import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
-import {bindHomeKeyboard,bindDeleteKeyboard} from '../app/home-keyboard.ts'
+import {bindHomeKeyboard,bindDeleteKeyboard,bindEditor} from '../app/home-keyboard.ts'
 import {bindPlayerScroll,holdHandScroll,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
 
 function env(){
@@ -83,6 +83,36 @@ test('Home reserves keyboard space without following Safari pan or scrolling the
  stop()
  panel.dispatchEvent(new Event('focusin'))
  assert.equal(styles.size+attrs.size,0)
+})
+test('Search sheet fits a panned viewport once and clears stale geometry on tab return',()=>{
+ env()
+ let frame
+ const visualViewport=Object.assign(new EventTarget(),{height:345,offsetTop:90,scale:1})
+ Object.assign(window,{visualViewport,innerHeight:720,requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame(){}})
+ const sheet={style:{}},box=Object.assign(new EventTarget(),{closest:()=>true,scrollTop:20,getBoundingClientRect:()=>({top:90,bottom:435})})
+ const field=Object.assign(new EventTarget(),{closest:s=>s==='dialog'?sheet:box,getBoundingClientRect:()=>({top:150,bottom:200})})
+ const dispose=bindEditor(field)
+ document.activeElement=field
+ field.dispatchEvent(new Event('focus'));frame()
+ assert.deepEqual(sheet.style,{height:'345px',top:'90px'})
+ box.dispatchEvent(Object.assign(new Event('pointerdown'),{pointerId:3,button:0,isPrimary:true}))
+ document.activeElement=null
+ field.dispatchEvent(new Event('blur'));frame()
+ assert.equal(sheet.style.height,'345px','keep search results in place under a held finger')
+ window.dispatchEvent(Object.assign(new Event('pointerup'),{pointerId:3}));frame()
+ assert.equal(sheet.style.height,'')
+ document.activeElement=field
+ field.dispatchEvent(new Event('focus'));frame()
+ document.hidden=true
+ visualViewport.height=0
+ visualViewport.dispatchEvent(new Event('resize'));frame()
+ assert.equal(sheet.style.height,'345px')
+ document.hidden=false
+ window.innerHeight=visualViewport.height=360
+ document.dispatchEvent(new Event('visibilitychange'));frame()
+ assert.deepEqual(sheet.style,{height:'',top:''})
+ assert.equal(box.scrollTop,20)
+ dispose()
 })
 test('Delete My Data collapses while typing, survives Safari pan and restores the notice on dismissal',async()=>{
  const fire=env()

@@ -53,6 +53,11 @@ function opening(p:Print){
  const key=p.settled?p.file+'#loop':p.file
  const lead=starts.get(key)
  if(!lead||p.lead)return
+ // The compact opening is only 110px wide. A cached hand or enlarged
+ // print should stay at full resolution while its video decodes.
+ const print=p.node.querySelector('picture img')
+ if(print instanceof HTMLImageElement&&print.complete&&print.naturalWidth&&
+    p.node.closest('.face,.back'))return
  starts.set(key,prepare(lead.src))
  p.lead=lead
  p.began=performance.now()
@@ -144,6 +149,7 @@ function update(){
 
 let handoff=0
 function detach(video:HTMLVideoElement){
+ video.onwaiting=video.onseeking=null
  video.onerror=video.ontimeupdate=video.onended=video.onplaying=null
  video.pause()
  video.remove()
@@ -191,6 +197,20 @@ export function whenPainted(video:HTMLVideoElement,minimum:number,valid:()=>bool
   requestAnimationFrame(check)
  }
 }
+// Drop only a lost media layer, never the underlying print. A normal
+// pause on scroll keeps the already-composited frame and the same decoder.
+export function showFrame(video:HTMLVideoElement){
+ video.classList.add('playing')
+ const recover=()=>{
+  if(!video.seeking&&video.readyState>=2)return
+  if(!video.classList.contains('playing'))return
+  video.classList.remove('playing')
+  whenPainted(video,0,()=>video.isConnected&&video.onwaiting===recover,
+   ()=>video.classList.add('playing'))
+ }
+ video.onwaiting=video.onseeking=recover
+}
+
 function start(p:Print){
  const entrance=loopStarts[p.file]??0
  let video=player(entrance),standby:HTMLVideoElement|undefined
@@ -204,7 +224,7 @@ function start(p:Print){
   if(standby)detach(standby)
   if(src){
    if(entrance&&video.currentTime>=entrance)p.settled=true
-   if((!p.visible||p.resumeAt!==undefined)&&video.classList.contains('playing'))
+   if(video.classList.contains('playing'))
     p.resumeAt=clipPosition(video.currentTime,video.duration,entrance,copies)
    detach(video)
    URL.revokeObjectURL(src)
@@ -263,7 +283,7 @@ function start(p:Print){
       requestAnimationFrame(swap)
       return
      }
-     next.classList.add('playing')
+     showFrame(next)
      next.onerror=video.onerror
      detach(video)
      video=next
@@ -281,6 +301,8 @@ function start(p:Print){
   src=url
   copies=movie===source?1:passes
   const requested=performance.now()
+  video.onwaiting=video.onseeking=null
+  video.classList.remove('playing')
   video.src=url
   const retry=()=>{
    if(signal.aborted||src!==url)return
@@ -309,7 +331,7 @@ function start(p:Print){
    const minimum=Math.max(p.settled?entrance:0,(p.resumeAt??0)-.04)
    whenPainted(video,minimum,valid,()=>{
     leadMs=Math.min(100,Math.max(0,performance.now()-requested-55))
-    video.classList.add('playing')
+    showFrame(video)
     // Keep the moving preview underneath for the first composited paint.
     if(p.lead)requestAnimationFrame(()=>{if(valid())clearOpening(p)})
    })

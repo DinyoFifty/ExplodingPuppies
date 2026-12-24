@@ -1,3 +1,4 @@
+import {bindEditor} from './home-keyboard'
 import {useState} from 'react'
 import {Trash2} from 'lucide-react'
 import {parsePreset,presetFor,type SetupPreset,type View} from '../game/model'
@@ -33,13 +34,14 @@ export function Presets({r,apply,locked,applying}:{
  }
  return <details className="more presets">
   <summary>Saved setups{rows.length?' ('+rows.length+')':''}</summary>
+  <div className="setupBody">
   <small>Save the deck, rules and Nope timer on this browser. First player stays with this room.</small>
   <form className="row" onSubmit={e=>{
    e.preventDefault()
    if(!locked&&name&&(replacing||rows.length<limit))
     write([{name,setup:current},...rows.filter(p=>p.name!==name)],'Saved '+name+'.')
   }}>
-   <input className="manual" aria-label="Setup name" placeholder="Setup name" maxLength={24} value={input}
+   <input className="manual" ref={bindEditor} aria-label="Setup name" placeholder="Setup name" maxLength={24} value={input}
     onChange={e=>{type(e.target.value);ask('');notify('')}}/>
    <button className="pill" disabled={locked||!name||(!replacing&&rows.length>=limit)}>{replacing?'Replace':'Save'}</button>
   </form>
@@ -57,5 +59,6 @@ export function Presets({r,apply,locked,applying}:{
    </div>
   })}
   {message&&<small role="status">{message}</small>}
+  </div>
  </details>
 }

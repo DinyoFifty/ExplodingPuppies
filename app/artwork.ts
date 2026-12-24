@@ -71,3 +71,17 @@ export function cardPrint(k:Key,revive:boolean){
 export function spokenCard(k:Key,revive:boolean){
  return label(k,revive).replace(/[()]/g,'').replace('↑','face up')
 }
+
+// A load event can precede WebKit's decode. Keep the sheet behind the
+// print until a painted frame, and ignore a late decode after a retry.
+export function settlePrint(image:HTMLImageElement){
+ const frame=image.parentElement?.parentElement
+ if(!frame?.style.backgroundImage)return
+ const source=image.src
+ const clear=()=>requestAnimationFrame(()=>{
+  if(image.isConnected&&image.src===source&&image.complete&&image.naturalWidth&&
+     image.parentElement?.parentElement===frame)frame.removeAttribute('style')
+ })
+ if(image.decode)void image.decode().then(clear,()=>{/* Retain the preview on decode failure. */})
+ else clear()
+}

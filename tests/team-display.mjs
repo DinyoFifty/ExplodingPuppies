@@ -170,3 +170,21 @@ test('Team wins and placement credit each member while private history names the
  assert.match(text(render(Winner,show(1))),/Team B wins!/)
  assert.match(text(render(Spectator,view(r,null,r.time))),/Team B won/)
 })
+
+test('Each visible turn has one current marker even on a Twins handoff or in Ultrafast',()=>{
+ const {r,owner,show}=opponents(3)
+ const team=owner(0)
+ r.active=team.id
+ for(const [index,player] of team.members.entries()){
+  team.rotationIndex=index
+  team.activeMember=player
+  for(const botTier of [0,3]){
+   const view={...show(0),botTier}
+   const chips=strip(render(Board,view))
+   assert.equal(count(chips,'class="turnMarker"'),1)
+   assert.equal(count(chips,'aria-current="true"'),1)
+   assert.equal(chips.includes('data-instant="true"'),botTier===3)
+   assert(chips.split('data-spot="'+player+'"')[1].split('class="teammate"')[0].includes('aria-label="Controller"'))
+  }
+ }
+})

@@ -11,10 +11,11 @@ import {Presets} from './presets'
 import {deckPreview,pendingToggle,previewSetup,switchQueue,type Toggle,type SwitchDraft} from './setup'
 import {botQueue,previewBots,type BotEdit} from './lobby-bots'
 import {Modal} from './modal'
+import {MovingRows} from './row-motion'
 import {bindHomeKeyboard} from './home-keyboard'
 import {revealExtraCards,watchExtraInput} from './room-scroll'
 import {diagnostic} from './transport'
-import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,printGrid,type BackKind} from './artwork'
+import {settlePrint,inks,cardPrint,backArt,faceArt,explosionEdition,explosions,printGrid,type BackKind} from './artwork'
 import {QrCode,Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,type SavedRoom} from '../game/model'
@@ -293,7 +294,9 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  return <section ref={landing} className="landing" data-join={join||undefined}>
   {join?capacityHint:<div className="hero"><h1><Logo/></h1>{capacityHint}</div>}
   <form className="paper entry" onSubmit={e=>{e.preventDefault();go()}}>
-   {!join&&saved.length>0&&<SavedGames saved={saved} send={send} busy={busy}/>}
+   <MovingRows scope={landing} selector=".savedEntry" sequence={saved.map(s=>s.code).join(',')} disabled={join} depart appear>
+    {!join&&saved.length>0&&<SavedGames saved={saved} send={send} busy={busy}/>}
+   </MovingRows>
    {!join&&retry&&<button type="button" className="savedRetry" onClick={retry}>Couldn’t load saved rooms. Retry</button>}
    {playing?<div className="recoveryHeading">{heading}</div>:heading}
    {!playing&&<><div className="picker">
@@ -534,6 +537,8 @@ export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savi
  const [queue]=useState(()=>switchQueue(setDrafts))
  const [edits,display]=useState<BotEdit[]>([])
  const [bots]=useState(()=>botQueue(display))
+ const roster=useRef<HTMLDivElement>(null)
+ const rowKey=(p:View['players'][number])=>p.bot?'bot:'+bots.key(p.id):p.id
  // Only the host's own bot writes may overlap further bot taps. A human
  // kick, setup save, lost lease or interruption still locks the whole roster.
  const botLocked=!host||drafts.length>0||pendingAction&&!(savingBots&&edits.length)
@@ -555,13 +560,15 @@ export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savi
    <Share r={r}/>
    <div className="divider"/>
    <div className="row"><h3>Players <span className="num">{n}/{limit}</span></h3>{host&&n<limit&&<button className="pill" data-bot-action="add" onClick={()=>changeBot()} disabled={botLocked}><Bot/> Add bot</button>}</div>
-   <div className="playerlist" aria-busy={edits.length>0}>
-   {r.players.map(p=><div className="playerline" key={p.bot?'bot:'+bots.key(p.id):p.id}>
+   <div className="playerlist" aria-busy={edits.length>0} ref={roster}>
+   <MovingRows scope={roster} selector=".playerline" sequence={r.players.map(rowKey).join(',')} depart>
+   {r.players.map(p=><div className="playerline" key={rowKey(p)}>
     <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}{p.connected===false?' · Away':''}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48"/>:p.bot&&<Bot size={17}/>}
     {p.wins>0&&<span className="wins"><Trophy size={14}/>{p.wins}</span>}
     {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} data-bot-action={p.bot?'remove':undefined}
      onClick={()=>p.bot?changeBot(p.id):send({action:'kick',target:p.id})} disabled={p.bot?botLocked:busy}><X size={17}/></button>}
    </div>)}
+   </MovingRows>
    </div>
    <Scoreboard r={r}/>
    {n<2&&<p className="waiting">Invite a friend or add a bot to start.</p>}
@@ -578,6 +585,7 @@ export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savi
    <Switch name="Curse of the Dog Butt" hint={(n>5?'2 cards':'1 card')+' · Make a rival play blind until a safe draw or save.'} on={!!r.curse} setup={setup} command={{action:'curse'}}><CardArt k="curse"/></Switch>
    <ExtraSetup r={r} deck={deck} setup={setup}/>
    <details className="more"><summary>More settings</summary>
+    <div className="setupBody">
      <Switch name="Risk meter" hint="Estimate the chance of a dangerous draw." on={r.meter} setup={setup} command={{action:'meter'}}/>
      <Switch name="Special combos" hint="Dog pairs and triples always work. Turn on to match other eligible cards or complete a set with Clone." on={r.combos} setup={setup} command={{action:'combos'}}/>
      <Switch name="Quick game"  hint="Cut about a third of the pile before adding hazards." on={r.quick} setup={setup} command={{action:'quick'}}/>
@@ -587,6 +595,7 @@ export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savi
      <SetupSelect id="reaction" setup={setup} value={r.reaction}>{[6,10,15,120].map(x=><option key={x} value={x}>{x===120?'2 minutes':x+' seconds'}</option>)}</SetupSelect>
      <label htmlFor="first">First player</label>
      <SetupSelect id="first" setup={setup} value={r.first}>{r.players.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</SetupSelect>
+    </div>
    </details>
   </div>
  </section></div>
@@ -678,10 +687,7 @@ function CardImage({file,back}:{file:string;back?:BackKind}){
   <img ref={node=>{
     const frame=node?.parentElement?.parentElement
     if(style&&node&&frame&&(!node.complete||!node.naturalWidth))Object.assign(frame.style,style)
-   }} onLoad={e=>{
-    const frame=e.currentTarget.parentElement?.parentElement
-    if(frame?.style.backgroundImage)frame.removeAttribute('style')
-   }}
+   }} onLoad={e=>settlePrint(e.currentTarget)}
    onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} src={src}/>
  </picture></span>
 }

@@ -14,6 +14,8 @@ import {options,type Options,type PreferenceCommand,type PreferenceRecord} from 
 import {PreferenceStore} from './preference-store'
 import {GameAudio} from './audio'
 import {guardClicks,showPress,stopRepeat} from './input'
+import {MovingRows} from './row-motion'
+import {rememberTrigger} from './modal'
 import {preserveRoomScroll} from './room-scroll'
 
 import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
@@ -874,7 +876,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  },onClickCapture:(e:React.MouseEvent)=>{
   guard(e)
   if(e.defaultPrevented)return
-  const target=(e.target as Element).closest('button,summary,input[type=checkbox]')
+  const target=(e.target as Element).closest<HTMLElement>('button,summary,input[type=checkbox]')
+  if(target?.matches('button:not(:disabled)'))rememberTrigger(target)
   if(!target||target.matches(':disabled,[aria-disabled="true"],.sound,.lobbyPrefs,[aria-label="Match preferences"],[data-cue]'))return
   const fallback=target.matches('[role=switch],input')?'toggle':'tap'
   audio.menuEffect(target.getAttribute('data-menu-sound'),fallback,target.getAttribute('aria-checked')==='true')
@@ -891,6 +894,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   if(playing&&navigator.wakeLock)return keepAwake(navigator.wakeLock)
  },[playing,r?.match])
  const unavailable=busy||blocked
+ const notice=disconnected?'Offline. Waiting for a connection…':r&&!exhausted?(offline||waking?'Reconnecting…':error||serverNotice):''
  const historyOpen=['history','breakdown','discard'].includes(modal)
  const historyReaction=historyOpen&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&r.prompt?.kind==='block'
  if(outdated)return <main><section className="paper finish">
@@ -956,9 +960,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    {table&&r&&modal==='players'&&<table.TeamRoster r={r}/>}
   </Modal>}
   {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
-  {(disconnected||r&&!exhausted&&(error||offline||waking||serverNotice))&&<div className="toast" role="status">
-   {disconnected?'Offline. Waiting for a connection…':offline||waking?'Reconnecting…':error||serverNotice}
-  </div>}
+  <MovingRows scope={screen} selector=".toast" sequence={notice?'shown':'hidden'} disabled={!uiMotion} depart>
+   {notice&&<div className="toast" role="status">{notice}</div>}
+  </MovingRows>
   </Recovery></Pending.Provider>
  </main></CardSet>
 }

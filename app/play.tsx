@@ -1,4 +1,5 @@
 'use client'
+import {bindEditor} from './home-keyboard'
 import {memo,useContext,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,Bone,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {teamOf,won,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
@@ -15,6 +16,7 @@ import {GripHorizontal,Search} from 'lucide-react'
 import {useHandOrder} from './use-hand-order'
 import {ActionButton,Pending} from './pending'
 import {speedQueue} from './speed'
+import {MovingRows} from './row-motion'
 import {bindPlayerScroll,holdHandScroll} from './room-scroll'
 import {cardSearch} from './hand-order'
 import {remainingMs} from './transport'
@@ -99,8 +101,29 @@ function TeamAvatar({r,p,t,spot=false}:{r:View;p:Player;t:Team;spot?:boolean}){
   {p.id===t.activeMember&&r.phase==='play'&&<Play className="teamControl" aria-label="Controller" fill="currentColor"/>}
  </span>
 }
-function TeamChip({r,t,p,open}:{r:View;t:Team;p:Player;open:()=>void}){
- return <button className={'playerchip teamChip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} style={teamColor(r,t)} onClick={open}>
+// Move only the marker. Ownership, labels and hit targets change immediately.
+// The two anchors share a scrollport, so horizontal scrolling cancels out.
+function useHandoff<T extends HTMLElement>(owner:string,selector:string,instant:boolean){
+ const scope=useRef<T>(null),last=useRef<HTMLElement|null>(null)
+ useLayoutEffect(()=>{
+  const root=scope.current
+  const marker=root?.querySelector<HTMLElement|SVGSVGElement>(selector)
+  const from=last.current,to=last.current=marker?.parentElement??null
+  if(instant||!root||!marker?.animate||!from||!to||from===to||!root.contains(from)||
+     document.hidden||root.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  const a=from.getBoundingClientRect(),b=to.getBoundingClientRect()
+  const distance=a.left-b.left+(a.width-b.width)/2
+  if(!distance)return
+  const move=marker.animate([{translate:distance+'px 0'},{translate:'0 0'}],
+   {duration:190,easing:'cubic-bezier(.2,.76,.28,1)'})
+  return ()=>move.cancel()
+ },[owner,selector,instant])
+ return scope
+}
+function TeamChip({r,t,p,open,instant}:{r:View;t:Team;p:Player;open:()=>void;instant:boolean}){
+ const chip=useHandoff<HTMLButtonElement>(t.activeMember,'.teamControl',instant)
+ return <button ref={chip} aria-current={p.id===r.active||undefined} className={'playerchip teamChip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} style={teamColor(r,t)} onClick={open}>
+  {p.id===r.active&&<i className="turnMarker" aria-hidden="true"/>}
   <span className="teamSummary"><b>{teamName(r,t)}</b>
    <small>{p.dead?<><Skull size={13}/> Out</>:<><Layers3 size={13}/>{countCards(p)}</>}</small>
    <small>{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}{p.cursed&&<CardArt k="curse"/>}{p.god&&<Back kind="god"/>}
@@ -305,13 +328,13 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
   {insert&&!awaitingPlacement&&<div className="insertion">
     <label htmlFor="depth">Position {pos+1} of {r.pile+1}{pos===0?' · Next draw':pos===r.pile?' · Bottom':''}</label>
     <input id="depth" type="range" style={css({'--fill':(r.pile?pos/r.pile*100:0)+'%'})} min={0} max={r.pile} value={pos} disabled={locked}
-     aria-valuetext={(pos+1)+' of '+(r.pile+1)} onChange={e=>setPos(e.target.valueAsNumber)}/>
-    {!m.readOnly&&<div className="row"><button className="pill" disabled={busy} onClick={()=>setPos(0)}>Top</button>
+     aria-label="Deck position" aria-valuetext={(pos+1)+' of '+(r.pile+1)+(pos===0?', next draw':pos===r.pile?', bottom':'')} onChange={e=>setPos(e.target.valueAsNumber)}/>
+    {!m.readOnly&&<div className="row"><button className="pill" data-current={pos===0||undefined} disabled={busy} onClick={()=>setPos(0)}>Top</button>
     <button data-repeat="" className="pill" disabled={busy} onClick={()=>setPos(Math.floor(Math.random()*(r.pile+1)))}><Dices/> Random</button>
-    <button className="pill" disabled={busy} onClick={()=>setPos(r.pile)}>Bottom</button></div>}
+    <button className="pill" data-current={pos===r.pile||undefined} disabled={busy} onClick={()=>setPos(r.pile)}>Bottom</button></div>}
    </div>}
   {(sort||insert)&&!m.readOnly&&<div className="decisionFooter"><ActionButton action="choose" pendingLabel={sort?"Confirming…":"Placing…"} className="big gold" disabled={busy||syncing} onClick={()=>choose(insert?String(pos):'ok')}><Check/>{sort?'Confirm order':'Place card'}</ActionButton></div>}
-  {(asking||recover)&&<div className="findCard"><Search size={19}/><input type="search" aria-label="Search cards" placeholder="Search cards" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>}
+  {(asking||recover)&&<div className="findCard"><Search size={19}/><input type="search" ref={bindEditor} aria-label="Search cards" placeholder="Search cards" value={query} autoComplete="off" autoCorrect="off" spellCheck={false} onChange={e=>search(e.target.value)}/></div>}
   {(asking||recover)&&!options.length&&<p role="status">No matching cards.</p>}
   <div className={'options '+(targets?'targets':options.length>4?'many':'')+(recover?' recoveryOptions':'')}>
   <Pending.Provider value={submitting?pending:null}>
@@ -389,9 +412,10 @@ function NowButton({r,send,busy,cardId,fixed,preset,done}:Props&{cardId:string;f
  </>
 }
 function LiveDiscard({r}:{r:View}){
+ const remaining=useCounter(r.debt,r.botTier===3)
  return <div className="liveDiscard" aria-live="polite">
   {r.top&&<CardArt k={r.top}/>}<span>Top now · {r.top?label(r.top,r.revive):'Empty'}</span>
-  {r.attacked&&r.chain?.length?<strong>{r.debt} left</strong>:null}
+  {r.attacked&&r.chain?.length?<strong>{remaining} left</strong>:null}
  </div>
 }
 function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
@@ -881,12 +905,8 @@ const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive,versi
   return t.k===u.k&&t.mark===u.mark&&t.paired===u.paired&&t.highlighted===u.highlighted&&t.playable===u.playable&&t.available===u.available
  })))
 
-// Latch the entrance style when the seat changes hands or the top print changes.
+// Latch the entrance style only when the top print changes.
 // Changing speed must never restart an existing card's animation.
-const PlayerSeat=memo(function PlayerSeat({dog,seat,ultra}:{dog:number;seat:number;ultra:boolean}){
- const [enter]=useState(!ultra)
- return <span className={enter?'position enter':'position'}><Avatar dog={dog}/><b>{seat}</b></span>
-})
 const DiscardFace=memo(function DiscardFace({card,revive,animate}:{card:Key;revive:boolean;animate:boolean}){
  const [enter]=useState(animate)
  return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
@@ -899,8 +919,8 @@ export function discardContent(r:View,cardMotion:boolean){
 }
 
 // Hand selection and local drag feedback do not change the seats.
-const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>void}){
- const scroll=useRef<HTMLDivElement>(null)
+const PlayerStrip=memo(function PlayerStrip({r,show,instant}:{r:View;show:(v:string)=>void;instant:boolean}){
+ const scroll=useHandoff<HTMLDivElement>(teamOf(r,r.active)?.id??r.active,'.turnMarker',instant)
  const tracking=useRef<ReturnType<typeof bindPlayerScroll>|null>(null)
  const centerPlayer=useEffectEvent(()=>{
    // Center only the player strip. Scrolling the page pulls readers away from their hand.
@@ -913,21 +933,26 @@ const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>vo
    const tracker=bindPlayerScroll(scroll.current!,()=>centerPlayer())
    tracking.current=tracker
    return ()=>{tracker.dispose();tracking.current=null}
- },[])
+ },[scroll])
  useEffect(()=>{tracking.current?.follow(r.active===r.me)},[r.active,r.me])
  const first=r.players.findIndex(q=>q.id===r.first)
- return <div className="tableplayers" ref={scroll}>
-  {turnPlayers(r).map((p,i)=>{
+ const seats=turnPlayers(r)
+ const order=seats.map(p=>teamOf(r,p.id)?.id??p.id).join(',')
+ return <div className="tableplayers" ref={scroll} data-instant={instant||undefined}>
+  <MovingRows scope={scroll} selector=".playerchip" sequence={order} disabled={instant} gather>
+  {seats.map((p,i)=>{
    const t=teamOf(r,p.id)
-   if(t)return <TeamChip key={t.id} p={p} t={t} r={r} open={()=>show('players')}/>
-   return <button key={p.id} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
-    <PlayerSeat key={p.id===r.active?'active':'idle'} dog={p.dog} seat={r.teams?.length?i+1:(i-first+r.players.length)%r.players.length+1} ultra={r.botTier===3}/><span><strong title={p.name}>{!!r.teams?.length&&p.id===r.host&&<Crown aria-label="Host" size={14}/>}{p.id===r.me?'You':p.name}</strong>
+   if(t)return <TeamChip instant={instant} key={t.id} p={p} t={t} r={r} open={()=>show('players')}/>
+   return <button key={p.id} aria-current={p.id===r.active||undefined} data-spot={p.id} className={'playerchip '+(p.id===r.active?'active ':'')+(p.dead?'dead':'')} onClick={()=>show('players')}>
+    {p.id===r.active&&<i className="turnMarker" aria-hidden="true"/>}
+    <span className="position"><Avatar dog={p.dog}/><b>{r.teams?.length?i+1:(i-first+r.players.length)%r.players.length+1}</b></span><span><strong title={p.name}>{!!r.teams?.length&&p.id===r.host&&<Crown aria-label="Host" size={14}/>}{p.id===r.me?'You':p.name}</strong>
     <small>{p.dead?<><Skull size={14}/> Out</>:<><Layers3 size={13}/>{p.count}{p.bot||p.away?' · Bot':p.connected===false?' · Away':''}</>}{!!p.marks.length&&<Eye size={14}/>}</small>
     <span className="chipEffects">{p.god&&<small className="powers godHeld"><Back kind="god"/><Crown size={13}/>God Dog</small>}{p.cursed&&<small className="powers curseFlag"><CardArt k="curse"/>Cursed</small>}
     {(p.barking||p.barkVictim||!!p.tower)&&<small className="powers">{(p.barking||p.barkVictim)&&<><CardArt k="bark"/>{p.barkVictim?'×2':'Bark'}</>}{!!p.tower&&<><CardArt k="tower"/>{p.tower}</>}</small>}
     {!!p.hipBat&&<small className="powers" aria-label={'Hip Bat · '+p.hipBat}><CardArt k="hipBat"/>{p.hipBat}</small>}
     {p.claim&&<small className="powers interception"><CardArt k="take"/><span>{(p.claim.remaining??1)>1?p.claim.remaining+'× ':''}→ {receiver(r,p.claim.by)}</span></small>}</span></span>
    </button>})}
+  </MovingRows>
   </div>
 })
 
@@ -976,8 +1001,9 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
   if(!icon||pending||facing.current===r.direction)return
   facing.current=r.direction
   if(instant||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return
-  const spin=icon.animate?.([{transform:'rotate('+(-180*r.direction)+'deg) scale(.8)'},{transform:'rotate(0deg) scale(1)'}],
-   {duration:245,easing:'cubic-bezier(.2,.8,.3,1.2)'})
+  const spin=icon.animate?.([{transform:'rotate('+(-180*r.direction)+'deg) scale(.86)'},
+   {transform:'rotate(0deg) scale(1)'}],
+   {duration:210,easing:'cubic-bezier(.2,.8,.3,1.12)'})
   return ()=>spin?.cancel()
  },[r.direction,pending,instant])
  const Direction=r.direction===1?RotateCw:RotateCcw
@@ -1047,7 +1073,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
  return <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
   {cardMotion&&<Flights r={r} paused={dragging||covered||r.botTier===3&&!!r.prompt}/>}
-  <PlayerStrip r={r} show={show}/>
+  <PlayerStrip r={r} show={show} instant={instant}/>
   <div className="turnSlot">
    {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
     <div className="chips"><span><Direction ref={arrow} size={16} aria-label={r.direction===1?'Clockwise':'Counterclockwise'}/> {turns} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>

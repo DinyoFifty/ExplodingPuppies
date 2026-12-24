@@ -369,6 +369,7 @@ test('Decision popups keep Close and leave saving to the room header',()=>{
   assert.match(html,host==='me'?/aria-label="Save or leave room"/:/aria-label="Leave room"/)
   const dialog=html.match(/<dialog [^>]*aria-label="Potluck".*?<\/dialog>/s)?.[0]
   assert.ok(dialog)
+  assert.match(dialog,/aria-modal="true"/)
   assert.match(dialog,/aria-label="Close"/)
   assert.match(dialog,/Dig Deeper/)
   assert.doesNotMatch(dialog,/Save &amp; exit/)
@@ -704,6 +705,7 @@ test('Only Home offers Settings with independent sound and motion switches and t
   const panel=render(SettingsPanel,{custom,motion,animations:{cards:true,ui:true},volume:.65,muted:!custom})
   assert.match(panel,/id="volume"[^>]*step="5"[^>]*value="65"/)
   assert.equal(panel.includes('65% (muted)'),!custom)
+  assert(panel.includes('aria-label="Sound volume" aria-valuetext="65 percent'+(custom?'':', muted')+'"'))
   for(const [name,on] of [['Visual Effects',motion],['Custom sounds',custom]]){
    const tag=panel.split('aria-label="'+name+'"')[1].split('>')[0]
    assert(tag.includes('aria-checked="'+on+'"'))
@@ -1215,4 +1217,37 @@ test('The Home-only info button is between sound and settings and lists all five
  const labels=[...about.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(m=>m[1])
  assert.deepEqual(labels,['Close','Privacy Policy','Terms of Use','Copyright &amp; Credits','Delete My Data','Accessibility'])
  assert(!about.includes('Delete permanently'))
+})
+
+test('Lobby movement starts at the displayed position and drops stale motion on scroll or reduced motion',async t=>{
+ const {MovingRows}=await tsImport('../app/row-motion.tsx',import.meta.url)
+ const window=new EventTarget(),document=new EventTarget()
+ let reduced=false
+ const restore={window:globalThis.window,document:globalThis.document,matchMedia:globalThis.matchMedia}
+ t.after(()=>Object.assign(globalThis,restore))
+ Object.assign(globalThis,{window,document,matchMedia:()=>({matches:reduced})})
+ const rect=top=>({top,left:0,width:300,height:44,bottom:top+44})
+ const motions=[]
+ const row=top=>({top,getBoundingClientRect(){return rect(this.top)},animate(frames){
+  const animation={frames,cancel(){this.cancelled=true}}
+  motions.push(animation)
+  return animation
+ }})
+ const a=row(0),b=row(44),c=row(0)
+ let rows=[a,b]
+ const scope={current:{getBoundingClientRect:()=>({...rect(0),bottom:300}),animate(){},closest:()=>null,querySelectorAll:()=>rows}}
+ const list=new MovingRows({scope,selector:'.playerline',sequence:'cb'})
+ const previous={sequence:'ab'}
+ const before=list.getSnapshotBeforeUpdate(previous)
+ b.top=0
+ rows=[b,c]
+ list.componentDidUpdate(previous,null,before)
+ assert.equal(motions[0].frames[0].translate,'0px 44px')
+ assert.equal(motions.length,2)
+ assert.equal(list.getSnapshotBeforeUpdate(list.props),null)
+ window.dispatchEvent(new Event('scroll'))
+ assert(motions.every(a=>a.cancelled))
+ reduced=true
+ assert.equal(list.getSnapshotBeforeUpdate(previous),null)
+ list.componentWillUnmount()
 })
