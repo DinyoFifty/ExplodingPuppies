@@ -764,7 +764,7 @@ function botLobby(){
   room=view(game,'host',200+calls.length)
   return true
  }
- return {game,calls,first,change:id=>queue.change(id,()=>room,send),
+ return {game,calls,first,queue,change:(id,seen)=>queue.change(id,()=>room,send,seen),
   confirmed:()=>room,shown:()=>previewBots(room,changes)}
 }
 
@@ -805,6 +805,44 @@ test('A quick X cancels an unsent bot and removes an in-flight one by server ID 
  assert(![visitor.id,host.id,adding.id,waiting.id].includes(calls[1].target))
  assert.deepEqual(game.players.map(p=>p.id),[host.id,visitor.id])
  assert.equal(shown().players.length,2)
+})
+
+test('A draft X tapped after confirmation but before repaint removes only the acknowledged bot',async()=>{
+ const {game,calls,first,change,shown,queue}=botLobby()
+ const run=change()
+ const draft=shown().players[1]
+ // A guest can claim both visible identifiers before the add arrives.
+ apply(game,'visitor',{action:'join',name:draft.name,dog:draft.dog},150)
+ first.resolve(true)
+ await run
+ const [,visitor,bot]=shown().players
+ assert.equal(visitor.name,draft.name)
+ assert.notEqual(bot.name,draft.name)
+ assert.notEqual(bot.id,draft.id)
+ await change(draft.id)
+ assert.deepEqual(calls.map(c=>[c.action,c.target]),[['bot',undefined],['kick',bot.id]])
+ assert.deepEqual(shown().players.map(p=>p.id),[game.host,visitor.id])
+ await change()
+ await change(draft.id)
+ assert.equal(calls.length,3)
+ assert.equal(shown().players.length,3)
+ assert.equal(queue.key(bot.id),bot.id)
+})
+
+test('A bot keeps its row across confirmation, but old X taps cannot cross a lease or cancellation',async()=>{
+ const {first,change,shown,calls,queue}=botLobby()
+ const run=change()
+ const seen=shown(),draft=seen.players[1]
+ first.resolve(true)
+ await run
+ const bot=shown().players[1]
+ assert.equal(queue.key(bot.id),queue.key(draft.id))
+ await change(draft.id,{...seen,leaseEpoch:12345})
+ assert.equal(calls.length,1)
+ queue.cancel()
+ await change(draft.id)
+ assert.equal(calls.length,1)
+ assert.equal(queue.key(bot.id),bot.id)
 })
 
 test('The server accepts only free bot names and avatars from the preview',()=>{

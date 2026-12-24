@@ -35,18 +35,28 @@ function hosting(r:View|null,origin:View):r is View{
 
 export function botQueue(display:(edits:BotEdit[])=>void){
  let queue:BotEdit[]=[],serial=0
- function cancel(){
+ // Keep the draft row mounted when its server ID arrives. The response can
+ // beat React's next paint, so the old X handler must still identify that bot.
+ const rows=new Map<string,string>()
+ const key=(id:string)=>rows.get(id)??id
+ function interrupt(){
   if(!queue.length)return
   queue=[]
   display([])
  }
- async function change(remove:string|undefined,read:Read,send:Send){
+ function cancel(){
+  rows.clear()
+  interrupt()
+ }
+ async function change(remove:string|undefined,read:Read,send:Send,seen?:View){
   const origin=read()
-  if(!origin||!hosting(origin,origin))return
+  if(!origin||!hosting(origin,seen??origin))return
   const batch=queue
   const {players}=previewBots(origin,batch)
   if(remove){
-   if(!players.some(p=>p.bot&&p.id===remove))return
+   const seat=players.find(p=>p.bot&&(p.id===remove||key(p.id)===remove))
+   if(!seat)return
+   remove=seat.id
    const i=batch.findIndex(e=>'add' in e&&e.add.id===remove)
    // No round trip for a bot removed before its add left this browser.
    if(i>0){
@@ -82,15 +92,17 @@ export function botQueue(display:(edits:BotEdit[])=>void){
      // the newly created bot alone, never a row number, nickname or dog.
      const added=after.players.filter(p=>p.bot&&!before.players.some(q=>q.id===p.id))
      if(added.length!==1)break
+     rows.set(added[0].id,edit.add.id)
      const i=batch.findIndex(e=>'remove' in e&&e.remove===edit.add.id)
      if(i>=0)batch[i]={remove:added[0].id}
     }else if(after.players.some(p=>p.id===edit.remove))break
+    for(const id of rows.keys())if(!after.players.some(p=>p.bot&&p.id===id))rows.delete(id)
     batch.shift()
     display(batch.slice())
    }
   }finally{
-   if(batch===queue)cancel()
+   if(batch===queue)interrupt()
   }
  }
- return {change,cancel}
+ return {change,cancel,interrupt,key}
 }

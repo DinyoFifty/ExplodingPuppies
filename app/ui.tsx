@@ -519,7 +519,9 @@ export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savi
  // Only the host's own bot writes may overlap further bot taps. A human
  // kick, setup save, lost lease or interruption still locks the whole roster.
  const botLocked=!host||drafts.length>0||pendingAction&&!(savingBots&&edits.length)
- useLayoutEffect(()=>bots.cancel,[bots,room.code,room.host,room.me,room.leaseEpoch,room.round,botLocked])
+ useLayoutEffect(()=>bots.cancel,[bots,room.code,room.host,room.me,room.leaseEpoch,room.round])
+ useLayoutEffect(()=>{if(botLocked)bots.interrupt()},[bots,botLocked])
+ const changeBot=(id?:string)=>bots.change(id,readRoom,send,room)
  const interrupted=edits.length>0||pendingAction&&!savingSetup
  useLayoutEffect(()=>queue.cancel,[queue,room.code,room.host,room.me,room.leaseEpoch,room.round,interrupted])
  const pending=host&&!interrupted?drafts:[]
@@ -534,13 +536,13 @@ export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savi
   <div className="paper roster">
    <Share r={r}/>
    <div className="divider"/>
-   <div className="row"><h3>Players <span className="num">{n}/{limit}</span></h3>{host&&n<limit&&<button className="pill" data-bot-action="add" onClick={()=>bots.change(undefined,readRoom,send)} disabled={botLocked}><Bot/> Add bot</button>}</div>
+   <div className="row"><h3>Players <span className="num">{n}/{limit}</span></h3>{host&&n<limit&&<button className="pill" data-bot-action="add" onClick={()=>changeBot()} disabled={botLocked}><Bot/> Add bot</button>}</div>
    <div className="playerlist" aria-busy={edits.length>0}>
-   {r.players.map(p=><div className="playerline" key={p.bot?'bot:'+p.name:p.id}>
+   {r.players.map(p=><div className="playerline" key={p.bot?'bot:'+bots.key(p.id):p.id}>
     <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}{p.connected===false?' · Away':''}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48"/>:p.bot&&<Bot size={17}/>}
     {p.wins>0&&<span className="wins"><Trophy size={14}/>{p.wins}</span>}
     {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} data-bot-action={p.bot?'remove':undefined}
-     onClick={()=>p.bot?bots.change(p.id,readRoom,send):send({action:'kick',target:p.id})} disabled={p.bot?botLocked:busy}><X size={17}/></button>}
+     onClick={()=>p.bot?changeBot(p.id):send({action:'kick',target:p.id})} disabled={p.bot?botLocked:busy}><X size={17}/></button>}
    </div>)}
    </div>
    <Scoreboard r={r}/>
