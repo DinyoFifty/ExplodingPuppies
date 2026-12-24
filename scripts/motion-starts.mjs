@@ -2,14 +2,21 @@
 import {execFileSync} from 'node:child_process'
 import {globSync,writeFileSync} from 'node:fs'
 import {basename} from 'node:path'
+import {loopStarts} from '../app/clip-loop.ts'
 
 const starts={}
 for(const path of globSync('app/motion/*.mp4').sort()){
  const name=basename(path,'.mp4')
- const bytes=execFileSync('ffmpeg',[
-  '-v','error','-i',path,'-t','0.4','-vf','fps=12.5,scale=110:154:flags=lanczos',
-  '-an','-c:v','libwebp_anim','-quality','51','-loop','1','-f','webp','pipe:1'
- ])
- starts[(name==='duel'?'backs/':'cards/')+name+'.webp']='data:image/webp;base64,'+bytes.toString('base64')
+ const file=(name==='duel'?'backs/':'cards/')+name+'.webp'
+ for(const mark of loopStarts[file]?[0,loopStarts[file]]:[0]){
+  // Resuming an already downloaded clip only needs a small bridge while
+  // the decoder seeks to its second keyframe.
+  const filter=mark?'fps=10,scale=65:91:flags=lanczos':'fps=12.5,scale=110:154:flags=lanczos'
+  const bytes=execFileSync('ffmpeg',[
+   '-v','error','-ss',String(mark),'-i',path,'-t','0.4','-vf',filter,
+   '-an','-c:v','libwebp_anim','-quality',mark?'30':'51','-loop','1','-f','webp','pipe:1'
+  ])
+  starts[file+(mark?'#loop':'')]='data:image/webp;base64,'+bytes.toString('base64')
+ }
 }
 writeFileSync('app/motion-starts.json',JSON.stringify(starts,null,1)+'\n')

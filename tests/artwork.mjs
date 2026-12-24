@@ -5,7 +5,7 @@ import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
 import {motionPath,visiblePrints} from '../app/card-motion.ts'
-import {extendedClip} from '../app/clip-loop.ts'
+import {extendedClip,loopStarts} from '../app/clip-loop.ts'
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
@@ -101,21 +101,42 @@ test('Card motion follows the visible print, including aliases and both blind po
 test('Every loop repeats its timeline without copying the video payload',async()=>{
  const unknown=new Blob(['unsupported layout'])
  assert.equal(await extendedClip(unknown),unknown)
+ assert.deepEqual(Object.keys(loopStarts).sort(),['favor','haunt','heck','hipBat','zombie'].map(k=>'cards/'+k+'.webp'))
  for(const file of globSync('app/motion/*.mp4')){
   const bytes=readFileSync(file)
-  const movie=await extendedClip(new Blob([bytes]))
+  const mark=loopStarts[file.replace('app/motion/','cards/').replace('.mp4','.webp')]??0
+  const movie=await extendedClip(new Blob([bytes]),mark)
   const data=Buffer.from(await movie.arrayBuffer())
   const field=(buf,box,offset)=>buf.readUInt32BE(buf.indexOf(box)+offset)
   const frames=field(bytes,'stsz',12),chunks=field(data,'stco',8)
+  const intro=Math.round(mark*field(bytes,'mdhd',16)/field(bytes,'stts',16))
+  const repeat=frames-intro,samples=intro+repeat*chunks
   const payload=data.indexOf('mdat')+4
   assert.equal(chunks,16,file)
-  assert.equal(field(data,'stsz',12),frames*chunks,file)
-  assert.equal(field(data,'stts',12),frames*chunks,file)
-  assert.equal(field(data,'mdhd',20),field(bytes,'mdhd',20)*chunks,file)
+  assert.equal(field(data,'stsz',12),samples,file)
+  assert.equal(field(data,'stts',12),samples,file)
+  assert.equal(field(data,'mdhd',20),field(bytes,'mdhd',20)*samples/frames,file)
+  let offset=0
+  for(let i=0;i<intro;i++)offset+=field(bytes,'stsz',16+4*i)
+  assert.equal(field(data,'stsc',8),intro?2:1,file)
+  if(intro){
+   assert.equal(field(data,'stsc',24),2,file)
+   assert.equal(field(data,'stsc',28),repeat,file)
+   assert.equal(field(bytes,'stss',16),intro+1,file)
+   const raw=new Blob([bytes])
+   assert.equal(await extendedClip(raw,mark+.1),raw,'reject a non-keyframe entrance')
+  }
+  const offsets=buf=>Array.from({length:field(buf,'ctts',8)},(_,i)=>
+   Array(field(buf,'ctts',12+8*i)).fill(field(buf,'ctts',16+8*i))).flat()
+  const original=offsets(bytes),timeline=offsets(data)
+  assert.equal(timeline.length,samples,file)
+  assert.deepEqual(timeline.slice(0,intro),original.slice(0,intro),file)
   const keys=field(bytes,'stss',8)
   for(let i=0;i<chunks;i++){
-   assert.equal(field(data,'stco',12+4*i),payload,file)
-   assert.equal(field(data,'stss',12+4*i*keys),1+i*frames,file)
+   assert.equal(field(data,'stco',12+4*i),payload+(i?offset:0),file)
+   const first=intro+i*repeat
+   assert.equal(field(data,'stss',12+4*(intro?i+1:i*keys)),first+1,file)
+   assert.deepEqual(timeline.slice(first,first+repeat),original.slice(intro),file)
   }
   assert(payload<72000,file)
   assert(data.subarray(payload).equals(bytes.subarray(bytes.indexOf('mdat')+4)),file)
@@ -125,7 +146,7 @@ test('Every loop repeats its timeline without copying the video payload',async()
 test('Every animated print has a compact WebP opening, with just one blind back',()=>{
  const starts=JSON.parse(readFileSync('app/motion-starts.json','utf8'))
  const files=printGrid().cells.map(c=>c.file).filter(motionPath)
- assert.deepEqual(Object.keys(starts).sort(),files.sort())
+ assert.deepEqual(Object.keys(starts).sort(),[...files,...Object.keys(loopStarts).map(file=>file+'#loop')].sort())
  let total=0
  for(const [file,src] of Object.entries(starts)){
   assert.match(src,/^data:image\/webp;base64,/)

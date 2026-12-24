@@ -124,21 +124,29 @@ starts its own scene.
 
 Each loop runs through its last moving frame. For the silent, single-chunk
 exports, `app/clip-loop.ts` builds a local MP4 index for 16 passes over
-the same compressed frames. Duplicate prints share the index and video
+the repeating frames. Duplicate prints share the index and video
 bytes. Long-lived cards start a replacement player on the same URL just
 before the browser would rewind. The original keeps playing until its
 replacement advances. Staggering this across passes 12 through 15 spreads
 the work across the hand. The native loop stays available if the handoff
 fails. An unsupported index falls back to the original clip.
 
+Attack of the Dead, Raising Heck, Hip Bat, Zombie Defuse and Favor play
+their entrance once per displayed card. After the toast lands, for
+example, only the smoke sequence repeats. The first chunk contains the
+whole scene. Each later chunk starts at the second keyframe. A card that
+has finished its entrance resumes at that point when scrolled back into
+view. On the original clip, the player seeks there at the end.
+
 Continuous actions like Super Skip stay in stride. Franken Dog and Nope
 cross the edges of the illustration. Skip remounts after each fall, Flip 4
-closes his fist and lowers his arm, and the Potluck dogs jump down again.
+closes his fist and lowers his arm, and both Potluck stacks topple and rebuild.
 After replacing a scene, run `node scripts/motion-starts.mjs` to refresh
 its matching opening frames.
 
 On room entry the client loads one common set of opening frames for all
-54 scenes. It contains no deal information. A newly displayed print can
+54 scenes and five small previews for resuming after an entrance. It
+contains no deal information. A newly displayed print can
 show up to 400 ms of its scene immediately while the full movie loads.
 Short flights use just this opening. The full movie starts at the elapsed
 time in the opening. Both blind positions always use the same duel art.
@@ -152,8 +160,10 @@ remembers both choices separately, defaulting to on. Turning off the master
 or requesting reduced motion keeps the original artwork and suppresses both
 kinds of motion without changing the saved choices.
 
-To replace a scene, keep the print's filename stem, use MP4 fast start,
-run `node scripts/motion-starts.mjs` with FFmpeg installed and check the
+To replace a scene, keep the print's filename stem and use MP4 fast start.
+For a one-time entrance, encode exactly two closed keyframes, at zero and
+the time in `loopStarts` in `app/clip-loop.ts`. Run
+`node scripts/motion-starts.mjs` with FFmpeg installed and check the
 size budget in `tests/artwork.mjs`. Check first paint, simultaneous
 playback, inspection, drag, scroll, reduced motion and both duel
 positions on mobile and desktop. Home should load no animation files.

@@ -4,7 +4,16 @@
 // Accept only the exact fast-start layout we export. A different encoding
 // falls back to the original file and the browser's regular loop.
 export const passes=16
-export async function extendedClip(source:Blob):Promise<Blob>{
+// Seconds to the independently decodable frame after a one-time entrance.
+// The same marks drive the index, the replacement player and scroll resumes.
+export const loopStarts:Readonly<Record<string,number>>={
+ 'cards/haunt.webp':1.6,
+ 'cards/heck.webp':4,
+ 'cards/favor.webp':3.6,
+ 'cards/hipBat.webp':4.6,
+ 'cards/zombie.webp':6,
+}
+export async function extendedClip(source:Blob,entrance=0):Promise<Blob>{
  const copies=passes
  try{
   const head=new Uint8Array(await source.slice(0,8192).arrayBuffer())
@@ -28,26 +37,45 @@ export async function extendedClip(source:Blob):Promise<Blob>{
     read(stss+16)!==1||read(box.stsd+20)!==0x61766331|| // avc1
     read(box.elst+12)!==1||[box.mvhd,box.tkhd,box.mdhd,box.elst].some(pos=>head[pos+8]!==0))return source
 
-  // [table, header bytes, bytes per entry]. The single sample-to-chunk
-  // rule (stsc) and constant frame interval (stts) already apply to every pass.
-  const tables=[[stss,16,4],[ctts,16,8],[stsz,20,4],[stco,16,4]]
-  let extra=0
-  for(const [pos,prefix,width] of tables){
-   const length=read(pos)-prefix
-   if(length<=0||length!==width*read(pos+prefix-4))return source
-   extra+=length*(copies-1)
+  const interval=read(stts+20),scale=read(box.mdhd+20)
+  const intro=Math.round(entrance*scale/interval),loop=frames-intro
+  if(!interval||!scale||loop<1||intro<0||read(stsc)!==28||
+    (entrance&&(read(stss+12)!==2||read(stss+20)!==intro+1)))return source
+  // The first chunk includes the entrance. Subsequent chunks point at
+  // the second keyframe, without duplicating any compressed frame data.
+  let total=0,skipBytes=0
+  for(let i=0;i<frames;i++){
+   const size=read(stsz+20+i*4)
+   if(i<intro)skipBytes+=size
+   total+=size
   }
-  let total=0
-  for(let i=0;i<frames;i++)total+=read(stsz+20+i*4)
   if(total!==bytes)return source
+  // Composition offsets are run-length encoded. A run can span the cut.
+  let skipRuns=0,partial=intro
+  while(partial){
+   if(skipRuns>=read(ctts+12))return source
+   const run=read(ctts+16+skipRuns*8)
+   if(partial<run)break
+   partial-=run
+   skipRuns++
+  }
+  // [table, header bytes, bytes per entry, entries used only on pass one]
+  const tables=[[stss,16,4,intro?1:0],[ctts,16,8,skipRuns],[stsz,20,4,intro],[stco,16,4,0]]
+  let extra=intro?12:0
+  for(const [pos,prefix,width,skip] of tables){
+   const length=read(pos)-prefix
+   if(length<=skip*width||length!==width*read(pos+prefix-4))return source
+   extra+=(length-skip*width)*(copies-1)
+  }
   for(const name of ['moov','trak','mdia','minf','stbl'])input.setUint32(box[name],read(box[name])+extra)
   // Round to the movie timebase just once, including for 30 fps clips
   // whose last frame ends at a fractional millisecond.
-  const ticks=read(box.mdhd+24)*copies
+  const samples=frames+loop*(copies-1)
+  const ticks=interval*samples
   const duration=Math.ceil(ticks*read(box.mvhd+20)/read(box.mdhd+20))
   if(!duration||duration>0xffffffff||ticks>0xffffffff)return source
   input.setUint32(box.mdhd+24,ticks)
-  input.setUint32(stts+16,frames*copies)
+  input.setUint32(stts+16,samples)
   for(const pos of [box.mvhd+24,box.tkhd+28,box.elst+16])input.setUint32(pos,duration)
 
   const index=new Uint8Array(payload+extra),out=new DataView(index.buffer)
@@ -57,19 +85,31 @@ export async function extendedClip(source:Blob):Promise<Blob>{
    offset+=to-from
    from=to
   }
-  for(const [pos,prefix] of tables){
+  for(const [pos,prefix,width,skip] of tables){
+   if(pos===stsz&&intro){
+    // First chunk has all samples, chunks 2..16 have only the loop.
+    append(stsc+28)
+    out.setUint32(offset-28,40)
+    out.setUint32(offset-16,2)
+    out.setUint32(offset,2)
+    out.setUint32(offset+4,loop)
+    out.setUint32(offset+8,1)
+    offset+=12
+   }
    const end=pos+read(pos)
    append(pos+prefix)
-   out.setUint32(offset-prefix,prefix+(end-from)*copies)
-   out.setUint32(offset-4,read(from-4)*copies)
-   for(let i=0;i<copies;i++){
-    index.set(head.subarray(from,end),offset)
-    // Chunk offsets are byte positions. Sync samples use absolute frame numbers.
-    if(pos===stco)out.setUint32(offset,payload+extra)
-    if(pos===stss)for(let k=0;k<end-from;k+=4)out.setUint32(offset+k,read(from+k)+i*frames)
-    offset+=end-from
+   const first=from+skip*width,repeat=end-first
+   out.setUint32(offset-prefix,read(pos)+repeat*(copies-1))
+   out.setUint32(offset-4,read(from-4)+(repeat/width)*(copies-1))
+   if(pos===stco)input.setUint32(from,payload+extra)
+   append(end)
+   for(let i=1;i<copies;i++){
+    index.set(head.subarray(first,end),offset)
+    if(pos===stco)out.setUint32(offset,payload+extra+skipBytes)
+    if(pos===ctts&&partial)out.setUint32(offset,read(first)-partial)
+    if(pos===stss)for(let k=0;k<repeat;k+=4)out.setUint32(offset+k,read(first+k)+i*loop)
+    offset+=repeat
    }
-   from=end
   }
   append(payload)
   return new Blob([index,source.slice(payload)],{type:'video/mp4'})

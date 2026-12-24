@@ -1,4 +1,4 @@
-import {extendedClip,passes} from './clip-loop.ts'
+import {extendedClip,loopStarts,passes} from './clip-loop.ts'
 
 // Imported only for eligible prints. Vite emits URLs here, not in Home or the table.
 const films=import.meta.env?import.meta.glob<string>('./motion/*.mp4',{eager:true,import:'default',query:'?url'}):{}
@@ -9,7 +9,7 @@ export function motionPath(print:string){
  return match?'./motion/'+(match[1]||match[2])+'.mp4':undefined
 }
 
-type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number}
+type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number;settled?:boolean}
 type Player={dispose:()=>void}
 const prints=new Map<HTMLElement,Print>(),players=new Map<Print,Player>()
 type Clip={source:Blob;movie:Blob}
@@ -47,9 +47,10 @@ function prepare(src:string){
  return lead
 }
 function opening(p:Print){
- const lead=starts.get(p.file)
+ const key=p.settled?p.file+'#loop':p.file
+ const lead=starts.get(key)
  if(!lead||p.lead)return
- starts.set(p.file,prepare(lead.src))
+ starts.set(key,prepare(lead.src))
  p.lead=lead
  p.began=performance.now()
  p.node.appendChild(lead)
@@ -61,7 +62,7 @@ function clearOpening(p:Print){
 
 // Fetch only visible prints. Duplicate cards share the same low-priority
 // download, including while it's in progress. Retain compressed files only.
-function clip(url:string,urgent:boolean){
+function clip(url:string,urgent:boolean,entrance:number){
  let result=clips.get(url)
  if(result)clips.delete(url)
  else{
@@ -69,7 +70,7 @@ function clip(url:string,urgent:boolean){
   result=fetch(url,{cache:'force-cache',priority:urgent?'auto':'low'}).then(response=>{
    if(!response.ok)throw Error('Motion unavailable')
    return response.blob()
-  }).then(async source=>({source,movie:await extendedClip(source)})).catch(error=>{
+  }).then(async source=>({source,movie:await extendedClip(source,entrance)})).catch(error=>{
    if(clips.get(url)===result)clips.delete(url)
    throw error
   })
@@ -116,24 +117,32 @@ function update(){
 
 let handoff=0
 function detach(video:HTMLVideoElement){
- video.onerror=video.ontimeupdate=null
+ video.onerror=video.ontimeupdate=video.onended=null
  video.pause()
  video.remove()
  // Detach the source without forcing a synchronous reload. WebKit can
  // block the whole UI here if a preview closes before metadata arrives.
  video.removeAttribute('src')
 }
-function player(){
+function player(entrance:number){
  const video=document.createElement('video')
  video.className='cardMotion'
  video.setAttribute('aria-hidden','true')
  video.tabIndex=-1
- video.loop=video.muted=video.defaultMuted=video.playsInline=video.disablePictureInPicture=true
+ video.muted=video.defaultMuted=video.playsInline=video.disablePictureInPicture=true
+ // Native looping is the fallback if a replacement decoder is unavailable.
+ // Never rewind a one-time entrance, even on the original, unextended file.
+ video.loop=!entrance
+ if(entrance)video.onended=()=>{
+  video.currentTime=entrance
+  void video.play().catch(()=>{/* A hidden or detached player may be paused. */})
+ }
  video.disableRemotePlayback=true
  return video
 }
 function start(p:Print){
- let video=player(),standby:HTMLVideoElement|undefined
+ const entrance=loopStarts[p.file]??0
+ let video=player(entrance),standby:HTMLVideoElement|undefined
  const events=new AbortController(),{signal}=events
  opening(p)
  let src:string|undefined,timer:number|undefined
@@ -143,6 +152,8 @@ function start(p:Print){
   window.clearTimeout(timer)
   if(standby)detach(standby)
   if(src){
+   // A scroll can release the decoder without ending the life of this print.
+   if(entrance&&video.currentTime>=entrance)p.settled=true
    detach(video)
    URL.revokeObjectURL(src)
   }
@@ -159,11 +170,11 @@ function start(p:Print){
  function continueLoop(){
   const cycle=passes-4+handoff++%4
   video.ontimeupdate=()=>{
-   const boundary=video.duration*cycle/passes
+   const boundary=entrance+(video.duration-entrance)*cycle/passes
    const remaining=boundary-video.currentTime
    if(!(remaining>0&&remaining<.8)||!src||video.seeking)return
    video.ontimeupdate=null
-   const next=standby=player()
+   const next=standby=player(entrance)
    function cancel(){
     if(standby!==next)return
     detach(next)
@@ -174,12 +185,12 @@ function start(p:Print){
     // Start directly. Preloading a paused standby can replay its first
     // frames when WebKit switches to the new player.
     next.src=src
-    next.currentTime=.025
+    next.currentTime=entrance+.025
     p.node.appendChild(next)
     const deadline=performance.now()+250
     function swap(){
      if(signal.aborted||standby!==next)return
-     if(next.currentTime<=.025||next.readyState<2||video.currentTime<boundary){
+     if(next.currentTime<=entrance+.025||next.readyState<2||video.currentTime<boundary){
       if(performance.now()>=deadline)return cancel()
       requestAnimationFrame(swap)
       return
@@ -199,8 +210,22 @@ function start(p:Print){
   // A warm decoder starts faster. Only give slower decoders a head
   // start, so a fast one doesn't skip the first few frames.
   leadMs=Math.min(80,Math.max(0,performance.now()-requested-55))
-  video.classList.add('playing')
-  clearOpening(p)
+  function show(){
+   if(signal.aborted||video.classList.contains('playing'))return
+   window.clearTimeout(timer)
+   video.classList.add('playing')
+   clearOpening(p)
+  }
+  // WebKit can report playback before the seek past the entrance paints.
+  // Keep the animated loop preview over frame zero on a scroll return.
+  if(!p.settled||!video.requestVideoFrameCallback)return show()
+  function reveal(_:number,metadata:VideoFrameCallbackMetadata){
+   if(signal.aborted||video.classList.contains('playing'))return
+   if(metadata.mediaTime>=entrance)return show()
+   video.requestVideoFrameCallback(reveal)
+  }
+  video.requestVideoFrameCallback(reveal)
+  timer=window.setTimeout(show,240)
  },{signal,once:true})
  function play(media:Clip){
   if(signal.aborted)return
@@ -225,7 +250,8 @@ function start(p:Print){
   if(movie!==source)continueLoop()
   // Set the start before play. Seeking a playing movie during metadata
   // delivery can briefly discard the first decoded frame.
-  if(p.lead&&p.began!==undefined)video.currentTime=Math.min(.4,(performance.now()-p.began)/1000)
+  const elapsed=p.lead&&p.began!==undefined?Math.min(.4,(performance.now()-p.began)/1000):0
+  if(p.settled||elapsed)video.currentTime=(p.settled?entrance:0)+elapsed
   if(!video.parentNode)p.node.appendChild(video)
   void video.play().catch(error=>{
    if(signal.aborted||src!==url)return
@@ -237,7 +263,7 @@ function start(p:Print){
  }
  // Fetch immediately, but a quick peek can use the opening alone without
  // creating a decoder. Network time counts towards that grace period.
- void clip(p.url,p.urgent).then(media=>{
+ void clip(p.url,p.urgent,entrance).then(media=>{
   if(signal.aborted)return
   const wait=p.lead&&p.began!==undefined&&p.node.closest('.readingCard')
    ?320-(performance.now()-p.began):0
