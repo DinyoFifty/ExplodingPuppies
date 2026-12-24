@@ -310,6 +310,41 @@ test('Browsing the player row on my turn holds through updates until the handoff
  assert.equal(centers,4)
  dispose()
 })
+test('Ending my turn honors the remaining time since the last release on the player row',t=>{
+ env()
+ t.mock.timers.enable({apis:['setTimeout']})
+ const strip=Object.assign(new EventTarget(),{clientWidth:360,scrollWidth:960,scrollLeft:0,scrollTo(){}})
+ let active='me'
+ const seen=[]
+ const {follow,dispose}=bindPlayerScroll(strip,()=>seen.push(active))
+ function release(){window.dispatchEvent(Object.assign(new Event('touchend'),{touches:[]}))}
+ function pan(){
+  strip.dispatchEvent(new Event('touchstart'))
+  strip.scrollLeft+=120
+  release()
+ }
+ follow(true)
+ pan()
+ t.mock.timers.tick(800)
+ pan()
+ t.mock.timers.tick(1000)
+ release() // A tap on Draw also bubbles up to window.
+ active='next';follow(false)
+ t.mock.timers.tick(499)
+ active='latest';follow(false)
+ assert.deepEqual(seen,['me'])
+ t.mock.timers.tick(1)
+ assert.deepEqual(seen,['me','latest'])
+ // A wheel gesture on my turn gets the same grace period.
+ active='me';follow(true)
+ strip.dispatchEvent(Object.assign(new Event('wheel'),{deltaX:90}))
+ t.mock.timers.tick(1499)
+ active='next';follow(false)
+ assert.deepEqual(seen,['me','latest','me'])
+ t.mock.timers.tick(1)
+ assert.deepEqual(seen,['me','latest','me','next'])
+ dispose()
+})
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()
  globalThis.getComputedStyle=()=>({overflowY:'auto'})

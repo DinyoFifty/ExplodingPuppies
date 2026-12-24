@@ -66,42 +66,46 @@ export function bindPlayerScroll(strip:HTMLElement,center:()=>void){
  const options={passive:true,capture:true,signal:listeners.signal}
  let browsing=false,touching=false,mine=false,pointer:number|undefined
  let timer:ReturnType<typeof setTimeout>|undefined
- function begin(){
+ function cancelReturn(){
   clearTimeout(timer)
+  timer=undefined
+ }
+ function begin(){
+  cancelReturn()
   if(browsing||strip.scrollWidth<=strip.clientWidth)return
   browsing=true
   // Stop a smooth move that started just before the user took control.
   strip.scrollTo({left:strip.scrollLeft,behavior:'instant'})
  }
  function finish(){
-  clearTimeout(timer)
+  cancelReturn()
   if(!browsing)return
   browsing=false
   center()
  }
- // Measure from release. Native momentum fires more scroll events, but
- // only a new gesture should restart the delay.
+ // The 1.5 seconds start at release, including on my turn. Expiry on
+ // my turn only removes the delay for the eventual handoff.
  function settle(){
-  if(!browsing||mine||touching||pointer!==undefined)return
-  clearTimeout(timer)
-  timer=setTimeout(finish,1500)
+  if(!browsing||touching||pointer!==undefined)return
+  timer=setTimeout(()=>{
+   timer=undefined
+   if(!mine)finish()
+  },1500)
  }
  function follow(ownTurn=false){
   const changed=mine!==ownTurn
   mine=ownTurn
   if(!browsing){center();return}
-  // Keep the row where the player left it for their whole turn. At a
-  // handoff center the current seat unless a finger is still down.
-  if(changed){
-   clearTimeout(timer)
-   if(!touching&&pointer===undefined)finish()
-  }
+  if(!changed||touching||pointer!==undefined)return
+  // Entering my turn still brings my seat into view. Leaving it
+  // preserves any time left on the most recent gesture.
+  if(mine||timer===undefined)finish()
  }
  // Safari can send pointercancel when it takes over a native pan. The
  // touch is still down, even if the user holds still for several turns.
  strip.addEventListener('touchstart',()=>{touching=true;begin()},options)
  function endTouch(e:TouchEvent){
-  if(e.touches.length)return
+  if(!touching||e.touches.length)return
   touching=false
   settle()
  }
@@ -130,7 +134,7 @@ export function bindPlayerScroll(strip:HTMLElement,center:()=>void){
  window.addEventListener('blur',reset,{signal:listeners.signal})
  window.addEventListener('pagehide',reset,options)
  document.addEventListener('visibilitychange',reset,options)
- return {follow,dispose(){listeners.abort();clearTimeout(timer)}}
+ return {follow,dispose(){listeners.abort();cancelReturn()}}
 }
 
 // A temporary viewport expansion can clamp the hand or lobby all the way
