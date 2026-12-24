@@ -20,6 +20,8 @@ Safari Private Browsing uses separate storage. A new private tab can lack the or
 
 Saved rooms show the last known time left before expiry. Activity can extend that time. A stale countdown never removes your seat.
 
+When you return to a game, **While you were away** briefly summarizes changes in the activity bar. Tap for history. This uses public counters from the same tab and round. Private hands, card placements and move history are never saved for this recap.
+
 ## Table settings
 
 In **Saved setups**, the host can name and save up to ten configurations on this browser. Apply a setup to change deck options, rules and the Nope timer together. Player seats and the first player stay with the room. The game recalculates card counts for the current group.

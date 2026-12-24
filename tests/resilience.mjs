@@ -1348,3 +1348,21 @@ test('Wake locks follow visibility and release even when a request settles after
  assert.equal(locks.length,2)
  assert(locks[1].released)
 })
+
+test('Returning to a tab summarizes only public deltas once and never crosses rounds',async t=>{
+ const {leavingTable,recap}=await import('../app/recap.ts')
+ let raw
+ globalThis.sessionStorage={setItem:(_,data)=>raw=data,getItem:()=>raw,removeItem:()=>raw=undefined}
+ t.after(()=>{delete globalThis.sessionStorage})
+ const p={name:'Luna',dog:3,dead:false,draws:1,saves:0,played:1}
+ const r={phase:'play',match:'first',turn:2,players:[p],hand:['boom'],log:[{text:'secret'}],resumeToken:'private'}
+ leavingTable(r)
+ assert.doesNotMatch(raw,/secret|private|boom|Luna/)
+ assert.equal(recap(r),undefined)
+ leavingTable(r)
+ const next={...r,turn:4,players:[{...p,dead:true,draws:2}]}
+ assert.equal(recap(next).text,'Luna is out · 2 turns · 1 draw')
+ assert.equal(recap(next),undefined)
+ leavingTable(r)
+ assert.equal(recap({...next,match:'next'}),undefined)
+})

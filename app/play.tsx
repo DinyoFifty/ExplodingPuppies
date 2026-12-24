@@ -594,7 +594,7 @@ function useActivityView(r:View){
  },[pending,sample])
  return fast?sample:r
 }
-const Activity=memo(function Activity({r,show}:{r:View;show:(s:string)=>void}){
+const Activity=memo(function Activity({r,show,away}:{r:View;away?:string;show:(s:string)=>void}){
  // Remember dismissal only. The actual card details stay in the private room view.
  const key='ep.steal.'+r.match+'.'+r.me
  const [seen,setSeen]=useState(()=>{try{const n=Number(sessionStorage.getItem(key));return Number.isSafeInteger(n)&&n>0?n:0}catch{return 0}})
@@ -613,7 +613,8 @@ const Activity=memo(function Activity({r,show}:{r:View;show:(s:string)=>void}){
  return <>
   {!fresh&&chain&&<Chain r={r} open={()=>show('breakdown')}/>}
   {r.phase==='play'&&!fresh&&!chain&&<button className="journal" onClick={history} title="Game history">
-   {last?.key?<CardArt k={last.key}/>:<History/>}<span className="latestMove" aria-live={r.botTier===3?'off':'polite'}>{last?.text}</span>
+   {away?<><History/><span className="latestMove" role="status"><small>While you were away</small>{away}</span></>:<>
+   {last?.key?<CardArt k={last.key}/>:<History/>}<span className="latestMove" aria-live={r.botTier===3?'off':'polite'}>{last?.text}</span></>}
    {!!r.steals.length&&<span className="privateCount" aria-label={r.steals.length+' private result'+(r.steals.length===1?'':'s')}><LockKeyhole/>{r.steals.length}</span>}<ChevronRight/>
   </button>}
   <div className="stealNotice" role="status" aria-atomic="true">
@@ -641,7 +642,7 @@ const HistoryContents=memo(function HistoryContents({r,discard}:{r:View;discard:
   <div key={eventId} data-event-id={eventId}>{key?<CardArt k={key}/>:<PawPrint size={20}/>}<span>{text}</span></div>
  )}</div></>
 })
-export function HistoryPanel({r,section='history'}:{r:View;section?:string}){
+export function HistoryPanel({r,away,section='history'}:{r:View;away?:string;section?:string}){
  const viewport=useRef<HTMLDivElement>(null)
  const live=useActivityView(r)
  // Freeze the whole reading view. New moves can also evict old entries
@@ -692,6 +693,7 @@ export function HistoryPanel({r,section='history'}:{r:View;section?:string}){
   <div className="historyScroll" tabIndex={0} role="region" aria-label="Game history entries" ref={viewport}
     onScroll={onScroll}
     onClick={e=>{if((e.target as Element).closest('summary'))pause()}}>
+   {away&&<p><b>While you were away</b><br/>{away}</p>}
    <HistoryContents r={displayed} discard={section==='discard'}/>
   </div>
   <div className="historyFooter">{!following&&<button className="pill" onClick={jump}>
@@ -699,7 +701,7 @@ export function HistoryPanel({r,section='history'}:{r:View;section?:string}){
   </button>}</div>
  </div>
 }
-export function Winner({r,send,busy,show}:Props&{show:(s:string)=>void}){
+export function Winner({r,send,busy,show,away}:Props&{away?:string;show:(s:string)=>void}){
  const win=r.players.find(x=>x.id===r.winner)
  const team=teamOf(r,r.winner)
  const placed=r.teams?.length&&r.players.some(p=>p.placement!=null)
@@ -708,6 +710,7 @@ export function Winner({r,send,busy,show}:Props&{show:(s:string)=>void}){
  </div>:win&&<div className="winavatar"><Crown fill="#ffbf2f"/><Avatar dog={win.dog}/></div>}
  <h2>{!win?'Round tied':team?won(r,r.me)?'Your team wins!':teamName(r,team)+' wins!':won(r,r.me)?'You win!':win.name+' wins!'}</h2>
  <p>{team?teamMembers(r,team).map(p=>p.name).join(' + '):win?'Last pup standing':'No cards left to draw'} · Round {r.round}</p>
+ {away&&<p role="status"><b>While you were away</b><br/>{away}</p>}
  <Activity r={r} show={show}/>
  <div className={r.teams?.length?'results teamResults':'results'} role="table" aria-label="Round results">
   <div role="row">{['Player','Played','Saves','Wins'].map(title=><b key={title} role="columnheader">{title}</b>)}</div>
@@ -874,7 +877,7 @@ const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>vo
   </div>
 })
 
-type TableProps=Props&{teamSession?:number;effect:GameAudio['effect'];motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
+type TableProps=Props&{away?:string;teamSession?:number;effect:GameAudio['effect'];motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
 type BoardProps=TableProps&{speedPending:boolean;sound:boolean;toggle:()=>void}
 export function Board({sound,toggle,speedPending,...table}:BoardProps){
  const {r,show,send,busy}=table
@@ -903,7 +906,7 @@ function RevealedCards({r}:{r:View}){
  </div>
 }
 // Speed acknowledgements update the HUD without rendering the table again.
-const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort,covered=false,historyReaction=false,motion=true,effect}:TableProps){
+const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips,sort,covered=false,historyReaction=false,motion=true,effect}:TableProps){
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
  // Keep a single card pinned to its identity. Only a multi-card play depends
@@ -984,7 +987,7 @@ const Table=memo(function Table({r,send,show,busy,teamSession=0,sorted,tips,sort
     </aside>
   </div>
   <RevealedCards r={r}/>
-  <div className="activitySlot"><Activity r={r} show={show}/></div>
+  <div className="activitySlot"><Activity away={away} r={r} show={show}/></div>
   <div className="hand" inert={covered||!!r.prompt&&r.prompt.kind!=='block'||!!inspect||tip&&!r.prompt}>
    <div className="row handtitle"><h3 data-spot="hand">{team?'Shared hand':'Your hand'} <span>{me.count}</span></h3><div className="navgroup">
     <button className="glass" aria-label="Match preferences" title="Match preferences" onClick={()=>show('prefs')}><SlidersHorizontal/><span className="hideSm">Preferences</span></button>

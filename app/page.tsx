@@ -17,6 +17,7 @@ import {preserveRoomScroll} from './room-scroll'
 
 import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
+import {leavingTable,recap} from './recap'
 import {keepAwake} from './wake'
 import {SavedRooms} from './saved-rooms'
 import {supportedSchema} from './storage'
@@ -55,6 +56,7 @@ export default function Home(){
 function Game(){
  const [outdated,updateRequired]=useState<'client'|'protocol'|null>(null)
  const workerBuild=useRef('')
+ const [summary,setSummary]=useState<ReturnType<typeof recap>>()
  const [serverNotice,setServerNotice]=useState('')
  useEffect(()=>{
   if(!serverNotice)return
@@ -158,6 +160,7 @@ function Game(){
    const v={...boundedView(next),receivedAt:Date.now()}
    delete v.resumeToken
    delete v.conflict
+   if(claim)setSummary(recap(v))
    if(claim){revoked.current=false;setMirror(false);setExhausted(false)}
    // A successful claim supersedes a stale local marker, never a newer
    // claim from another tab that arrived while this request was pending.
@@ -673,6 +676,7 @@ function Game(){
   }
   function hide(){
    if(hidden||stop)return
+   leavingTable(current.current)
    hidden=true;sequence.current++;cancelPoll();channel.stop();cancelPaint()
    const room=current.current
    if(room&&!room.spectator&&!lost(room))void request({action:'disconnect',code:roomCode}).catch(()=>{})
@@ -685,6 +689,7 @@ function Game(){
   }
   function drop(){
    if(stop||hidden)return
+   leavingTable(current.current)
    sequence.current++;cancelPoll();channel.stop();stopReads();cancelPaint();audio.cancel()
    hidden=true;full=true;setOffline(true)
   }
@@ -742,6 +747,13 @@ function Game(){
   const fallback=target.matches('[role=switch],input')?'toggle':'tap'
   audio.menuEffect(target.getAttribute('data-menu-sound'),fallback,target.getAttribute('aria-checked')==='true')
  }}
+ const away=summary&&summary.match===r?.match?summary.text:undefined
+ const visibleRecap=away&&!blocked&&!modal&&r?.pausedAt==null&&!r?.prompt&&!r?.attacked
+ useEffect(()=>{
+  if(!visibleRecap)return
+  const timer=setTimeout(()=>setSummary(undefined),7000)
+  return ()=>clearTimeout(timer)
+ },[visibleRecap,summary])
  const playing=awake&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&!blocked&&!mirror&&!outdated
  useEffect(()=>{
   if(playing&&navigator.wakeLock)return keepAwake(navigator.wakeLock)
@@ -779,7 +791,7 @@ function Game(){
   {!r?home&&!resume?<Landing preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     r.spectator?<Spectator r={r} home={reset}/>:
     r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} readRoom={()=>current.current} send={send} busy={unavailable} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} send={send} busy={unavailable} show={show}/>:<Board {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.phase==='lobby'?<Lobby r={r} readRoom={()=>current.current} send={send} busy={unavailable} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} away={away} send={send} busy={unavailable} show={show}/>:<Board away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable}/>}>
@@ -798,7 +810,7 @@ function Game(){
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r} expanded/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
-   {r&&historyOpen&&<HistoryPanel r={r} section={modal} key={r.match}/>}
+   {r&&historyOpen&&<HistoryPanel away={away} r={r} section={modal} key={r.match}/>}
    {r&&modal==='players'&&<TeamRoster r={r}/>}
   </Modal>}
   {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
