@@ -18,13 +18,14 @@ export function forgetPile(r:Room){
  delete r.known
  delete r.watchedBooms
 }
-// Clairvoyance follows physical copies through predictable moves only.
-// Bot memory also tracks other cards and can reason about some reorders.
-export function remap(r:Room,move:(i:number)=>number,watch:'track'|'clear'){
- if(watch==='clear')delete r.watchedBooms
+export const afterRemoval=(at:number)=>(i:number)=>i===at?-1:i>at?i-1:i
+export const afterInsertion=(at:number)=>(i:number)=>i>=at?i+1:i
+// A negative index drops the entry. A flip or Raising Heck can move
+// cards in bot memory while clearing the affected Clairvoyance markers.
+export function remap(r:Room,move:(i:number)=>number,watchMove=move){
  if(r.watchedBooms){
   for(const [who,positions] of Object.entries(r.watchedBooms)){
-   const next=positions.map(move).filter(i=>i>=0).sort((a,b)=>a-b)
+   const next=positions.map(watchMove).filter(i=>i>=0).sort((a,b)=>a-b)
    if(next.length)r.watchedBooms[who]=next
    else delete r.watchedBooms[who]
   }
@@ -43,7 +44,7 @@ export function placement(r:Room,at:number,k:Key,witnesses:string[],placer:strin
  for(const who of Object.keys(r.known||{}))if(!witnesses.includes(who))delete r.known![who]
  // A secret insertion would reveal its depth if other players saw their markers move.
  for(const who of Object.keys(r.watchedBooms??{}))if(!witnesses.includes(who))delete r.watchedBooms![who]
- remap(r,i=>i>=at?i+1:i,'track')
+ remap(r,afterInsertion(at))
  if(k==='boom')for(const who of witnesses)if(who!==placer){
   const positions=(r.watchedBooms??={})[who]??=[]
   positions.push(at)

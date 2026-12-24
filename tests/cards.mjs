@@ -830,16 +830,61 @@ test('Drawing a watched copy removes only that marker. An unseen reinsertion cle
  choose(2,'0-zombie');choose(2,'1')
  assert.equal(s(1).watchedBooms,undefined)
 })
-test('Only resolved shuffles and reorders clear Clairvoyance, including reorders above the watched card',()=>{
- for(const k of ['now','garbage','grave','alter','alter5','alterNow','share','flip4','archaeology','heck']){
-  const {r,p,play,choose,act,s}=watchedPile(6)
+test('Clairvoyance drops only positions in the resolved range of a Future reorder or Flip',()=>{
+ for(const [k,base] of [['alter',3],['alter5',5],['alterNow',3],['share',3],['flip4',4]]){
+  for(const boost of [0,1]){
+   const n=base+boost
+   const {r,p,s,play,act}=watchedPile(n-1)
+   r.deck[n]='boom'
+   r.deck.push('skip','see','boom')
+   r.watchedBooms[p[1].id].push(n,9)
+   r.watchedBooms[p[2].id]=[n-1]
+   r.watchedBooms[p[3].id]=[9]
+   p[1].hand=boost?hand('plusPlus',k):hand(k)
+   play(1,boost?[0,1]:[0])
+   if(k!=='flip4'){
+    assert.equal(s(1).prompt.cards.length,n)
+    assert.deepEqual(s(1).watchedBooms,[n-1,n,9])
+    const order=Array.from({length:n},(_,i)=>i)
+    // Even an unchanged private order cannot certify a position to a watcher.
+    act(1,'choose',{order:boost?order:order.reverse()})
+   }else assert(s(0).revealed.some(x=>x.k==='boom'&&x.at===0))
+   assert.deepEqual(s(1).watchedBooms,[n,9],k)
+   assert.equal(s(2).watchedBooms,undefined)
+   assert.deepEqual(s(3).watchedBooms,[9])
+   assert.equal(s(0).watchedBooms,undefined)
+   assert.equal(view(r,null,r.time).watchedBooms,undefined)
+   assert.equal(s(1).log.find(e=>e.placement).placement.slot,n)
+   assert.deepEqual(s(1).revealed,view(r,null,r.time).revealed,k)
+  }
+ }
+})
+test('Flip 4 replaces the private #2 marker with a public face-up puppy at #3',()=>{
+ const {r,p,play,s}=watchedPile(1)
+ p[1].hand=hand('flip4')
+ play(1)
+ for(const v of [s(1),s(2),view(r,null,r.time)]){
+  assert.equal(v.watchedBooms,undefined)
+  assert.deepEqual(v.revealed.filter(x=>x.k==='boom'),[{at:2,k:'boom'}])
+ }
+})
+test('Noped partial reorders keep Clairvoyance, even when the watched card is in range',()=>{
+ for(const k of ['alter5','flip4']){
+  const {p,play,choose,s}=watchedPile(1)
+  p[1].hand=hand(k)
+  p[2].hand=hand('nope')
+  play(1)
+  choose(2,'nope')
+  assert.deepEqual(s(1).watchedBooms,[1])
+ }
+})
+test('Resolved shuffles, secret insertions and Raising Heck clear all Clairvoyance positions',()=>{
+ for(const k of ['now','garbage','grave','archaeology','heck']){
+  const {r,p,play,choose,s}=watchedPile(6)
   p[1].hand=hand(k)
   if(k==='grave')p[3].dead=true
   play(1)
-  if(['alter','alter5','alterNow','share'].includes(k)){
-   assert.deepEqual(s(1).watchedBooms,[6])
-   act(1,'choose',{order:s(1).prompt.cards.map((_,i)=>i).reverse()})
-  }else if(k==='garbage'){choose(2,'0');choose(3,'0')}
+  if(k==='garbage'){choose(2,'0');choose(3,'0')}
   else if(k==='grave')choose(3,'0')
   else if(k==='archaeology')choose(1,'zombie')
   else if(k==='heck')choose(1,'top')

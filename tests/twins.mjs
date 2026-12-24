@@ -493,6 +493,22 @@ test('Independent mergers keep their seats and private hands separate and cannot
  reload()
 })
 
+test('Twins removes only the selected bomb markers and shares surviving positions within the new team',()=>{
+ for(const picked of [0,1,2]){
+  const {r,id,take,show,reload}=game(6)
+  r.discard.push(take('twins'))
+  r.deck.unshift(take('boom'),take('see'),take('boom'),take('skip'),take('boom'))
+  r.watchedBooms={[id(0)]:[0,2],[id(1)]:[2,4],[id(2)]:[2]}
+  const play={type:'block',who:id(0),k:'twins',aim:id(1),twins:[id(1)],seq:['twins'],discardAt:0}
+  mergeTwins(r,play,()=>picked,'team')
+  const expected=[[1,3],[0,3],[0,2]][picked]
+  reload()
+  for(const i of [0,1])assert.deepEqual(show(i).watchedBooms,expected)
+  assert.deepEqual(show(2).watchedBooms,[[1],undefined,[2]][picked])
+  assert.equal(show(3).watchedBooms,undefined)
+ }
+})
+
 test('Only one marked or unmarked save survives formation, with random face-down returns and no Tower loss',()=>{
  for(const kept of [0,1,2]){
   const {r,give,id,take}=game(6)
@@ -508,6 +524,8 @@ test('Only one marked or unmarked save survives formation, with random face-down
   r.deck.unshift(take('boom'),take('see'),take('implode'))
   r.exposed=[1]
   r.known={[id(3)]:{1:'see'}}
+  const watched=r.deck.indexOf('boom',1)
+  r.watchedBooms={[id(3)]:[0,watched]}
   const before=inventory(r),deck=r.deck.slice(1),bombs=r.deck.filter(k=>k==='boom').length
   const play={type:'block',who:id(0),k:'twins',aim:id(1),twins:[id(1)],seq:['twins'],discardAt:0}
   // Reject an invalid final placement before removing a bomb or moving any card.
@@ -525,6 +543,7 @@ test('Only one marked or unmarked save survives formation, with random face-down
   assert.deepEqual(r.deck,[extras[0].k,...deck,extras[1].k])
   assert.deepEqual(r.exposed,[1])
   assert.equal(r.known,undefined)
+  assert.deepEqual(r.watchedBooms,{[id(3)]:[watched]})
   assert.deepEqual(r.discard,['twins'])
   assert.deepEqual(inventory(r),before)
   const data=serializeRoom(r)

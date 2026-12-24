@@ -2,7 +2,7 @@ import type {Room,Seat} from './engine.ts'
 import {entities,type Team} from './entities.ts'
 import {checkHandIds,invariantFailure} from './integrity.ts'
 import {boostCount,enhancedCard,godBoostEnabled,handSlots,isDefuse,twinsEnabled,type Key} from './model.ts'
-import {forgetPile} from './memory.ts'
+import {afterInsertion,afterRemoval,remap} from './memory.ts'
 import {putAt,takeAt} from './pile.ts'
 
 // A first draw arms a face-down Imploding Puppy. It still supplies exactly
@@ -179,10 +179,24 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  const tower=members.some(p=>p.tower!==undefined)
  if(tower)team.protection=r.stash?.slice()??[]
  const queue=pending(r,owner,slots)
- for(const i of removed.sort((a,b)=>b-a))takeAt(r,i)
- for(const {at,k} of returns)putAt(r,at,k)
+ // The random changes invalidate bot memory. Private markers follow each
+ // surviving physical copy through removals and returned saves in order.
+ delete r.known
+ for(const i of removed.sort((a,b)=>b-a)){
+  takeAt(r,i)
+  remap(r,afterRemoval(i))
+ }
+ for(const {at,k} of returns){
+  putAt(r,at,k)
+  remap(r,afterInsertion(at))
+ }
  r.retiredBoom=(r.retiredBoom??0)+removed.length
- forgetPile(r) // Random removals and insertions have no public positions.
+ const watched=r.watchedBooms
+ if(watched){
+  const shared=new Set(team.members.flatMap(id=>watched[id]??[]))
+  for(const id of team.members)delete watched[id]
+  if(shared.size)watched[team.id]=[...shared].sort((a,b)=>a-b)
+ }
  if(tower)delete r.stash
  for(const p of members){
   p.hand=[];p.cause=null

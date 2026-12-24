@@ -586,6 +586,22 @@ test('Two solo survivors keep pile Twins while revival is possible and retire th
  }
 })
 
+test('A five-seat merger preserves surviving Clairvoyance markers through the final two-side cleanup',()=>{
+ const g=game(6),{r,id,take,act,choose,show,reload}=g
+ const play=deal(g,max)
+ r.deck.unshift(take('twins'),take('feed'),take('grave'),take('haunt'))
+ const bombs=()=>r.deck.flatMap((k,i)=>k==='boom'?[i]:[])
+ r.watchedBooms={[id(5)]:bombs()}
+ act(0,'play',{...play,teamSize:5})
+ for(let i=1;i<=4;i++)choose(0,id(i))
+ assert.equal(r.retiredBoom,4)
+ assert(!r.deck.some(k=>['twins','feed','grave','haunt'].includes(k)))
+ reload()
+ assert(bombs().length>0)
+ assert.deepEqual(show(5).watchedBooms,bombs())
+ assert.equal(show(0).watchedBooms,undefined)
+})
+
 test('A boosted merger retires the remaining pile Twins even outside Zombie mode',()=>{
  const g=game(6,false),{r,act,id,choose,reload}=g
  const play=deal(g,max)

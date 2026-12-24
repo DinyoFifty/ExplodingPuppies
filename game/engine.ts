@@ -6,7 +6,7 @@ import {accessFor,actorFor,actors,availableMembers,displaySeat,entityFor,individ
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {awards,credit,firstOut,cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,finalTwins,needsDead,autoDiscard,recoverable,removeDiscard} from './pile.ts'
-import {arrange,forgetPile,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
+import {afterRemoval,arrange,forgetPile,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
 import {parsePreset,boostCount,godBoostEnabled,protectedCards,quickCutSize,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,lobbyBot,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
@@ -244,7 +244,7 @@ function lastWords(r:Room,p:Seat,k:Key){
 // A solo Zombie game can return to three living players after a save.
 const retirePileTwins=(r:Room)=>live(r).length===2&&!canRevive(r)
 // Elimination and a successful merger can each leave two living sides.
-function lastTwoSides(r:Room){
+function lastTwoSides(r:Room,merger=false){
  if(!retirePileTwins(r))return
  const closed=finalTwins(r),clearPile=closed&&!dead(r).length
  // Preserve face-up positions. Reveal neither the original order nor hidden
@@ -252,9 +252,12 @@ function lastTwoSides(r:Room){
  const removed:Key[]=[]
  for(let i=r.deck.length-1;i>=0;i--){
    const k=r.deck[i]
-   if(k==='twins'||clearPile&&needsDead(k))removed.push(takeAt(r,i))
+   if(k==='twins'||clearPile&&needsDead(k)){
+    removed.push(takeAt(r,i))
+    if(merger&&r.watchedBooms)remap(r,afterRemoval(i))
+   }
  }
- if(removed.length)forgetPile(r)
+ if(removed.length&&!merger)forgetPile(r)
  for(const k of removed.sort()){
    discard(r,k)
    log(r,title(k)+' was automatically discarded from the draw pile.',k)
@@ -411,7 +414,7 @@ function draw(r:Room,p:Seat,i=0,drawer=p){
   risky=bombs*4>=hidden
  }
  const card=takeAt(r,i)
- remap(r,x=>x===i?-1:x>i?x-1:x,'track')
+ remap(r,afterRemoval(i))
  drawer.draws++
  cue(r,'pile',individual(drawer).id)
  const taker=releaseClaim(r,p,true)
@@ -645,7 +648,7 @@ function resolve(r:Room,j:Job){
    const names=[p.name,...j.twins.map(key=>seat(r,key).name)]
    if(mergeTwins(r,j,rand,id())){
      log(r,names.join(' + ')+' formed a team.',k)
-     lastTwoSides(r)
+     lastTwoSides(r,true)
    }else log(r,'Twins could no longer form a team. The play ends.',k)
    return
  }
@@ -666,7 +669,7 @@ function resolve(r:Room,j:Job){
   }
   case 'flip4':{
    const order=flip(r,amount(j,4))
-   remap(r,i=>order[i]??i,'clear')
+   remap(r,i=>order[i]??i,i=>i<order.length?-1:i)
    break
   }
   case 'archaeology':push(r,decision('recover',p,{k,enhanced:j.enhanced,boosts:j.boosts,plusUsed:j.boosts?j.seq!.filter(x=>x==='plusPlus').length:undefined}));break
@@ -694,7 +697,7 @@ function resolve(r:Room,j:Job){
   case 'swap':{
    const last=r.deck.length-1
    const swap=(i:number)=>i===0?last:i===last?0:i
-   remap(r,swap,'track')
+   remap(r,swap)
    if(last>0)reorder(r,r.deck.map((_,i)=>swap(i)))
    break
   }
@@ -1166,7 +1169,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  case 'order':{
    const n=j.seq!.length
    credit(r,p,'future',n)
-   remap(r,i=>i<n?-1:i,'clear')
+   remap(r,i=>i<n?-1:i)
    const arranged=order.map(i=>j.seq![i])
    remember(r,p,arranged)
    reorder(r,order);log(r,p.name+' returned the cards.',j.k)
@@ -1177,7 +1180,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    if(v==='keep')draw(r,p,r.deck.length-1)
    else{
      remember(r,p,[r.deck.at(-1)!],r.deck.length-1)
-     remap(r,i=>(i+1)%r.deck.length,'clear')
+     remap(r,i=>(i+1)%r.deck.length,()=>-1)
      reorder(r,r.deck.map((_,i)=>i?i-1:r.deck.length-1))
      log(r,p.name+' put the bottom card on top.','heck')
      advance(r)
@@ -1232,7 +1235,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
      continue
     }
     cue(r,individual(p).id,'pile')
-    if(j.k==='potluck'){remap(r,i=>i+1,'track');remember(r,p,[c.k]);putAt(r,0,c.k);log(r,p.name+' put a card on top.','potluck')}
+    if(j.k==='potluck'){remap(r,i=>i+1);remember(r,p,[c.k]);putAt(r,0,c.k);log(r,p.name+' put a card on top.','potluck')}
     else {r.deck.push(c.k);log(r,p.name+' returned a card.')}
     if(p.cursed&&j.k!=='grave')log(r,'You contributed '+cardLabel(r,c.k)+'.',c.k,p.id)
   }
