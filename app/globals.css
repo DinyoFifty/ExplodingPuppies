@@ -560,7 +560,19 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .reactionBar{background:var(--reaction-bar);color:var(--paper);border-color:var(--panel-border);scroll-margin-top:8px}
 .reactionBar:not(.respond) small{color:#a9eddd}
 .reactionBar.respond{background:var(--paper);color:var(--ink);border-color:var(--ink)}
-.playedCards{gap:3px}.playedCards .cardArt{width:44px}
+.playedCards{gap:3px;position:relative}
+.nopeStamp{
+ position:absolute;z-index:1;pointer-events:none;top:50%;left:50%;padding:2px 3px;
+ border:1.5px solid currentColor;outline:1px solid #981d27;border-radius:3px;background:#b31d2e;color:white;
+ font:10px/1 var(--display);text-transform:uppercase;white-space:nowrap;
+ transform:translate(-50%,-100%) rotate(-18deg) scale(1.18);opacity:0;transition:transform .1s ease-in,opacity .1s
+}
+.nopeStamp[data-blocked=true]{opacity:1;transform:translate(-50%,-50%) rotate(-11deg);animation:stamp .15s ease-out}
+@keyframes stamp{
+ from{opacity:0;transform:translate(-50%,-70%) rotate(-17deg) scale(1.38)}
+ 70%{opacity:1;transform:translate(-50%,-50%) rotate(-10deg) scale(.91)}
+}
+.playedCards .cardArt{width:44px}
 .reactionBar .timebar{background:#755e5026;height:6px;margin:12px 0 0}
 .reactionBar:not(.respond) .timebar{background:#ffffff38}
 .reactionBar .timebar i{background:#f07142}
@@ -589,7 +601,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  .selectedInfo,.ordered,.reactChoices,.playedCards,.actrow,.reactionBar .row{gap:6px}
  .ordered,.playedCards{gap:1px}
  .ordered .cardArt,.playedCards .cardArt{width:clamp(26px,8.1vw,38px)}
- .ordered button:only-child .cardArt,.playedCards .cardArt:only-child{width:42px}
+ .ordered button:only-child .cardArt,.playedCards .cardArt:first-child:last-of-type{width:42px}
  .explain h3,.declared h3{font-size:1.24rem}
  .explain p,.declared p{font-size:.9rem}
  .explain small,.declared small{font-size:.8rem;line-height:1.18}
@@ -1352,7 +1364,8 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
  .orderline{gap:4px;padding-inline:5px}
  .decision .orderline .cardArt{width:36px}
  .orderline strong{font-size:.84rem}
- .playedCards .cardArt:only-child{width:32px}
+ .playedCards .cardArt:first-child:last-of-type{width:32px}
+ .nopeStamp{font-size:8px;padding-inline:1px}
  .reactionTray .pill{flex-basis:90px}
  .turnStrip small{font-size:.8rem}
 }

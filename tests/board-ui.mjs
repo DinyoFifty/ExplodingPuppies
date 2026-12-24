@@ -769,6 +769,18 @@ test('Help explains whose hand order applies when a team is involved in a steal'
  assert.doesNotMatch(render(Help,{r:table}),/and their teammates/)
 })
 
+test('The Nope stamp follows accepted blocks and counter-blocks, including Clone',()=>{
+ for(const n of [0,1,2,3,4]){
+  const pending={who:'a',name:'Reverse',cards:['reverse'],n,until:123,last:n?'b':undefined}
+  const html=board({pending,top:n===2?'clone':'nope'})
+  assert.equal(html.includes('nopeStamp'),n>0)
+  if(!n)continue
+  const blocked=n%2===1
+  assert(html.includes('data-blocked="'+blocked+'"'))
+  assert(html.includes((blocked?'Blocked. ':'Back in play. ')+'Bean played '+(n===2?'Clone as ':'')+'Nope.'))
+ }
+})
+
 test('Twins uses its own print in hand, selection, reactions, discard and history and the standard hidden back',()=>{
  const r={...table,active:'me',players:[{...human,dead:false,count:1},...bots],
   top:'twins',hand:[{k:'twins',id:'twin-card'}],legal:[true],history:['twins'],log:[{seq:1,key:'twins',text:'Played Twins.'}]}

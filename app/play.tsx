@@ -543,10 +543,12 @@ const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boo
  const blocked=pending.n%2===1
  return <div className={'reactionBar '+(m?'respond':'')}>
    <div className="row">
-    <div className="playedCards">{pending.cards.map((k,i)=><CardArt key={i} k={k}/>)}</div>
+    <div className="playedCards">{pending.cards.map((k,i)=><CardArt key={i} k={k}/>)}
+     {pending.n>0&&<span aria-hidden="true" className="nopeStamp" data-blocked={blocked}>Blocked</span>}
+    </div>
     <div className="declared" aria-live="polite"><h3 title={declaration}>{declaration}</h3>
      <p>{pending.name}</p>
-     <small className={pending.last?undefined:'shimmer'}>{pending.last?playerName(r,pending.last)+' played '+(r.top==='clone'?'Clone as ':'')+'Nope. '+(blocked?'Blocked.':'Back in play.'):'Waiting for Nopes…'}</small>
+     <small className={pending.last?undefined:'shimmer'}>{pending.last?(blocked?'Blocked. ':'Back in play. ')+playerName(r,pending.last)+' played '+(r.top==='clone'?'Clone as ':'')+'Nope.':'Waiting for Nopes…'}</small>
     </div>
     <Clock r={r} until={end}/>
    </div>
