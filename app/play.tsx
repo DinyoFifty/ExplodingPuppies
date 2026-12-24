@@ -256,6 +256,25 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   else if(picked.length<m.select)setPicked([...picked,o.v])
  }
  function move(i:number,d:number){const x=order.slice();[x[i],x[i+d]]=[x[i+d],x[i]];setOrder(x)}
+ // Use original indices as identities, including when two cards look alike.
+ // Measure only on a changed order, never on timer ticks or scroll events.
+ const list=useRef<HTMLDivElement>(null)
+ const positions=useRef(new Map<Element,number>())
+ const sequence=sort?order.join():''
+ useLayoutEffect(()=>{
+  const root=list.current
+  const before=positions.current
+  const after=positions.current=new Map<Element,number>()
+  if(!root||!sequence||minimized||document.hidden||!root.animate||root.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  for(const row of root.children)after.set(row,(row as HTMLElement).offsetTop)
+  const swaps:Animation[]=[]
+  for(const [row,top] of after){
+   const old=before.get(row)
+   if(old!==undefined&&old!==top)swaps.push(row.animate([{transform:'translateY('+(old-top)+'px)'},{transform:'translateY(0)'}],
+    {duration:145,easing:'cubic-bezier(.2,.7,.3,1)'}))
+  }
+  return ()=>swaps.forEach(a=>a.cancel())
+ },[sequence,minimized])
  const targets=m.kind==='revive'||m.kind==='target'
  if(minimized){
   if(nope)return nope
@@ -270,7 +289,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   <div className="row intro"><p>{awaitingPlacement?'You’ll see the position once your teammate places the card.':m.desc}</p>{paused?<span className="clock" role="status">Paused</span>:!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {paused?<div className="timebar"/>:barUntil!=null&&<Timebar key={barUntil} end={deadline(r,barUntil)}/>}
   {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
-  {(sort||m.kind==='peek')&&<div className={m.previewUntil?'order botPreview':'order'}>{order.map((o,i)=>{
+  {(sort||m.kind==='peek')&&<div ref={list} className={m.previewUntil?'order botPreview':'order'}>{order.map((o,i)=>{
    const k=m.cards![o]
    return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,r.revive)}{r.revealed?.some(x=>x.at===o)&&<small> · Face up</small>}</strong>
    {sort&&!m.readOnly&&<div className="move"><button aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
