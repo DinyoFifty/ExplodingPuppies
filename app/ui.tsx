@@ -8,7 +8,8 @@ import {bindHomeKeyboard} from './home-keyboard'
 import {revealExtraCards} from './room-scroll'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
-import {Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
+import {QRCodeSVG} from 'qrcode.react'
+import {QrCode,Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
@@ -261,7 +262,8 @@ export function ExitOptions({r,busy,send,home,close}:SaveProps&{close:()=>void})
   <button className="big plain" disabled={busy} onClick={close}>Stay</button>
  </>
 }
-export function Share({r}:{r:View}){
+export function Share({r,expanded=false}:{r:View;expanded?:boolean}){
+ const [scanning,scan]=useState(expanded)
  const [copied,setCopied]=useState(''),[manual,setManual]=useState('')
  const url=typeof location==='undefined'?'':location.origin+basePath+'?room='+r.code
  useEffect(()=>{
@@ -274,7 +276,13 @@ export function Share({r}:{r:View}){
  }
  return <div className="share">
   <div className="tag">Private room code</div>
-  <button className="roomCode" onClick={()=>copy(r.code,'code')} title="Copy room code">{r.code}{copied==='code'?<Check/>:<Copy/>}</button>
+  <div className="inviteCode"><button className="roomCode" onClick={()=>copy(r.code,'code')} title="Copy room code">{r.code}{copied==='code'?<Check/>:<Copy/>}</button>
+   <button className="pill" aria-label="Invite QR code" aria-expanded={scanning} onClick={()=>scan(!scanning)}><QrCode/>QR</button>
+  </div>
+  {scanning&&url&&<div className="inviteQR">
+   <QRCodeSVG title={'Scan to join room '+r.code} value={url} marginSize={4} level="M" size={205}/>
+   <small>Scan with your phone’s camera to join</small>
+  </div>}
   <div className="sharebtns"><button className="big mint" onClick={()=>copy(url,'link')}>{copied==='link'?<Check/>:<Link2/>}{copied==='link'?'Link copied':'Copy invite link'}</button>
   {typeof navigator!=='undefined'&&!!navigator.share&&<button className="big plain icon" aria-label="Share invite" onClick={async()=>{try{await navigator.share({title:'Exploding Puppies',text:'Join my room '+r.code,url})}catch{}}}><Share2/></button>}</div>
   {manual&&<input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/>}

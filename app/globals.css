@@ -139,6 +139,12 @@ section.lobby{grid-template-columns:minmax(340px,405px) minmax(380px,475px);gap:
 section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .share{text-align:center}.share .tag{margin:0 0 3px}
 .roomCode{font:400 clamp(2.1rem,4.2vw,2.95rem)/1.14 var(--display);letter-spacing:.07em;gap:12px}
+.inviteCode{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 12px}
+.inviteCode .pill{min-height:42px}
+.inviteCode .roomCode{font-size:clamp(1.66rem,8vw,2.3rem);gap:5px}
+.inviteQR{margin-block:10px}
+.inviteQR svg{display:block;max-width:100%;height:auto;margin:auto;border-radius:10px}
+.inviteQR small{margin-top:6px}
 .sharebtns{gap:10px}.sharebtns .big{font-size:1.22rem;min-height:48px;margin-top:10px;padding:10px}.sharebtns .icon{width:52px;flex:none}.divider{border-top:2px dashed #a1906c77;margin:24px 0 17px}
 .num{color:#416170;font-size:1.2rem}.pill{border:2px solid;border-radius:10px;font-size:.92rem;padding:7px 10px;background:#fffaf0;gap:5px;white-space:nowrap}.pill svg{width:17px;height:17px}
 .playerlist{margin:10px 0 0;max-height:40vh;overflow:auto;scrollbar-color:#ab995d transparent;scrollbar-width:thin}

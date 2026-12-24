@@ -797,7 +797,7 @@ function Game(){
    }}/>}
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}
-   {r&&modal==='share'&&<><Share r={r}/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
+   {r&&modal==='share'&&<><Share r={r} expanded/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {r&&historyOpen&&<HistoryPanel r={r} section={modal} key={r.match}/>}
    {r&&modal==='players'&&<TeamRoster r={r}/>}
   </Modal>}

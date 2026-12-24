@@ -820,3 +820,17 @@ test('Attack history shows one completed turn and two owed without a negative co
  assert.match(html,/Turns left<\/strong><b>2<\/b>/)
  assert.match(board(r),/<b>1 completed<\/b>/)
 })
+
+test('Invite QR encodes the canonical room URL without private query or seat data',async t=>{
+ const {Share}=await tsImport('../app/ui.tsx',import.meta.url)
+ const origin='https://invite.test'
+ globalThis.location={origin,href:origin+'/?token=private#nickname=secret'}
+ t.after(()=>{delete globalThis.location})
+ const r={code:'ABC2345',resumeToken:'private'}
+ const html=render(Share,{r,expanded:true})
+ assert.match(html,/Scan to join room ABC2345/)
+ assert.doesNotMatch(html,/private|secret/)
+ assert.doesNotMatch(render(Share,{r}),/Scan to join room/)
+ const {QRCodeSVG}=await import('qrcode.react')
+ assert(html.includes(render(QRCodeSVG,{title:'Scan to join room ABC2345',value:origin+'/?room=ABC2345',marginSize:4,level:'M',size:205})))
+})

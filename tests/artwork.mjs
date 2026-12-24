@@ -43,7 +43,10 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in docs/cards.md')
  const files=globSync(['public/**/*','assets/**/*'],{withFileTypes:true}).filter(e=>!e.isDirectory())
  assert.deepEqual(files.map(f=>f.parentPath+'/'+f.name).sort(),
-  [...expected,'public/fonts/Nunito-OFL.txt','public/fonts/Lilita-OFL.txt','public/licenses/lucide.txt'].sort(),'missing or orphan asset')
+  [...expected,'public/fonts/Nunito-OFL.txt','public/fonts/Lilita-OFL.txt','public/licenses/lucide.txt','public/licenses/qrcode.react.txt'].sort(),'missing or orphan asset')
+ const qrNotice=readFileSync('public/licenses/qrcode.react.txt','utf8')
+ assert(qrNotice.startsWith(readFileSync('node_modules/qrcode.react/LICENSE','utf8')))
+ assert(qrNotice.includes('Copyright (c) Project Nayuki.'))
  assert.deepEqual(readFileSync('public/licenses/lucide.txt'),readFileSync('node_modules/lucide-react/LICENSE'))
  for(const [hash,file] of manifest){
   const bytes=readFileSync(file)
