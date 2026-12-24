@@ -6,7 +6,7 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 
 const {Reviews}=await tsImport('../app/reviews.tsx',import.meta.url)
-const {Landing,StatsPanel}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Landing,StatsPanel,pupSwipe}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 test('The first portrait shows the Corgi without waiting for the sprite and respects saved pups',()=>{
  const entry=dog0=>render(Landing,{saved:[],name0:'',dog0,initial:''})
@@ -14,6 +14,11 @@ test('The first portrait shows the Corgi without waiting for the sprite and resp
  const saved=entry(1)
  assert.match(saved,/class="pup"[^>]*aria-label="Husky"/)
  assert.doesNotMatch(saved,/class="pup corgi"/)
+})
+test('Only a deliberate horizontal swipe cycles the portrait, in the same order as the arrows',()=>{
+ assert.equal(pupSwipe(-54,12),1)
+ assert.equal(pupSwipe(28,-2),-1)
+ for(const [x,y] of [[0,0],[-27,0],[12,58],[40,-40],[-42,28]])assert.equal(pupSwipe(x,y),0)
 })
 test('The home emblem stays on Pick your pup and is absent from Join room',()=>{
  const entry=initial=>render(Landing,{saved:[],name0:'',dog0:1,initial})

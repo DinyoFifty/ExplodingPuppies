@@ -170,6 +170,10 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
    <div>{saved.slice(1).map(row)}</div></details>}
  </div>
 }
+// Keep taps and vertical gestures on the portrait out of the profile write path.
+export function pupSwipe(dx:number,dy:number){
+ return Math.abs(dx)>=28&&Math.abs(dx)>1.5*Math.abs(dy)?(dx<0?1:-1):0
+}
 export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit,preview}:{preview?:(breed:string)=>void;edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean;seated?:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
  const [favoriteKey]=useState(()=>'favoritePup.'+read('guest'))
  const [favorite,star]=useState(()=>{
@@ -182,6 +186,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  const name=draft??name0,chosen=selection??dog0
  const [join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
  const [warn,setWarn]=useState<'name'|'code'|''>('')
+ const swipe=useRef<PointerEvent|null>(null)
  const warning=warn==='name'?'Enter a name or roll the dice.':warn==='code'?'Enter the 7-character room code. Codes skip I, O, 0 and 1.':error
  const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean;seated?:boolean}>()
  const playing=join&&availability?.code===code&&availability.playing
@@ -207,13 +212,15 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   }).catch(()=>{if(!ctl.signal.aborted)setAvailability(undefined)})
   return()=>ctl.abort()
  },[join,code])
- function pick(i:number){setChosen(i);edit({avatarId:i})}
+ function pick(i:number,play=false){
+  setChosen(i)
+  edit({avatarId:i})
+  if(play)preview?.(pups[i])
+ }
  function randomPup(){
   const choices=pups.map((_,i)=>i).filter(i=>i!==dog&&!used.includes(i))
   if(!choices.length)return
-  const i=choices[Math.floor(Math.random()*choices.length)]
-  pick(i)
-  preview?.(pups[i])
+  pick(choices[Math.floor(Math.random()*choices.length)],true)
  }
  function pin(){
   const next=favorite===dog?null:dog
@@ -226,6 +233,15 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    if(!used.includes(i))return i
   }
   return dog
+ }
+ function endSwipe(e:React.PointerEvent){
+  const start=swipe.current
+  swipe.current=null
+  if(full||start?.pointerId!==e.pointerId)return
+  const by=pupSwipe(e.clientX-start.clientX,e.clientY-start.clientY)
+  if(!by)return
+  const i=nextPup(by)
+  if(i!==dog)pick(i,true)
  }
  function cycleButton(by:number){
   const i=nextPup(by)
@@ -259,7 +275,11 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    {playing?<div className="recoveryHeading">{heading}</div>:heading}
    {!playing&&<><div className="picker">
     {cycleButton(-1)}
-    <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog} portrait/></div>
+    <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}
+     onPointerDown={e=>{
+      swipe.current=e.isPrimary&&e.button===0&&!full?e.nativeEvent:null
+      if(swipe.current&&e.pointerType==='mouse')e.currentTarget.setPointerCapture(e.pointerId)
+     }} onPointerCancel={()=>{swipe.current=null}} onPointerUp={endSwipe}><Avatar dog={dog} portrait/></div>
     {cycleButton(1)}
    </div>
    <div className="breedName">
