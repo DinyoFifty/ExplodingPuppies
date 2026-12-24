@@ -50,8 +50,8 @@ export class PlayerDirectory extends DurableObject<Env>{
  async account(c:Input,guest:string):Promise<Response>{
   const now=Date.now()
   if(c.action!=='saved')return dispatch(this.db,c,guest,now)
-  const rows=this.db.sql.exec<{code:string;summary:string;touched:number}>(
-   'SELECT code,summary,touched FROM seats WHERE guest=? AND expires>? ORDER BY touched DESC',guest,now)
+  const rows=this.db.sql.exec<{code:string;summary:string;touched:number;expires:number}>(
+   'SELECT code,summary,touched,expires FROM seats WHERE guest=? AND expires>? ORDER BY touched DESC',guest,now)
   const rooms:SavedRoom[]=[]
   for(const row of rows){
    // A damaged index entry can be republished by its room. Do not delete
@@ -63,9 +63,9 @@ export class PlayerDirectory extends DurableObject<Env>{
     warn(this.env,this.ctx,'worker.summary')
     continue
    }
-   rooms.push({...seat,sleeping:seat.sleeping||now-row.touched>=presenceGraceMs})
+   rooms.push({...seat,expiresAt:row.expires,sleeping:seat.sleeping||now-row.touched>=presenceGraceMs})
   }
-  return json({rooms,invites:[]})
+  return json({rooms,now,invites:[]})
  }
  async publish(change:Change){
   const {code,seats,scores,touched,expires}=change

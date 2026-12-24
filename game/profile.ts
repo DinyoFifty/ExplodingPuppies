@@ -14,13 +14,14 @@ export function savedRoom(value:unknown):SavedRoom|undefined{
  const row=value as SavedRoom&{schemaVersion?:number}
  if('schemaVersion' in row&&row.schemaVersion!==0&&row.schemaVersion!==1)return
  const code=normalizeCode(row.code)
- const {phase,name,dog,total,turn,round,pausedAt,leaseEpoch,sleeping}=row
+ const {phase,name,dog,total,turn,round,pausedAt,leaseEpoch,sleeping,expiresAt}=row
  if(!validRoomCode(code)||!validAvatar(dog)||!['lobby','play','end'].includes(phase)||row.invite||
     typeof name!=='string'||!Number.isInteger(total)||total<1||total>capacity()||
     !Number.isSafeInteger(turn)||turn<0||!Number.isSafeInteger(round)||round<0||
     [pausedAt,leaseEpoch].some(n=>n!=null&&(!Number.isSafeInteger(n)||n<0))||
     (sleeping!=null&&typeof sleeping!=='boolean'))return
  return {code,phase,name,dog,total,turn,round,
+  ...expiresAt!=null&&Number.isSafeInteger(expiresAt)&&expiresAt>0&&{expiresAt},
   ...pausedAt!=null&&{pausedAt},...leaseEpoch!=null&&{leaseEpoch},...sleeping!=null&&{sleeping}}
 }
 export const cleanName=(name:unknown)=>typeof name==='string'

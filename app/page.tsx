@@ -558,9 +558,9 @@ function Game(){
     clearTimeout(timer)
     try{
      loading?.abort()
-     const v=await request<{rooms:SavedRoom[]}>({action:'saved'},loading=new AbortController())
+     const v=await request<{rooms:SavedRoom[];now?:number}>({action:'saved'},loading=new AbortController())
      if(!live||seq!==version||current.current)return
-     setSaved(cache.sync(v.rooms))
+     setSaved(cache.sync(v.rooms,v.now))
      setLoadFailed(false)
     }catch{
      if(!live||seq!==version||current.current)return

@@ -374,7 +374,7 @@ export type Rating={card:Key;tag:keyof typeof tags}
 export type Recent=Review&{match:string;finished:number;mine?:Rating;ratings:Rating[]}
 export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{placement?:number;won?:boolean;summaryOnly?:boolean}
 export type Stats={history?:RoundSummary[];recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
-export type SavedRoom={leaseEpoch?:number;sleeping?:boolean}&Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
+export type SavedRoom={expiresAt?:number;leaseEpoch?:number;sleeping?:boolean}&Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
 export type Command={teamSize?:number;boost?:boolean;plusIds?:string[];sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.

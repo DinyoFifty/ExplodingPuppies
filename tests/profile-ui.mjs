@@ -71,3 +71,13 @@ test('A starred pup supersedes the last pick without making either button submit
  assert.match(html,/>Corgi<.*aria-label="Random pup"/s)
  assert.equal(html.match(/type="submit"/g).length,1)
 })
+
+test('Saved rooms count down from directory timestamps and tolerate old entries',t=>{
+ t.mock.method(Date,'now',()=>10000)
+ const room={code:'ABCDEFG',phase:'lobby',dog:0,total:2}
+ const home=s=>render(Landing,{saved:[s],name0:'',dog0:1,initial:''})
+ assert.match(home({...room,expiresAt:10000+61*60000}),/Expires in 1h 1m/)
+ assert.doesNotMatch(home(room),/Expires in/)
+ assert.match(home({...room,expiresAt:10001+120*60000}),/Expires in 2h</)
+ assert.match(home({...room,expiresAt:9999}),/May have expired/)
+})

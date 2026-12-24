@@ -129,11 +129,25 @@ function RemoveRoom({room,send,busy}:{room:SavedRoom;send:Act;busy:boolean}){
  return <button ref={button} type="button" className="circle little" disabled={busy} onClick={remove}
   data-confirm-remove={!!until||undefined} aria-label={until?'Confirm removal of room '+room.code+'. Solo rooms will be deleted.':'Remove room '+room.code}><X/></button>
 }
+function remainingTime(expires:number,now:number,phase:SavedRoom['phase']){
+ const minutes=Math.min(roomHours[phase]*60,Math.ceil((expires-now)/60000))
+ if(minutes<=0)return 'May have expired'
+ const h=Math.floor(minutes/60),m=minutes%60
+ return 'Expires in '+[h&&h+'h',m&&m+'m'].filter(Boolean).join(' ')
+}
 function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean}){
+ const [now,setNow]=useState(Date.now)
+ useEffect(()=>{
+  const refresh=()=>setNow(Date.now())
+  const timer=setInterval(refresh,15000)
+  document.addEventListener('visibilitychange',refresh)
+  return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
+ },[])
  const row=(s:SavedRoom)=><div className="savedEntry" key={s.code}><button className="savedRow" disabled={busy} type="button" onClick={()=>send({action:'rejoin',code:s.code})}>
   <Avatar dog={s.dog}/><span>
     <strong>{s.phase==='lobby'?'Return to lobby':s.phase==='end'?'View results':'Resume game'}</strong>
     <small>{s.code} · {s.phase==='play'?(s.pausedAt!=null||s.sleeping?'Paused':'Turn '+s.turn):s.total+(s.total===1?' player':' players')}</small>
+    {s.expiresAt!=null&&<small>{remainingTime(s.expiresAt,now,s.phase)}</small>}
   </span><ChevronRight/>
  </button>
  <RemoveRoom key={s.leaseEpoch} room={s} send={send} busy={busy}/></div>

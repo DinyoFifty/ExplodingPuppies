@@ -76,9 +76,14 @@ export class SavedRooms{
   if(phase==='play'&&pausedAt==null){save(this.activeKey,code);save('activeGuest',this.playerId)}
   else this.home(code)
  }
- sync(rows:SavedRoom[]){
+ sync(rows:SavedRoom[],serverNow?:number){
   if(!Array.isArray(rows))throw Error('Invalid saved rooms')
   const valid=clean(rows)
+  // Cache deadlines on the device clock. An offline estimate never revokes a seat.
+  if(serverNow&&Number.isSafeInteger(serverNow)){
+   const offset=Date.now()-serverNow
+   for(const row of valid)if(row.expiresAt)row.expiresAt+=offset
+  }
   if(rows.length&&!valid.length)throw Error('Invalid saved rooms')
   for(const row of valid)if(row.phase==='end'&&row.leaseEpoch===this.credentials(row.code)?.resumeEpoch)this.clearSession(row.code)
   this.rows=valid.filter(s=>!this.dismissed(s.code))

@@ -183,7 +183,12 @@ test('Workers bundle, Pages CORS, private room RPCs, hibernating sockets, alarms
   assert.deepEqual((await call(fresh,'saved')).rooms,[])
   assert.equal((await call(bob,'view',{code:other.code,leaseEpoch:other.leaseEpoch})).phase,'lobby')
   assert.equal((await mf.dispatchFetch('https://worker.test/samples?code='+other.code)).status,200)
-  const summaries=(await call(bob,'saved')).rooms
+  const directory=await call(bob,'saved')
+  const summaries=directory.rooms
+  for(const summary of summaries){
+   assert(summary.expiresAt>directory.now)
+   assert(summary.expiresAt<=directory.now+2*3600000)
+  }
   assert.deepEqual(summaries.map(s=>s.code).sort(),[other.code,'GGGGGGG'].sort())
   assert(!JSON.stringify(summaries).includes('private'))
   assert.deepEqual((await call(alice,'saved')).rooms,[])

@@ -18,6 +18,8 @@ For an active match, this browser saves the room code, private player ID, resume
 
 Safari Private Browsing uses separate storage. A new private tab can lack the original seat, and closing the private session can erase it. Reopen the original browser profile if possible. If its credentials are gone, a nickname or code cannot restore a hand. **Watch game** shows public information only. You can join when the table returns to the lobby.
 
+Saved rooms show the last known time left before expiry. Activity can extend that time. A stale countdown never removes your seat.
+
 ## Table settings
 
 The number of copies in the deck depends on the player count. With all standard packs, Zombie rules and Curse on and Extra Puppies off, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
