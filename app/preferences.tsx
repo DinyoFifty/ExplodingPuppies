@@ -13,13 +13,15 @@ function Setting({name,hint,on,change}:{name:string;hint:string;on:boolean;chang
  </button>
 }
 
-export function SettingsPanel({motion,custom,setMotion,setCustom,volume,muted,setVolume}:{
+export function SettingsPanel({awake,setAwake,motion,custom,setMotion,setCustom,volume,muted,setVolume}:{
+ awake:boolean;setAwake:(on:boolean)=>void
  motion:boolean;custom:boolean;setMotion:(on:boolean)=>void;setCustom:(on:boolean)=>void
  volume:number;muted:boolean;setVolume:(level:number)=>void
 }){
  const percent=Math.round(volume*100)
  return <div className="effectSettings">
   <Setting name="Visual effects" hint="Animate buttons, switches and cards throughout the game." on={motion} change={setMotion}/>
+  {typeof navigator!=='undefined'&&navigator.wakeLock&&<Setting name="Keep screen awake" hint="During active rounds, when your device allows it." on={awake} change={setAwake}/>}
   <Setting name="Custom sounds" hint="Turn off to use the original game sounds." on={custom} change={setCustom}/>
   <label htmlFor="volume">Sound volume · {percent}%{muted?' (muted)':''}</label>
   <input id="volume" type="range" min="0" max="100" step="5" value={percent}

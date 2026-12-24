@@ -1,5 +1,7 @@
 # Playing with friends
 
+On supported devices, **Keep screen awake** starts on. Switch it off in Home settings to save battery. It only requests a wake lock while you have an active game on screen. Your browser or power settings can still let the screen sleep.
+
 ## Save and resume
 
 The server stores each move. In the lobby, choose **Save** and **Save & exit** to keep your seat. During a round the host can use the same controls to freeze the table, including bots and pending decisions. If everyone closes their tabs, the server also suspends the clock after a short disconnect grace period.

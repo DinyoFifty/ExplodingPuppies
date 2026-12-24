@@ -1325,3 +1325,26 @@ test('Ordinary saved rooms retain their exact payload and independent seat owner
  assert.equal(entities(room)[0],room.players[0])
  assert.equal(accessFor(room,'guest').entity,room.players[0])
 })
+
+test('Wake locks follow visibility and release even when a request settles after exit',async()=>{
+ const fire=env()
+ const {keepAwake}=await import('../app/wake.ts')
+ const locks=[]
+ const stop=keepAwake({async request(kind){
+  assert.equal(kind,'screen')
+  const lock={released:false,async release(){this.released=true}}
+  locks.push(lock)
+  return lock
+ }})
+ await fire('pageshow')
+ assert.equal(locks.length,1)
+ document.hidden=true
+ document.dispatchEvent(new Event('visibilitychange'))
+ assert(locks[0].released)
+ document.hidden=false
+ document.dispatchEvent(new Event('visibilitychange'))
+ stop()
+ await fire('pageshow')
+ assert.equal(locks.length,2)
+ assert(locks[1].released)
+})

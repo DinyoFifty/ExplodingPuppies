@@ -17,6 +17,7 @@ import {preserveRoomScroll} from './room-scroll'
 
 import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
+import {keepAwake} from './wake'
 import {SavedRooms} from './saved-rooms'
 import {supportedSchema} from './storage'
 import {acceptSnapshot,validView,boundedView,teamUpdate,diagnostic,handshake,onRoomWake,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
@@ -72,6 +73,7 @@ function Game(){
  const [speedPending,setSpeedPending]=useState(false)
  const speedLock=useRef<symbol|null>(null)
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
+ const [awake,setAwake]=useState(()=>read('awake')!=='0')
  const busy=!!pendingAction
  const [teamSession,setTeamSession]=useState(0)
  const [stats,setStats]=useState<Stats|null>(null),[fail,setFail]=useState(false),[sound,setSound]=useState(()=>read('mute')!=='1'),[offline,setOffline]=useState(false)
@@ -740,6 +742,10 @@ function Game(){
   const fallback=target.matches('[role=switch],input')?'toggle':'tap'
   audio.menuEffect(target.getAttribute('data-menu-sound'),fallback,target.getAttribute('aria-checked')==='true')
  }}
+ const playing=awake&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&!blocked&&!mirror&&!outdated
+ useEffect(()=>{
+  if(playing&&navigator.wakeLock)return keepAwake(navigator.wakeLock)
+ },[playing,r?.match])
  const unavailable=busy||blocked
  const historyOpen=['history','breakdown','discard'].includes(modal)
  const historyReaction=historyOpen&&r?.phase==='play'&&r.pausedAt==null&&!r.spectator&&r.prompt?.kind==='block'
@@ -777,7 +783,7 @@ function Game(){
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable}/>}>
-   {!r&&modal==='settings'&&<SettingsPanel motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
+   {!r&&modal==='settings'&&<SettingsPanel awake={awake} setAwake={on=>{save('awake',on?'1':'0');setAwake(on)}} motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
     setMotion={motion=>remember({...prefs,motion})}
     setCustom={enabled=>{save('customSounds',enabled?'1':'0');setCustom(enabled)}}/>}
    {modal==='help'&&<Help r={r}/>}
