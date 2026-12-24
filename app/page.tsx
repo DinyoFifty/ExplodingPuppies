@@ -831,7 +831,8 @@ function Game(){
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
   {!r?home&&!resume?<Landing preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     !r.spectator&&r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    !r.spectator&&r.phase==='lobby'?<Lobby r={r} readRoom={()=>current.current} send={send} busy={unavailable} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:
+    !r.spectator&&r.phase==='lobby'?<Lobby r={r} readRoom={()=>current.current} send={send} busy={unavailable}
+      savingBots={!blocked&&(pendingAction==='bot'||pendingAction==='kick')} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:
     !table?<div className="connecting" role="status">{tableFailed?
      <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>location.reload()}>Reload room</button></>:
      <p>Loading table…</p>}</div>:

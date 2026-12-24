@@ -7,6 +7,7 @@ import {Achievements} from './achievements'
 import {Scoreboard} from './scoreboard'
 import {Presets} from './presets'
 import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
+import {botQueue,previewBots,type BotEdit} from './lobby-bots'
 import {bindHomeKeyboard} from './home-keyboard'
 import {revealExtraCards,watchExtraInput} from './room-scroll'
 import {diagnostic} from './transport'
@@ -514,8 +515,19 @@ export function useCounter(value:string|number,instant=false){
  },[value,instant])
  return <span className="counter"><span ref={reel}><i aria-hidden="true"/>{value}</span></span>
 }
-export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean;readRoom:()=>View|null}){
- const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
+export function Lobby({r:room,send,show,busy:pendingAction,savingBots=false,savingSetup,readRoom}:{
+ r:View;send:Act;show:(s:string)=>void;busy:boolean;savingBots?:boolean;savingSetup:boolean;readRoom:()=>View|null
+}){
+ const host=room.host===room.me
+ const [edits,display]=useState<BotEdit[]>([])
+ const [bots]=useState(()=>botQueue(display))
+ // Only the host's own bot writes may overlap further bot taps. A human
+ // kick, setup save, lost lease or interruption still locks the whole roster.
+ const botLocked=!host||pendingAction&&!(savingBots&&edits.length)
+ useLayoutEffect(()=>bots.cancel,[bots,room.code,room.host,room.me,room.leaseEpoch,room.round,botLocked])
+ const r=botLocked?room:previewBots(room,edits)
+ const busy=pendingAction||edits.length>0
+ const n=r.players.length,limit=capacity(),locked=!host||busy
  const [drafts,setDrafts]=useState<SwitchDraft[]>([])
  const [queue]=useState(()=>switchQueue(setDrafts))
  const interrupted=busy&&!savingSetup
@@ -528,17 +540,18 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
   <div className="paper roster">
    <Share r={r}/>
    <div className="divider"/>
-   <div className="row"><h3>Players <span className="num">{n}/{limit}</span></h3>{host&&n<limit&&<button className="pill" onClick={()=>send({action:'bot'})} disabled={busy}><Bot/> Add bot</button>}</div>
-   <div className="playerlist">
-   {r.players.map(p=><div className="playerline" key={p.id}>
+   <div className="row"><h3>Players <span className="num">{n}/{limit}</span></h3>{host&&n<limit&&<button className="pill" data-bot-action="add" onClick={()=>bots.change(undefined,readRoom,send)} disabled={botLocked}><Bot/> Add bot</button>}</div>
+   <div className="playerlist" aria-busy={edits.length>0}>
+   {r.players.map(p=><div className="playerline" key={p.bot?'bot:'+p.name:p.id}>
     <Avatar dog={p.dog}/><strong>{p.name}{p.id===r.me?' (you)':''}{p.connected===false?' · Away':''}</strong>{p.id===r.host?<Crown size={19} fill="#ffcb48"/>:p.bot&&<Bot size={17}/>}
     {p.wins>0&&<span className="wins"><Trophy size={14}/>{p.wins}</span>}
-    {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} onClick={()=>send({action:'kick',target:p.id})} disabled={busy}><X size={17}/></button>}
+    {host&&p.id!==r.me&&<button className="remove" aria-label={'Remove '+p.name} data-bot-action={p.bot?'remove':undefined}
+     onClick={()=>p.bot?bots.change(p.id,readRoom,send):send({action:'kick',target:p.id})} disabled={p.bot?botLocked:busy}><X size={17}/></button>}
    </div>)}
    </div>
    <Scoreboard r={r}/>
    {n<2&&<p className="waiting">Invite a friend or add a bot to start.</p>}
-   {host?<button className="big gold start" data-ripple="" data-ready={n>=2||undefined} data-saving-setup={n>=2&&savingSetup?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><i aria-hidden="true"/><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting"><span className="shimmer">Waiting for the host to start…</span></div>}
+   {host?<button className="big gold start" data-ripple="" data-ready={n>=2||undefined} data-saving-setup={n>=2&&(savingSetup||edits.length)?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><i aria-hidden="true"/><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting"><span className="shimmer">Waiting for the host to start…</span></div>}
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
   <div className="paper rules" aria-busy={savingSetup}>

@@ -925,6 +925,38 @@ test('Repeat guards stop held keys and double clicks, leaving other buttons avai
  guard(one);guard(two);guard(three)
  assert(!one.prevented&&two.prevented&&two.stopped&&!three.prevented)
 })
+test('Rapid lobby taps can add bots and remove successive bots without hitting the next human or Start',t=>{
+ let now=0
+ t.mock.method(performance,'now',()=>now)
+ const guard=guardClicks()
+ const add={dataset:{botAction:'add'}}
+ const remove=()=>({dataset:{botAction:'remove'}})
+ function tap(button,clientY){
+  const e={target:{closest:()=>button},detail:1,clientX:300,clientY,
+   preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true}}
+  guard(e)
+  assert.equal(e.stopped,e.prevented)
+  return !e.prevented
+ }
+ for(let i=0;i<9;i++)assert(tap(add,200))
+ for(let i=0;i<9;i++)assert(tap(remove(),300))
+ const human={dataset:{}},start={dataset:{}}
+ for(let i=0;i<5;i++){
+  now+=120
+  assert(!tap(human,302))
+ }
+ assert(!tap(start,299))
+ now+=300
+ assert(tap(human,302))
+ now+=300
+ assert(tap(human,350))
+ assert(!tap(human,350))
+ assert(!tap(remove(),350))
+ for(let i=0;i<5;i++){
+  assert(tap(add,200))
+  assert(tap(remove(),300))
+ }
+})
 test('A quick second tap confirms only the same armed room X and protects the row that replaces it',()=>{
  const guard=guardClicks()
  const button={dataset:{}}

@@ -46,10 +46,14 @@ export function guardClicks(){
   const scrolled=scroll!==undefined&&lastScroll!==undefined&&Math.abs(scroll-lastScroll)>=12
   // A completed speed step can immediately be followed by another one.
   // Its separate in-flight lock and displayed tier reject duplicate writes.
-  // Allow a switch reversal or a second tap on the armed room X.
-  // Never exempt a replacement button under the same finger.
-  const intentionalRepeat=button===last&&(scroll!==undefined?!scrolled:button.dataset?.confirmRemove==='true')
+  // A bot X can slide into the previous bot's slot. Keep the guard when
+  // that slot instead becomes a human's X, Start, or another action.
+  const bot=button.dataset?.botAction
+  const repeatBot=(bot==='add'||bot==='remove')&&bot===last?.dataset?.botAction
+  const intentionalRepeat=repeatBot||button===last&&(scroll!==undefined?!scrolled:button.dataset?.confirmRemove==='true')
   if(!intentionalRepeat&&(button===last||sameSpot&&!scrolled)&&now-at<280&&!button.closest?.('.botSpeed')){
+   // A continuous run of X taps must pause before it can kick a human.
+   if(sameSpot&&last?.dataset?.botAction==='remove')at=now
    e.preventDefault()
    e.stopPropagation()
    return

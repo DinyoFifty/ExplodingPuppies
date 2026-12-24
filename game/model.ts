@@ -20,6 +20,15 @@ export const normalizeCode=(code:unknown)=>typeof code==='string'?code.trim().to
 export const validRoomCode=(code:string)=>/^[A-HJ-NP-Z2-9]{7}$/.test(code)
 export const paletteFor=(code:string)=>['lagoon','indigo','forest'][[...normalizeCode(code)].reduce((n,c)=>n+c.charCodeAt(0),0)%3]
 export const capacity=()=>10
+const botNames=['Waffles','Nacho','Maple','Pickles','Bingo','Pepper','Bean','Scout','Mochi','Moose','Winston','Duke']
+// The host can preview the same random pup the server will seat. A concurrent
+// join can take either choice, so validate both against the current roster.
+export function lobbyBot(players:Pick<Player,'name'|'dog'>[],pick:<T>(items:T[])=>T,preview:Pick<Command,'name'|'dog'>={}){
+ const names=botNames.filter(s=>!players.some(p=>p.name.toLowerCase()===s.toLowerCase()))
+ const dogs=pups.map((_,i)=>i).filter(i=>!players.some(p=>p.dog===i))
+ return {name:preview.name&&names.includes(preview.name)?preview.name:pick(names),
+  dog:preview.dog!==undefined&&dogs.includes(preview.dog)?preview.dog:pick(dogs)}
+}
 // Build policy shared by the server and setup. A saved pick cannot enable Twins.
 export const twinsEnabled=true
 export const deckVersion=twinsEnabled?14:12

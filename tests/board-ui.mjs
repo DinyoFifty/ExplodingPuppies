@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
+import {apply,createRoom,view} from '../game/engine.ts'
+import {botQueue,previewBots} from '../app/lobby-bots.ts'
 import {cards,label,packList,pups,colors,botPaces,extraCards,tableCounts} from '../game/model.ts'
 
 const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await tsImport('../app/play.tsx',import.meta.url)
@@ -617,6 +619,104 @@ test('Expired private placements leave both notification slots available to late
  assert.match(html,/New reveal/)
  assert.match(html,/Second reveal/)
  assert.doesNotMatch(html,/Clairvoyance NOW/)
+})
+
+test('Only the host gets repeatable controls for bots, never for human seats',()=>{
+ const guest={...bots[0],id:'guest',bot:false,name:'Visitor'}
+ const r={...table,phase:'lobby',players:[human,guest,...bots]}
+ const html=render(Lobby,{r})
+ assert.equal(html.match(/data-bot-action="add"/g).length,1)
+ assert.equal(html.match(/data-bot-action="remove"/g).length,2)
+ assert.doesNotMatch(html,/aria-label="Remove Visitor"[^>]*data-bot-action/)
+ assert.doesNotMatch(render(Lobby,{r:{...r,me:'guest'}}),/data-bot-action/)
+ assert.match(render(Lobby,{r,busy:true,savingBots:true}),/data-bot-action="add" disabled/)
+})
+
+function botLobby(){
+ const game=createRoom('ABCDEFG','host',{name:'Host',dog:0},100)
+ let room=view(game,'host',100),changes=[]
+ const queue=botQueue(edits=>{changes=edits})
+ const calls=[],first=Promise.withResolvers()
+ async function send(command){
+  calls.push(command)
+  if(calls.length===1&&!await first.promise)return false
+  assert.equal(command.step,room.step)
+  apply(game,'host',command,200+calls.length)
+  room=view(game,'host',200+calls.length)
+  return true
+ }
+ return {game,calls,first,change:id=>queue.change(id,()=>room,send),
+  confirmed:()=>room,shown:()=>previewBots(room,changes)}
+}
+
+test('Fast bot edits paint before the first reply, serialize by seat, and stop at capacity',async()=>{
+ const {game,calls,change,confirmed,shown,first}=botLobby()
+ const run=change()
+ for(let i=0;i<12;i++)await change()
+ assert.equal(calls.length,1)
+ assert.equal(confirmed().players.length,1)
+ const preview=shown().players
+ assert.equal(preview.length,10)
+ const identity=players=>players.map(p=>[p.name,p.dog])
+ assert.equal(new Set(preview.map(p=>p.dog)).size,10)
+ assert.equal(new Set(preview.map(p=>p.name)).size,10)
+ first.resolve(true)
+ await run
+ assert.equal(calls.length,9)
+ assert.deepEqual(identity(game.players),identity(preview))
+ assert.equal(shown(),confirmed())
+ assert(game.players.every(p=>!p.id.startsWith('draft-')))
+})
+
+test('A quick X cancels an unsent bot and removes an in-flight one by server ID after a human joins',async()=>{
+ const {game,calls,change,shown,first}=botLobby()
+ const run=change()
+ await change()
+ const [host,adding,waiting]=shown().players
+ await change(host.id)
+ await change(waiting.id)
+ await change(adding.id)
+ await change(adding.id)
+ assert.deepEqual(shown().players,[host])
+ apply(game,'guest',{action:'join',name:adding.name,dog:adding.dog},150)
+ const visitor=game.players[1]
+ first.resolve(true)
+ await run
+ assert.deepEqual(calls.map(c=>c.action),['bot','kick'])
+ assert(![visitor.id,host.id,adding.id,waiting.id].includes(calls[1].target))
+ assert.deepEqual(game.players.map(p=>p.id),[host.id,visitor.id])
+ assert.equal(shown().players.length,2)
+})
+
+test('The server accepts only free bot names and avatars from the preview',()=>{
+ const game=createRoom('ABCDEFG','host',{name:'sCoUt',dog:0},100)
+ apply(game,'host',{action:'bot',name:'Scout',dog:0},200)
+ apply(game,'host',{action:'bot',name:'Unknown',dog:999},300)
+ const [,one,two]=game.players
+ assert.notEqual(one.name,'Scout')
+ assert.notEqual(two.name,'Unknown')
+ assert.equal(new Set(game.players.map(p=>p.name.toLowerCase())).size,3)
+ assert.equal(new Set(game.players.map(p=>p.dog)).size,3)
+ assert(game.players.every(p=>pups[p.dog]))
+})
+
+test('Bot previews roll back on failure, cancellation, or loss of the host lease',async()=>{
+ for(const reason of ['rejected','cancel','host','leaseEpoch','round','code','phase','stale']){
+  let room={...table,phase:'lobby',players:[human],step:1},edits=[],sent=0
+  const queue=botQueue(next=>{edits=next})
+  const first=Promise.withResolvers()
+  const add=()=>queue.change(undefined,()=>room,()=>{sent++;return first.promise})
+  const run=add()
+  await add()
+  assert.equal(edits.length,2)
+  if(reason==='cancel')queue.cancel()
+  room={...room,players:[human,bots[0]],step:reason==='stale'?1:2}
+  if(!['rejected','cancel','stale'].includes(reason))room={...room,[reason]:reason==='phase'?'play':'changed'}
+  first.resolve(reason!=='rejected')
+  await run
+  assert.equal(sent,1,reason)
+  assert.deepEqual(edits,[],reason)
+ }
 })
 
 test('A guest nickname stays literal in the roster and the host’s remove button',()=>{
