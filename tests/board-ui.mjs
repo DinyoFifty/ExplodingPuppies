@@ -858,7 +858,10 @@ test('Invite QR encodes the canonical room URL without private query or seat dat
  globalThis.location={origin,href:origin+'/?token=private#nickname=secret'}
  t.after(()=>{delete globalThis.location})
  const r={code:'ABC2345',resumeToken:'private'}
- const html=render(Share,{r,expanded:true})
+ const {renderToReadableStream}=await import('react-dom/server')
+ const stream=await renderToReadableStream(createElement(Share,{r,expanded:true}))
+ await stream.allReady
+ const html=await new Response(stream).text()
  assert.match(html,/Scan to join room ABC2345/)
  assert.doesNotMatch(html,/private|secret/)
  assert.doesNotMatch(render(Share,{r}),/Scan to join room/)

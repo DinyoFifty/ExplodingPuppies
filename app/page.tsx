@@ -1,11 +1,10 @@
 'use client'
-import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
 import {botPace,normalizeCode,twinsEnabled,type View,type Command,type Stats,type Recent,type SavedRoom} from '../game/model'
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,CardSet,Share,Paused,ExitOptions} from './ui'
-import {Reviews} from './reviews'
 import {soundChange} from './effects'
 import type {ReceivedView} from './play'
 import {Preferences,SettingsPanel} from './preferences'
@@ -44,6 +43,8 @@ class InvalidSnapshot extends Error{
  constructor(){super();void telemetry.report('fallback.snapshot')}
 }
 class ProtocolMismatch extends RequestError{}
+const Reviews=lazy(()=>import('./reviews').then(({Reviews})=>({default:Reviews}),
+ ()=>({default:()=><p>Round stats couldn’t load. Reload to try again.</p>})))
 const titles:Record<string,string>={settings:'Settings',help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
 export default function Home(){
  if(!configured)return <main className="home"><Scene home/><section className="paper finish">
@@ -844,10 +845,10 @@ function Game(){
     setCustom={enabled=>{save('customSounds',enabled?'1':'0');setCustom(enabled)}}/>}
    {modal==='help'&&<Help r={r}/>}
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
-   {modal==='review'&&(stats?<Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
+   {modal==='review'&&(stats?<Suspense fallback={<p>Loading rounds…</p>}><Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
      const data=await request<Stats>({action:'rate',match,rating})
      syncStats(data)
-   }}/>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
+   }}/></Suspense>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
    {modal==='prefs'&&<Preferences initial={prefs} busy={unavailable} onSave={async o=>{
      if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
    }}/>}

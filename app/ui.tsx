@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 'use client'
-import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
+import {lazy,Suspense,createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import {Achievements} from './achievements'
@@ -11,7 +11,6 @@ import {bindHomeKeyboard} from './home-keyboard'
 import {revealExtraCards,watchExtraInput} from './room-scroll'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
-import {QRCodeSVG} from 'qrcode.react'
 import {QrCode,Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,type SavedRoom} from '../game/model'
@@ -342,6 +341,13 @@ export function ExitOptions({r,busy,send,home,close}:SaveProps&{close:()=>void})
   <button className="big plain" disabled={busy} onClick={close}>Stay</button>
  </>
 }
+// Invite links and room codes stay usable even if the optional QR module fails.
+const InviteQR=lazy(()=>import('qrcode.react').then(({QRCodeSVG})=>({
+ default:({url,code}:{url:string;code:string})=><>
+  <QRCodeSVG title={'Scan to join room '+code} value={url} marginSize={4} level="M" size={205}/>
+  <small>Scan with your phone’s camera to join</small>
+ </>
+}),()=>({default:()=><small>QR unavailable. Share the invite link instead.</small>})))
 export function Share({r,expanded=false}:{r:View;expanded?:boolean}){
  const [scanning,scan]=useState(expanded)
  const [copied,setCopied]=useState(''),[manual,setManual]=useState('')
@@ -360,8 +366,7 @@ export function Share({r,expanded=false}:{r:View;expanded?:boolean}){
    <button className="pill" aria-label="Invite QR code" aria-expanded={scanning} onClick={()=>scan(!scanning)}><QrCode/>QR</button>
   </div>
   {scanning&&url&&<div className="inviteQR">
-   <QRCodeSVG title={'Scan to join room '+r.code} value={url} marginSize={4} level="M" size={205}/>
-   <small>Scan with your phone’s camera to join</small>
+   <Suspense fallback={<small role="status">Loading QR code…</small>}><InviteQR url={url} code={r.code}/></Suspense>
   </div>}
   <div className="sharebtns"><button className="big mint" onClick={()=>copy(url,'link')}>{copied==='link'?<Check/>:<Link2/>}{copied==='link'?'Link copied':'Copy invite link'}</button>
   {typeof navigator!=='undefined'&&!!navigator.share&&<button className="big plain icon" aria-label="Share invite" onClick={async()=>{try{await navigator.share({title:'Exploding Puppies',text:'Join my room '+r.code,url})}catch{}}}><Share2/></button>}</div>
@@ -559,6 +564,8 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
   </div>
  </section></div>
 }
+declare const __EP_ART__:string
+const artVersion=typeof __EP_ART__==='string'?__EP_ART__:gameBuild
 type FutureArt=Record<string,unknown>
 const ArtContext=createContext<{revive:boolean;edition:number;futureArt?:FutureArt}>({revive:true,edition:0})
 export function CardSet({match='',revive=true,futureArt,children}:{match?:string;revive?:boolean;futureArt?:FutureArt;children:ReactNode}){
@@ -588,9 +595,10 @@ function CardImage({file,back}:{file:string;back?:BackKind}){
   {back==='god'?<Star/>:back==='devil'?<X/>:<PawPrint/>}
  </span>
  const art=futureArt?.['../public/'+file]
- const src=basePath+file+'?v='+gameBuild+(attempt?'&retry=1':'')
+ // Use the bundled print directly. WebKit may otherwise request the
+ // fallback URL before a <picture> source has been attached.
+ const src=!attempt&&typeof art==='string'?art:basePath+file+'?v='+artVersion+(attempt?'&retry=1':'')
  return <picture className={frame}>
-  {!attempt&&typeof art==='string'&&<source type="image/webp" srcSet={art}/>}
   <img onError={()=>{setAttempt(attempt+1);diagnostic('art')}} loading="eager" decoding="sync" alt="" draggable={false} src={src}/>
  </picture>
 }
