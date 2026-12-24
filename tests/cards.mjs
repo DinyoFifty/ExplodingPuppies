@@ -772,6 +772,89 @@ test('Only unanswered watchers keep their private choice through successive Clai
  assert.equal(s(3).pausedWatch,undefined)
  choose(0,'pass');choose(0,'0')
  for(const i of [1,2,3])assert.equal(s(i).log.some(e=>e.placement?.watch),i!==1)
+ for(const i of [0,1,2,3])assert.deepEqual(s(i).watchedBooms,i>1?[0]:undefined)
+ assert.equal(view(r,null,r.time).watchedBooms,undefined)
+})
+function watchedPile(slot=0,revive=true){
+ const game=extrasTable(revive),{r,p,act,choose,s}=game
+ r.deck=['boom','dog4','dog5','up','see','skip','attack']
+ p[0].hand=hand('zombie')
+ p[1].hand=hand('watch')
+ act(0,'draw');choose(0,'0-zombie');choose(1,'watch')
+ assert.equal(s(1).watchedBooms,undefined)
+ choose(0,String(slot))
+ assert.deepEqual(s(1).watchedBooms,[slot])
+ assert.equal(s(0).watchedBooms,undefined)
+ assert.equal(s(2).watchedBooms,undefined)
+ assert.equal(view(r,null,r.time).watchedBooms,undefined)
+ return game
+}
+test('Clairvoyance follows both ends, each Potluck contribution and normal draws without turning a card up',()=>{
+ for(const revive of [false,true]){
+  const {r,p,s,play,choose,act}=watchedPile(0,revive)
+  p[1].hand=hand('swap','swap','potluck','plusPlus','skip','dog6')
+  assert.deepEqual(s(1).revealed,[{at:3,k:'up'}])
+  assert.equal(s(1).risk,s(2).risk)
+  play(1)
+  assert.deepEqual(s(1).watchedBooms,[6])
+  play(1)
+  assert.deepEqual(s(1).watchedBooms,[0])
+  play(1,[0,1])
+  choose(1,'0,1')
+  assert.deepEqual(s(1).watchedBooms,[2])
+  choose(2,'0');choose(3,'0')
+  assert.deepEqual(s(1).watchedBooms,[4])
+  assert.equal(r.deck[4],'boom')
+  act(1,'draw')
+  assert.deepEqual(s(1).watchedBooms,[3])
+  assert.equal(s(1).log.find(e=>e.placement).placement.slot,1)
+  assert.deepEqual(s(1).revealed,[{at:6,k:'up'}])
+  assert.equal(s(3).watchedBooms,undefined)
+ }
+})
+test('Drawing a watched copy removes only that marker. An unseen reinsertion clears the rest',()=>{
+ for(const action of ['draw','bottom','dig']){
+  const slot=action==='bottom'?6:action==='dig'?1:0
+  const {r,p,act,play,choose,s}=watchedPile(slot)
+  p[1].hand=hand(...(action==='draw'?[]:[action]),'streak')
+  if(action==='draw')act(1,'draw')
+  else{play(1);if(action==='dig')choose(1,'second')}
+  assert.equal(r.watchedBooms,undefined)
+  assert.equal(s(1).watchedBooms,undefined)
+  assert(p[1].hand.some(c=>c.k==='boom'))
+ }
+ const {r,p,s,act,choose}=watchedPile(5)
+ r.deck[0]='boom';p[1].hand=hand('skip');p[2].hand=hand('zombie')
+ act(1,'play',{slots:[0]});act(2,'draw')
+ assert.deepEqual(s(1).watchedBooms,[4])
+ choose(2,'0-zombie');choose(2,'1')
+ assert.equal(s(1).watchedBooms,undefined)
+})
+test('Only resolved shuffles and reorders clear Clairvoyance, including reorders above the watched card',()=>{
+ for(const k of ['now','garbage','grave','alter','alter5','alterNow','share','flip4','archaeology','heck']){
+  const {r,p,play,choose,act,s}=watchedPile(6)
+  p[1].hand=hand(k)
+  if(k==='grave')p[3].dead=true
+  play(1)
+  if(['alter','alter5','alterNow','share'].includes(k)){
+   assert.deepEqual(s(1).watchedBooms,[6])
+   act(1,'choose',{order:s(1).prompt.cards.map((_,i)=>i).reverse()})
+  }else if(k==='garbage'){choose(2,'0');choose(3,'0')}
+  else if(k==='grave')choose(3,'0')
+  else if(k==='archaeology')choose(1,'zombie')
+  else if(k==='heck')choose(1,'top')
+  assert.equal(r.watchedBooms,undefined,k)
+  assert.equal(s(1).watchedBooms,undefined,k)
+  assert(s(1).log.some(e=>e.placement?.watch),k)
+  assert.deepEqual(s(1).revealed,view(r,null,r.time).revealed,k)
+ }
+ const {p,s,play,choose}=watchedPile(1)
+ p[1].hand=hand('see','now')
+ play(1);choose(1,'ok')
+ assert.deepEqual(s(1).watchedBooms,[1])
+ p[2].hand=hand('nope')
+ play(1);choose(2,'nope')
+ assert.deepEqual(s(1).watchedBooms,[1])
 })
 test('Dead players can cancel Clairvoyance, but the explosion and save cannot be Noped',()=>{
  const {p,r,act,choose,s}=table()
@@ -890,6 +973,7 @@ test('A living player can copy Clairvoyance on their own turn when a rival saves
  assert.equal(s(0).prompt.options[0].label,'Clone Clairvoyance')
  assert(!s(3).prompt);choose(0,'watch')
  assert.equal(s(1).top,'clone');choose(1,'0')
+ for(const i of [0,1,2,3])assert.deepEqual(s(i).watchedBooms,i===0||i===2?[0]:undefined)
  for(const i of [0,1,2,3])assert.equal(s(i).log.some(x=>x.text.startsWith('Placement')),i!==3)
  assert.equal(r.active,p[0].id)
 })
@@ -2186,6 +2270,7 @@ test('Clairvoyance gives a dead watcher a full private reveal, then restores the
   assert.deepEqual(results.map(x=>[x.key,x.placement.slot,x.placement.total,x.placement.watch]),
     [['boom',4,5,true],['bark',1,4,true],['bark',3,3,true]])
   assert.match(results[0].text,/#4 of 5 from the top/)
+  assert.deepEqual(s(2).watchedBooms,[3])
   assert(!s(3).log.some(x=>x.placement||x.text.includes('from the top')))
   const end=results[0].revealUntil
   assert(end-r.time>=3000)
@@ -2464,6 +2549,7 @@ test('A single private takeover survives a reconnect, preserves debt, and can be
   for(const who of [0,1,2,3,null]){
    const log=who==null?view(r,null,0).log:s(who).log
    assert.equal(log.some(x=>x.placement?.slot===3),who===controller||cancel&&revive&&who===3)
+   if(who!==null)assert.deepEqual(s(who).watchedBooms,cancel&&revive&&who===3?[1,2]:undefined)
   }
   assert.deepEqual(inventory(r),start)
  }

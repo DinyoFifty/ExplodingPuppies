@@ -277,6 +277,13 @@ function assertState(r:Room,code:string){
  if(!validStructure(r,code))invariantFailure('snapshot')
  if(!count(r.debt))invariantFailure('attack')
  const owners=entities(r)
+ if(r.watchedBooms!==undefined){
+  if(r.phase!=='play'||!r.watchedBooms||typeof r.watchedBooms!=='object'||Array.isArray(r.watchedBooms))invariantFailure('snapshot')
+  for(const [who,positions] of Object.entries(r.watchedBooms)){
+   if(!owners.some(p=>p.id===who)||!Array.isArray(positions)||!positions.length||
+      positions.some((at,i)=>!count(at)||r.deck[at]!=='boom'||r.exposed?.includes(at)||i>0&&at<=positions[i-1]))invariantFailure('snapshot')
+  }
+ }
  if(r.phase==='play'){
   if(!r.match||r.players.length<2||r.winner||!owners.some(p=>p.id===r.active&&!p.dead)||
      r.supply&&(!r.turn||!r.round))invariantFailure('phase')

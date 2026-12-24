@@ -121,6 +121,7 @@ test('An inactive teammate can play Clairvoyance NOW once and cannot take over p
  assert.equal(r.active,id(3))
  assert.equal(r.discard.filter(k=>k==='watch').length,1)
  reload()
+ for(const i of [0,1,2,3])assert.deepEqual(show(i).watchedBooms,i<2?[0]:undefined)
 })
 
 test('Both teammates keep one unanswered Clairvoyance through a saved Nope window',()=>{

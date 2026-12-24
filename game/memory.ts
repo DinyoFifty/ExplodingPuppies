@@ -14,7 +14,22 @@ export function remember(r:Room,p:Seat,keys:Key[],offset=0){
  const map=(r.known??={})[p.id]??={}
  keys.forEach((k,i)=>{map[offset+i]=k})
 }
-export function remap(r:Room,move:(i:number)=>number){
+export function forgetPile(r:Room){
+ delete r.known
+ delete r.watchedBooms
+}
+// Clairvoyance follows physical copies through predictable moves only.
+// Bot memory also tracks other cards and can reason about some reorders.
+export function remap(r:Room,move:(i:number)=>number,watch:'track'|'clear'){
+ if(watch==='clear')delete r.watchedBooms
+ if(r.watchedBooms){
+  for(const [who,positions] of Object.entries(r.watchedBooms)){
+   const next=positions.map(move).filter(i=>i>=0).sort((a,b)=>a-b)
+   if(next.length)r.watchedBooms[who]=next
+   else delete r.watchedBooms[who]
+  }
+  if(!Object.keys(r.watchedBooms).length)delete r.watchedBooms
+ }
  for(const [who,known] of Object.entries(r.known||{})){
   const next:Record<number,Key>={}
   for(const [pos,k] of Object.entries(known)){
@@ -24,9 +39,16 @@ export function remap(r:Room,move:(i:number)=>number){
   r.known![who]=next
  }
 }
-export function placement(r:Room,at:number,k:Key,witnesses:string[]){
+export function placement(r:Room,at:number,k:Key,witnesses:string[],placer:string){
  for(const who of Object.keys(r.known||{}))if(!witnesses.includes(who))delete r.known![who]
- remap(r,i=>i>=at?i+1:i)
+ // A secret insertion would reveal its depth if other players saw their markers move.
+ for(const who of Object.keys(r.watchedBooms??{}))if(!witnesses.includes(who))delete r.watchedBooms![who]
+ remap(r,i=>i>=at?i+1:i,'track')
+ if(k==='boom')for(const who of witnesses)if(who!==placer){
+  const positions=(r.watchedBooms??={})[who]??=[]
+  positions.push(at)
+  positions.sort((a,b)=>a-b)
+ }
  for(const p of actors(r))if(witnesses.includes(p.id))remember(r,p,[k],at)
 }
 export function known(r:Room,p:Seat,i=0):Key|undefined{

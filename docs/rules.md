@@ -58,6 +58,8 @@ Saved rounds keep their original counts. Versions 12 and 13 allowed up to four c
 
 Reverse 2x changes direction and passes two turns plus any outstanding attack turns. With two players the other player takes them.
 
+Clairvoyance NOW shows each Exploding Puppy you watched go back into the draw pile. Only you and your teammates see the locked positions next to the public face-up cards. Count from the top, starting at #1. Draws, Swap Top and Bottom and Potluck update the numbers. See the Future leaves them alone. Shuffling (including Garbage Collection and Grave Robber), reordering the future, Flip 4, moving a card to the top with Raising Heck or changing the pile at a secret position clears the markers. The private history keeps the original placements.
+
 I’ll Take It From Here lets a rival claim the secret placement after either Defuse. Clone can respond if the takeover was on top immediately before the save. The first claim closes the window. A Nope returns placement to the original player. After a successful claim, only the interceptor and their teammates see the position. Even Clairvoyance viewers outside that team lose access. The save, revival and turn order stand.
 
 Amateur Archaeology returns one discard at random without shuffling or spending a turn. The history names the card and keeps its position secret. Both Defuses qualify. Exploding, Imploding and Streaking Puppies, both mat cards, Twins, Archaeology and Clones that copied Archaeology are excluded.

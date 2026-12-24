@@ -1292,6 +1292,12 @@ test('Room reads reject malformed cards, counters, logs and placement bounds',as
  assert(validView({...view(r,null,123),version:1}))
  const pending={name:'Clairvoyance NOW',cards:['watch'],who:v.active,n:0,until:500}
  const pausedWatch={kind:'watch',title:'Watch?',desc:'',options:[{v:'pass',label:'Pass'}],until:500}
+ assert(validView({...v,watchedBooms:[0,v.pile-1]}))
+ for(const watchedBooms of [null,{},[],[0,0],[1,0],[-1],[v.pile],[0.5]]){
+  assert(!validView({...v,watchedBooms}))
+ }
+ assert(!validView({...v,watchedBooms:[0],revealed:[{at:0,k:'boom'}]}))
+ assert(!validView({...view(r,null,123),version:1,watchedBooms:[0]}))
  assert(validView({...v,pending,pausedWatch}))
  assert(!validView({...v,pausedWatch}))
  assert(!validView({...v,pending,pausedWatch:{...pausedWatch,options:[null]}}))

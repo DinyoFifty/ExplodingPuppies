@@ -981,12 +981,16 @@ function DrawFace({r}:{r:View}){
  return k?<Face k={k} revive={zombieFaces(r)}/>:<Back/>
 }
 function RevealedCards({r}:{r:View}){
- if(!r.revealed?.length)return null
- return <div className="faceUpStrip" role="region" aria-label="Face-up cards in the draw pile" tabIndex={0}>
-  <strong>Face up</strong>
-  {r.revealed.map(({at,k})=><span key={at} title={label(k,zombieFaces(r))}>
-    <CardArt k={k} revive={zombieFaces(r)}/><b>#{at+1}</b><span className="handAssist">{label(k,zombieFaces(r))}</span>
-  </span>)}
+ const watched=r.spectator?undefined:r.watchedBooms
+ if(!r.revealed?.length&&!watched?.length)return null
+ const marker=(at:number,k:Key)=><span key={at} title={label(k,zombieFaces(r))}>
+  <CardArt k={k} revive={zombieFaces(r)}/><b>#{at+1}</b><span className="handAssist">{label(k,zombieFaces(r))}</span>
+ </span>
+ return <div className="faceUpStrip" role="region" aria-label="Known positions in the draw pile" tabIndex={0}>
+  {!!r.revealed?.length&&<strong>Face up</strong>}
+  {r.revealed?.map(({at,k})=>marker(at,k))}
+  {!!watched?.length&&<strong className="watchLabel"><LockKeyhole size={14} aria-hidden="true"/>Clairvoyance</strong>}
+  {watched?.map(at=>marker(at,'boom'))}
  </div>
 }
 // Speed acknowledgements update the HUD without rendering the table again.

@@ -120,6 +120,17 @@ test('The draw pile only shows a front when Imploding Puppy is face up',()=>{
  assert.match(draw(true),/cards\/implode\.webp.*Face up/)
  assert.doesNotMatch(draw(true),/backs\//)
 })
+test('Clairvoyance shares the position row with face-up cards but keeps the draw pile face down',()=>{
+ const watchedBooms=[0,6],revealed=[{at:12,k:'up'}]
+ const html=board({watchedBooms,revealed})
+ assert.equal(html.match(/class="faceUpStrip"/g).length,1)
+ assert.match(html,/Face up.*cards\/implode.*#13.*watchLabel.*Clairvoyance.*cards\/boom.*#1<.*cards\/boom.*#7</)
+ assert.match(html.split('data-spot="pile"')[1].split('</button>')[0],/backs\/deck/)
+ assert.match(board({watchedBooms}),/watchLabel.*#7</)
+ assert.doesNotMatch(board({watchedBooms}),/>Face up</)
+ assert.doesNotMatch(board({}),/faceUpStrip/)
+ assert.doesNotMatch(render(Spectator,{r:{...table,spectator:true,watchedBooms,revealed}}),/watchLabel/)
+})
 test('Only public God Dog holders have the labeled flame back on their seat',()=>{
  const html=board({players:[human,{...bots[0],god:true},bots[1]]})
  const seat=id=>html.split('data-spot="'+id+'"')[1].split('</button>')[0]

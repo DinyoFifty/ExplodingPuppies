@@ -262,6 +262,9 @@ export function validView(v:View){
  if(!validTeamViews(v))return false
  if(v.revealed!=null&&(!Array.isArray(v.revealed)||v.revealed.length>v.pile||
     !v.revealed.every((x,i)=>x&&count(x.at)&&x.at<v.pile&&card(x.k)&&(!i||x.at>v.revealed![i-1].at))))return false
+ if(v.watchedBooms!==undefined&&(v.spectator||v.phase!=='play'||!Array.isArray(v.watchedBooms)||!v.watchedBooms.length||
+    v.watchedBooms.length>v.pile||v.watchedBooms.some((at,i)=>!count(at)||at>=v.pile||i>0&&at<=v.watchedBooms![i-1]||
+     v.revealed?.some(x=>x.at===at))))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
     !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||!validExtras(v.extraPuppies)||
     v.revivalsOver!==undefined&&(v.revivalsOver!==true||!v.revive||!v.teams?.length)||

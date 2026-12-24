@@ -2,6 +2,7 @@ import type {Room,Seat} from './engine.ts'
 import {entities,type Team} from './entities.ts'
 import {checkHandIds,invariantFailure} from './integrity.ts'
 import {boostCount,enhancedCard,godBoostEnabled,handSlots,isDefuse,twinsEnabled,type Key} from './model.ts'
+import {forgetPile} from './memory.ts'
 import {putAt,takeAt} from './pile.ts'
 
 // A first draw arms a face-down Imploding Puppy. It still supplies exactly
@@ -181,7 +182,7 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  for(const i of removed.sort((a,b)=>b-a))takeAt(r,i)
  for(const {at,k} of returns)putAt(r,at,k)
  r.retiredBoom=(r.retiredBoom??0)+removed.length
- delete r.known // Neither removals nor insertions reveal positions to bots.
+ forgetPile(r) // Random removals and insertions have no public positions.
  if(tower)delete r.stash
  for(const p of members){
   p.hand=[];p.cause=null

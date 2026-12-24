@@ -6,7 +6,7 @@ import {accessFor,actorFor,actors,availableMembers,displaySeat,entityFor,individ
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {awards,credit,firstOut,cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,finalTwins,needsDead,autoDiscard,recoverable,removeDiscard} from './pile.ts'
-import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
+import {arrange,forgetPile,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
 import {parsePreset,boostCount,godBoostEnabled,protectedCards,quickCutSize,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,lobbyBot,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
@@ -16,7 +16,7 @@ type Job={type:string;windowId?:number;playedBy?:string;fromMember?:string;nopeB
 // Keep the original shuffles field so paused rooms can resume queued NOW plays.
 type NowRequest={plusIds?:string[];controller?:string;plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
 type RoomNote=Note&{for?:string;marked?:string}
-export type Room=Table&{supply?:Partial<Record<Key,number>>;teams?:Team[];teamTurnAt?:number;retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:RoomNote[];earlierLog?:RoomNote[];serial:number;playedTurn:number;choices:Key[]}
+export type Room=Table&{supply?:Partial<Record<Key,number>>;teams?:Team[];teamTurnAt?:number;retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;watchedBooms?:Record<string,number[]>;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:RoomNote[];earlierLog?:RoomNote[];serial:number;playedTurn:number;choices:Key[]}
 export class Invalid extends Error {}
 export function check(value:unknown, why:string): asserts value {if(!value) throw new Invalid(why)}
 export function checkRoomEnabled(r:Room){
@@ -99,7 +99,7 @@ function start(r:Room,now:number){
  check(n>=2 && n<=capacity(),'Add a bot or invite a friend first.')
  delete r.earlierLog
  delete r.exposed;delete r.archaeologyClones
- delete r.botTier;delete r.known;delete r.cues;delete r.chain
+ delete r.botTier;forgetPile(r);delete r.cues;delete r.chain
  delete r.shuffles
  delete r.steals
  delete r.stash
@@ -224,7 +224,7 @@ function finish(r:Room,winner?:Seat){
  }
  r.winner=winner?.id??'';r.phase='end';r.queue=[];r.active=''
  r.debt=0;r.attacked=false
- delete r.chain;delete r.botTier;delete r.shuffles;delete r.teamTurnAt
+ delete r.chain;delete r.botTier;delete r.shuffles;delete r.teamTurnAt;delete r.watchedBooms
  const winners=winner&&participants(r,winner)
  log(r,winners&&winners.length>1?winners.map(p=>p.name).join(' + ')+' won together!':
   winner?winner.name+' is the last pup standing!':'No cards left to draw. The round ends in a tie.')
@@ -254,7 +254,7 @@ function lastTwoSides(r:Room){
    const k=r.deck[i]
    if(k==='twins'||clearPile&&needsDead(k))removed.push(takeAt(r,i))
  }
- if(removed.length)delete r.known
+ if(removed.length)forgetPile(r)
  for(const k of removed.sort()){
    discard(r,k)
    log(r,title(k)+' was automatically discarded from the draw pile.',k)
@@ -331,7 +331,7 @@ const hazards=(r:Room,p:Seat,interceptedFrom?:Seat,drawn=false)=>{
  while(p.hand.filter(c=>c.k==='boom').length>Number(has(p,'streak'))){
   // The incoming bomb explodes. Preserve the original card and its mark.
   p.hand.splice(p.hand.findLastIndex(c=>c.k==='boom'),1)
-  if(p.dead){delete r.known;putAt(r,rand(r.deck.length+1),'boom');log(r,'An unprotected bomb returned to the pile.','boom')}
+  if(p.dead){forgetPile(r);putAt(r,rand(r.deck.length+1),'boom');log(r,'An unprotected bomb returned to the pile.','boom')}
   // Bind the draw to its actual member before any reaction can intervene.
   // Other hand effects still default to the current defender.
   else push(r,job('danger',p.id,{k:'boom',...fromSeat(interceptedFrom),...(drawn&&assigned(p))}))
@@ -370,7 +370,7 @@ function get(r:Room,p:Seat,k:Key,{drawer,interceptedFrom,silent}:{drawer?:Seat;i
 }
 function shuffle(r:Room){
  const before=inventory(r)
- delete r.known
+ forgetPile(r)
  if(r.exposed?.length)reorder(r,mix(r.deck.map((_,i)=>i)))
  else mix(r.deck)
  checkHandIds(r)
@@ -411,7 +411,7 @@ function draw(r:Room,p:Seat,i=0,drawer=p){
   risky=bombs*4>=hidden
  }
  const card=takeAt(r,i)
- remap(r,x=>x===i?-1:x>i?x-1:x)
+ remap(r,x=>x===i?-1:x>i?x-1:x,'track')
  drawer.draws++
  cue(r,'pile',individual(drawer).id)
  const taker=releaseClaim(r,p,true)
@@ -666,7 +666,7 @@ function resolve(r:Room,j:Job){
   }
   case 'flip4':{
    const order=flip(r,amount(j,4))
-   remap(r,i=>order[i]??i)
+   remap(r,i=>order[i]??i,'clear')
    break
   }
   case 'archaeology':push(r,decision('recover',p,{k,enhanced:j.enhanced,boosts:j.boosts,plusUsed:j.boosts?j.seq!.filter(x=>x==='plusPlus').length:undefined}));break
@@ -691,7 +691,13 @@ function resolve(r:Room,j:Job){
   }
   case 'haunt':attack(r,next(r),dead(r).length*amount(j,3),k,j.playedBy);break
   case 'now':shuffle(r);log(r,'The draw pile was shuffled.',k);break
-  case 'swap':remap(r,i=>i===0?r.deck.length-1:i===r.deck.length-1?0:i);if(r.deck.length>1)reorder(r,r.deck.map((_,i)=>i===0?r.deck.length-1:i===r.deck.length-1?0:i));break
+  case 'swap':{
+   const last=r.deck.length-1
+   const swap=(i:number)=>i===0?last:i===last?0:i
+   remap(r,swap,'track')
+   if(last>0)reorder(r,r.deck.map((_,i)=>swap(i)))
+   break
+  }
   case 'bottom':draw(r,p,r.deck.length-1,author(r,j));break
   case 'heck':push(r,decision('heck',p,{k}));break
   case 'dig':if(r.deck.length>1)push(r,decision('dig',p));else log(r,'One card left. Dig Deeper has no effect.');break
@@ -848,7 +854,7 @@ function burn(r:Room,p:Seat,i:number){
  if(k==='boom'){
    log(r,p.name+' flipped a hidden Exploding Puppy!','boom')
    if(p.dead){
-    delete r.known
+    forgetPile(r)
     putAt(r,rand(r.deck.length+1),'boom')
    }else push(r,job('danger',p.id,{k}))
  }else{
@@ -1160,7 +1166,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  case 'order':{
    const n=j.seq!.length
    credit(r,p,'future',n)
-   remap(r,i=>i<n?-1:i)
+   remap(r,i=>i<n?-1:i,'clear')
    const arranged=order.map(i=>j.seq![i])
    remember(r,p,arranged)
    reorder(r,order);log(r,p.name+' returned the cards.',j.k)
@@ -1171,7 +1177,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    if(v==='keep')draw(r,p,r.deck.length-1)
    else{
      remember(r,p,[r.deck.at(-1)!],r.deck.length-1)
-     remap(r,i=>(i+1)%r.deck.length)
+     remap(r,i=>(i+1)%r.deck.length,'clear')
      reorder(r,r.deck.map((_,i)=>i?i-1:r.deck.length-1))
      log(r,p.name+' put the bottom card on top.','heck')
      advance(r)
@@ -1203,7 +1209,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
     indices.push(i)
   }
   indices.sort((a,b)=>b-a).forEach(i=>removeDiscard(r,i))
-  delete r.known
+  forgetPile(r)
   for(const k of selections as Key[]){
    putAt(r,rand(r.deck.length+1),k)
    log(r,p.name+' returned '+cardLabel(r,k)+' to the draw pile.',k)
@@ -1226,7 +1232,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
      continue
     }
     cue(r,individual(p).id,'pile')
-    if(j.k==='potluck'){remap(r,i=>i+1);remember(r,p,[c.k]);putAt(r,0,c.k);log(r,p.name+' put a card on top.','potluck')}
+    if(j.k==='potluck'){remap(r,i=>i+1,'track');remember(r,p,[c.k]);putAt(r,0,c.k);log(r,p.name+' put a card on top.','potluck')}
     else {r.deck.push(c.k);log(r,p.name+' returned a card.')}
     if(p.cursed&&j.k!=='grave')log(r,'You contributed '+cardLabel(r,c.k)+'.',c.k,p.id)
   }
@@ -1262,7 +1268,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
  case 'insert':{
    const i=v==='random'?rand(r.deck.length+1):Number(v)
    const viewers=[...new Set([...(j.seen||[]),p.id])]
-   placement(r,i,j.k!,viewers)
+   placement(r,i,j.k!,viewers,p.id)
    putAt(r,i,j.k!)
    if(j.lift)liftCurse(r,p)
    cue(r,individual(p).id,'pile')
@@ -1958,7 +1964,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
     if((r.deckVersion??0)>=13)r.match=''
     r.phase='lobby';r.players=r.players.filter(q=>!q.away)
     for(const q of r.players){q.hand=[];q.dead=false;delete q.layout;delete q.barking;delete q.tower;delete q.claim;delete q.hipBat;q.cause=null}
-    delete r.stash;delete r.barkSpent;delete r.chain;delete r.known;delete r.cues;delete r.study;delete r.steals
+    delete r.stash;delete r.barkSpent;delete r.chain;forgetPile(r);delete r.cues;delete r.study;delete r.steals
     for(const q of r.players){delete q.outTurn;delete q.placement;delete q.cursed;delete q.curseUntilDraw}
     delete r.exposed;delete r.archaeologyClones;delete r.teams;delete r.retiredBoom;delete r.supply
     delete r.earlierLog
@@ -2014,6 +2020,7 @@ export function view(r:Room,guest:string|null,now:number):View{
  if(j)waiting=j.type==='block'?'Waiting for Nopes…':j.type==='watch'?'Clairvoyance window…':j.type==='claim'?'Defuse reaction…':acting(r,j).name+' is deciding…'
  const up=deck[0]==='up'
  const revealed=r.choices.includes('flip4')||r.exposed?.length?deck.flatMap((k,at)=>faceUp(r,at)?[{at,k}]:[]):undefined
+ const watchedBooms=guest===null?undefined:r.watchedBooms?.[p.id]
  const visibleTop=revealed?.[0]?.at===0?revealed[0].k:undefined
  const possible=deck.filter(k=>k==='boom'||k==='up').length+players.filter(q=>q.id!==p.id&&has(q,'boom')&&!q.hand.some(c=>c.k==='boom'&&c.mark)).length
  const unknown=r.packs.includes('streak')&&r.turn>1&&!has(p,'streak')&&!players.some(q=>q.hand.some(c=>c.k==='boom'&&c.mark))
@@ -2042,6 +2049,7 @@ export function view(r:Room,guest:string|null,now:number):View{
    barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:r.teams&&q.claim?{...q.claim,by:displaySeat(r,q.claim.by)}:q.claim,
    ...(r.teams&&{placement:q.placement}),...((r.teams||r.phase==='end')&&{deaths:person.deaths}),barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
   }),
+  ...(watchedBooms&&{watchedBooms:[...watchedBooms]}),
   ...(pausedWatch&&{pausedWatch}),
   ...(twinsEnabled&&godBoostEnabled(r)&&!p.cursed&&has(p,'god')?{godBoost:true}:{}),
   ...(showTwins?{twinsBoost:twinsTargets(r,p.id,1).length>0,twinsSizes:twinsSizes(r,p.id,3),twinsDiscard:discardOnlyTwins(r,p)}:{}),
