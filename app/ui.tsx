@@ -5,6 +5,7 @@ import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trop
 import {basePath,gameBuild} from '../game/build'
 import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
 import {bindHomeKeyboard} from './home-keyboard'
+import {revealExtraCards} from './room-scroll'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
 import {Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
@@ -242,7 +243,7 @@ export function Share({r}:{r:View}){
  </div>
 }
 type Setup={pending:SwitchDraft[];locked:boolean;saving:boolean;change:(c:SwitchDraft)=>void}
-function Switch({name,hint,on,setup,command,children,eligible=true}:{name:string;hint:ReactNode;on:boolean;setup:Setup;command:Toggle;children?:ReactNode;eligible?:boolean}){
+function Switch({name,hint,on,setup,command,children,eligible=true,row}:{name:string;hint:ReactNode;on:boolean;setup:Setup;command:Toggle;children?:ReactNode;eligible?:boolean;row?:number}){
  const description=useId()
  const wait=pendingToggle(setup.pending,command)
  const related=wait?.action==='extraPuppies'&&command.action==='extraPuppies'&&wait.target!==command.target
@@ -256,11 +257,21 @@ function Switch({name,hint,on,setup,command,children,eligible=true}:{name:string
   setup.change(command.action==='extraPuppies'?{...command,v:next?'on':'off',checked:next}:{...command,checked:next})
  }
  return <button className="switch" role="switch" aria-label={name} aria-checked={checked} aria-disabled={disabled}
-  aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}>
+  aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}
+  style={row===undefined?undefined:css({'--row':row})}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/></button>
 }
 function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;setup:Setup}){
  const enabled=!!r.extraPuppies?.enabled
+ // Only a local open should move this player's lobby. Joining a saved
+ // room and receiving another player's setup changes leave it alone.
+ const reveal=useRef(false)
+ const stop=useRef<(()=>void)|undefined>(undefined)
+ useLayoutEffect(()=>()=>stop.current?.(),[enabled,r.code])
+ const master={...setup,change:(choice:SwitchDraft)=>{
+  reveal.current=!!choice.checked
+  setup.change(choice)
+ }}
  const rows=extraPreview(r.extraPuppies,r.players.length)
  const eligible=rows.filter(row=>row.eligible)
  const all=eligible.every(row=>row.selected)
@@ -269,11 +280,15 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
  const bulk=set(!all,'all')
  const locked=setup.locked||!!pendingToggle(setup.pending,bulk)
  return <>
-  <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} setup={setup} command={set(!enabled)}>
+  <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} setup={master} command={set(!enabled)}>
    <CardImage file="setup/extra-puppies.webp"/>
   </Switch>
-  {enabled&&<details className="more extraSetup" open>
-   <summary>Extra Puppies cards</summary>
+  {enabled&&<details className="more extraSetup" open onToggle={e=>{
+   stop.current?.()
+   if(reveal.current&&e.currentTarget.open)stop.current=revealExtraCards(e.currentTarget)
+   reveal.current=false
+  }}>
+   <summary onClick={()=>{reveal.current=true}}>Extra Puppies cards</summary>
    <div className="extraTools">
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
      <small>Deck · {deck.size} cards ({change>0?'+':''}{change}{r.quick?' before cut':''})</small>
@@ -282,9 +297,9 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
    </div>
    {rows.some(row=>row.preview)&&<small>Twins is a preview. Its selection is saved for later.</small>}
    <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}>
-    {rows.map(({id,eligible,selected,quantity,preview})=>{
+    {rows.map(({id,eligible,selected,quantity,preview},row)=>{
      const card=extraCards[id]
-     return <Switch key={id} name={card.name} on={selected} setup={setup} eligible={eligible}
+     return <Switch key={id} row={row} name={card.name} on={selected} setup={setup} eligible={eligible}
       command={set(!selected,id)} hint={<><b>{eligible?preview?'Preview only':quantity+(quantity===1?' copy':' copies'):'Needs 3+ players'}</b> · {card.desc}</>}>
       <CardArt k={id}/>
      </Switch>

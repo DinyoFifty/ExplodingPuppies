@@ -22,8 +22,9 @@ export function showPress(e:PointerEvent){
   const x=e.clientX-rect.left,y=e.clientY-rect.top
   const radius=Math.hypot(Math.max(x,rect.width-x),Math.max(y,rect.height-y))
   const origin='translate('+(x-button.clientLeft)+'px,'+(y-button.clientTop)+'px) '
-  ripple.animate?.([{transform:origin+'scale(0)',opacity:.64},{transform:origin+'scale('+radius+')',opacity:0}],
-   {duration:360,easing:'ease-out'})
+  ripple.animate?.([{transform:origin+'scale(12)',opacity:1},
+   {transform:origin+'scale('+radius*.58+')',opacity:.84,offset:.32},
+   {transform:origin+'scale('+radius+')',opacity:0}],{duration:400,easing:'ease-out'})
   return
  }
  // The switches and speed controls have their own feedback.

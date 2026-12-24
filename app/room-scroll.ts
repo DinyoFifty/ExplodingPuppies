@@ -1,3 +1,54 @@
+// Reveal the panel, leaving its own list at the first card. Safari scrolls
+// the lobby behind its HUD, other browsers scroll the document.
+export function revealExtraCards(panel:HTMLDetailsElement){
+ const lobby=panel.closest<HTMLElement>('.lobbyScroll')
+ const scroller=lobby?.clientHeight?lobby:document.scrollingElement
+ if(!scroller||!panel.open)return
+ const {top,bottom}=panel.getBoundingClientRect()
+ const height=window.visualViewport?.height??window.innerHeight
+ if(bottom<=height-12)return
+ const hud=panel.closest('main')?.querySelector('.nav')
+ const edge=(hud?.getBoundingClientRect().bottom??0)+8
+ const toggle=panel.previousElementSibling?.getBoundingClientRect().top??top
+ // Reach the bottom when possible. Keep the switch below the HUD if
+ // it fits and avoid following an expanded More settings section.
+ const limit=bottom-toggle<=height-edge-12?toggle:top
+ const start=scroller.scrollTop
+ const end=scroller.scrollHeight-scroller.clientHeight-start
+ const distance=Math.min(end,limit-edge,panel.nextElementSibling?.hasAttribute('open')?bottom+24-height:end)
+ if(distance<=0)return
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
+ if(panel.closest('.calm')||reduced.matches){
+  scroller.scrollTop=start+distance
+  return
+ }
+ const listeners=new AbortController()
+ const options={passive:true,capture:true,signal:listeners.signal}
+ let frame:number,begin:number|undefined
+ function stop(){
+  window.cancelAnimationFrame(frame)
+  listeners.abort()
+ }
+ for(const event of ['pointerdown','touchstart','wheel','keydown','resize','pagehide']){
+  window.addEventListener(event,stop,options)
+ }
+ reduced.addEventListener('change',stop,options)
+ const bounce=Math.min(13,distance*.07)
+ const move=(now:number)=>{
+  begin??=now
+  const elapsed=now-begin
+  // Ease down to the end, lift slightly, then settle within the real
+  // scroll range even when there is no space left for an overshoot.
+  const progress=Math.min(1,elapsed/470)
+  const settle=Math.max(0,Math.min(1,(elapsed-470)/250))
+  scroller.scrollTop=start+distance*(1-(1-progress)**3)-bounce*Math.sin(Math.PI*settle)**2
+  if(settle<1)frame=window.requestAnimationFrame(move)
+  else stop()
+ }
+ frame=window.requestAnimationFrame(move)
+ return stop
+}
+
 // Turn changes keep updating the highlighted seat during a gesture. Read the
 // current seat once on release instead of replaying the turns that went by.
 export function bindPlayerScroll(strip:HTMLElement,center:()=>void){

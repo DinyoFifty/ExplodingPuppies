@@ -5,7 +5,7 @@ import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard} from '../app/home-keyboard.ts'
-import {bindPlayerScroll,preserveRoomScroll} from '../app/room-scroll.ts'
+import {bindPlayerScroll,preserveRoomScroll,revealExtraCards} from '../app/room-scroll.ts'
 
 function env(){
  globalThis.document=Object.assign(new EventTarget(),{hidden:false})
@@ -144,6 +144,57 @@ test('Home settles before native focus and never moves the field during keyboard
  assert.equal(moves.length,3)
  stop()
  assert(!attrs.size)
+})
+test('Extra Puppies reveals the panel once, rebounds in bounds and yields to input',()=>{
+ env()
+ let frame,calm=false
+ const reduced=Object.assign(new EventTarget(),{matches:false})
+ Object.assign(window,{visualViewport:{height:700},matchMedia:()=>reduced,
+  requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame:()=>{frame=undefined}})
+ const page=document.scrollingElement={scrollTop:50,clientHeight:700,scrollHeight:1100}
+ const lobby={scrollTop:200,clientHeight:880,scrollHeight:1500}
+ const main={querySelector:()=>({getBoundingClientRect:()=>({bottom:66})})}
+ const panel={open:true,closest:s=>s==='.lobbyScroll'?lobby:s==='main'?main:calm,
+  previousElementSibling:{getBoundingClientRect:()=>({top:510})},
+  getBoundingClientRect:()=>({top:600,bottom:1030})}
+ revealExtraCards(panel)
+ frame(0);frame(220)
+ assert(lobby.scrollTop>200&&lobby.scrollTop<620)
+ frame(470)
+ assert.equal(lobby.scrollTop,620)
+ frame(595)
+ assert(lobby.scrollTop<620&&lobby.scrollTop>600)
+ frame(720)
+ assert.equal(lobby.scrollTop,620)
+ assert.equal(page.scrollTop,50)
+ assert.equal(frame,undefined)
+ for(const event of ['pointerdown','touchstart','wheel','keydown']){
+  lobby.scrollTop=200
+  revealExtraCards(panel)
+  frame(0);frame(80)
+  window.dispatchEvent(new Event(event))
+  assert.equal(frame,undefined)
+ }
+ // Without Safari's separate lobby scrollport, reveal using the page.
+ lobby.clientHeight=0
+ for(const preference of ['calm','reduced']){
+  page.scrollTop=50
+  calm=preference==='calm'
+  reduced.matches=!calm
+  revealExtraCards(panel)
+  assert.equal(frame,undefined)
+  assert.equal(page.scrollTop,400)
+ }
+ page.scrollTop=50
+ reduced.matches=false
+ panel.open=false
+ revealExtraCards(panel)
+ assert.equal(frame,undefined)
+ panel.open=true
+ panel.getBoundingClientRect=()=>({top:230,bottom:670})
+ revealExtraCards(panel)
+ assert.equal(frame,undefined)
+ assert.equal(page.scrollTop,50)
 })
 test('The player row yields through a native pan and follows only the latest turn on release',t=>{
  env()

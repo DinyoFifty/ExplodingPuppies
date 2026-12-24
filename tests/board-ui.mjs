@@ -646,6 +646,7 @@ test('Extra Puppies includes all seven cards in the guide and enables Twins at t
  r.extraPuppies={enabled:true,excluded:[]}
  const on=lobby(r)
  assert(on.indexOf('Extra Puppies')<on.indexOf('Exclude All')&&on.indexOf('Exclude All')<on.indexOf('Reverse 2x'))
+ assert.deepEqual([...on.matchAll(/--row:(\d+)/g)].map(m=>Number(m[1])),Object.keys(extraCards).map((_,i)=>i))
  assert.match(on,/7 of 7 selected/)
  assert.match(on,/aria-label="Twins" aria-checked="true" aria-disabled="false"[^>]*>.*?cards\/twins\.webp.*?<b>1 copy<\/b>/s)
  assert.doesNotMatch(on,/Preview only|Twins is a preview/)
