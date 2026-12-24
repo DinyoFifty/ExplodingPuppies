@@ -3,6 +3,7 @@
 import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
+import {Presets} from './presets'
 import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
 import {bindHomeKeyboard} from './home-keyboard'
 import {revealExtraCards} from './room-scroll'
@@ -458,6 +459,7 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
   </div>
   <div className="paper rules" aria-busy={savingSetup}>
    <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/><span aria-live="polite">{deck.size} cards</span></button></div>
+   {host&&<Presets r={r} send={send} locked={locked||drafts.length>0}/>}
    <div className="tag">Zombie Puppies · Base deck</div>
    <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} setup={setup} command={{action:'revive'}}><CardArt k="zombie"/></Switch>
    <div className="tag">Expansions</div>

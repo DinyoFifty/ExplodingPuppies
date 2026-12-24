@@ -22,6 +22,8 @@ Saved rooms show the last known time left before expiry. Activity can extend tha
 
 ## Table settings
 
+In **Saved setups**, the host can name and save up to ten configurations on this browser. Apply a setup to change deck options, rules and the Nope timer together. Player seats and the first player stay with the room. The game recalculates card counts for the current group.
+
 The number of copies in the deck depends on the player count. With all standard packs, Zombie rules and Curse on and Extra Puppies off, the totals from two through ten seats are 45, 63, 85, 103, 123, 143, 163, 183 and 203. Four and five seats share the same card types and five Nopes. The four-seat deal has four Zombie Defuses. Each player starts with eight cards. Set aside six more when Tower of Power is in play. Quick game cuts the remaining safe pile before hazards go in. Existing deals keep their original counts.
 
 The risk meter starts off. The host can use the minus and plus buttons in the header at any point during play, even after elimination. The three bars show Normal (2.1 seconds per bot move), Fast (1.4 seconds) and Ultra (0.1 seconds). The speed stays set after a revival. Faster bots never shorten human decision timers. You can queue a NOW card at any speed.

@@ -1579,3 +1579,10 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
  .faceUpStrip .cardArt{width:30px}
  .faceUpStrip strong{font-size:.82rem}
 }
+
+.presets .row{gap:6px;margin-top:8px}
+.presets .row strong{flex:1;overflow-wrap:anywhere}
+.presets .manual{min-width:0;padding:8px;font-size:1rem}
+.presets .row button{min-height:44px;min-width:42px}
+.presets .row button:disabled{opacity:.66}
+.presets small{overflow-wrap:anywhere}

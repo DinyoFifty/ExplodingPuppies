@@ -375,7 +375,26 @@ export type Recent=Review&{match:string;finished:number;mine?:Rating;ratings:Rat
 export type RoundSummary=Pick<Recent,'match'|'finished'|'people'|'size'|'revive'>&{placement?:number;won?:boolean;summaryOnly?:boolean}
 export type Stats={history?:RoundSummary[];recent?:Recent[];games:number; wins:number; draws:number; saves:number; tricks:number; deaths:number}
 export type SavedRoom={expiresAt?:number;leaseEpoch?:number;sleeping?:boolean}&Pick<Table,'code'|'phase'|'turn'|'round'|'pausedAt'>&{name:string;dog:number;total:number;invite?:boolean}
-export type Command={teamSize?:number;boost?:boolean;plusIds?:string[];sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}
+// Table settings only. A preset cannot specify seats, card counts or player preferences.
+export type SetupPreset=Pick<Table,'packs'|'revive'|'quick'|'combos'|'full'|'meter'|'reaction'>&{
+ curse:boolean;untimed:boolean;extraPuppies:ExtraPuppies
+}
+export function presetFor(r:SetupPreset|Table):SetupPreset{
+ const {revive,quick,combos,full,meter,reaction}=r
+ return {revive,quick,combos,full,meter,reaction,curse:!!r.curse,untimed:!!r.untimed,
+  packs:packList.filter(k=>r.packs.includes(k)),
+  extraPuppies:{enabled:!!r.extraPuppies?.enabled,excluded:extraIds.filter(k=>r.extraPuppies?.excluded.includes(k))}}
+}
+export function parsePreset(value:unknown){
+ if(!value||typeof value!=='object')return
+ const p=value as SetupPreset
+ if(!Array.isArray(p.packs)||!p.packs.includes('zombie')||p.packs.length>packList.length||
+    new Set(p.packs).size!==p.packs.length||!p.packs.every(k=>packList.includes(k))||
+    ![6,10,15,120].includes(p.reaction)||!p.extraPuppies||!validExtras(p.extraPuppies)||
+    ![p.revive,p.quick,p.combos,p.full,p.meter,p.curse,p.untimed].every(x=>typeof x==='boolean'))return
+ return presetFor(p)
+}
+export type Command={preset?:SetupPreset;teamSize?:number;boost?:boolean;plusIds?:string[];sync?:boolean;layoutVersion?:number;revision?:number;reclaim?:boolean;resumeToken?:string;resumeEpoch?:number;version?:number;actionSeq?:number;tabId?:string;leaseEpoch?:number;visibilitySeq?:number;botTier?:number;layout?:string[];rating?:Rating|null;action:string; name?:string; dog?:number; target?:string; pack?:Pack; slots?:number[]; order?:number[]; v?:string; window?:number; step?:number; code?:string; prefs?:Reactions; cardId?:string; plusId?:string; match?:string; queuedShuffle?:string}
 // Show and play the same stack. God Dog goes back to the mat. When a
 // regular dog and a Feral Dog both match, put the named dog under Clone.
 export function stackOrder(hand:Item[],slots:number[],top?:Key|null,allowGod=false){

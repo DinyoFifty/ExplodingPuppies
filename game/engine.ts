@@ -6,7 +6,7 @@ import {limitName,cleanName,validAvatar} from './profile.ts'
 import {cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
 import {faceUp,flip,reorder,putAt,takeAt,recoverable,removeDiscard} from './pile.ts'
 import {arrange,hazard,known,placement,remap,remember,threatens,type Memory} from './memory.ts'
-import {boostCount,godBoostEnabled,protectedCards,quickCutSize,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
+import {parsePreset,boostCount,godBoostEnabled,protectedCards,quickCutSize,extraPreview,enhancedCard,plusEffects,roomSchema,paletteFor,packList,counts,requestCards,botPaces,botPace,stepSpeed,canChangeSpeed,deckVersion,capacity,turnMs,revealMs,pups,title,match,specialPair,label,stackOrder,readReactions,targetKind,validTarget,towerSize,isQueuedAction,handSlots,type NowKind} from './model.ts'
 import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactions,ReactionType} from './model.ts'
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 // One ordered queue for the table. The owner is an entity, an explicit
@@ -1856,6 +1856,13 @@ export function apply(r:Room,guest:string,c:Command,now:number){
      const names=['Waffles','Nacho','Maple','Pickles','Bingo','Pepper','Bean','Scout','Mochi','Moose','Winston','Duke']
      const name=pick(names.filter(s=>!r.players.some(q=>q.name.toLowerCase()===s.toLowerCase())))
      join(r,'bot-'+id(),{action:'bot',name,dog:available.length?pick(available):rand(pups.length)},true);break
+    }
+    case 'preset':{
+     check(c.step===r.step,'The table changed. Try again.')
+     const preset=parsePreset(c.preset)
+     check(preset,'Invalid game setup.')
+     Object.assign(r,preset)
+     break
     }
     case 'pack':{
      const k=c.pack;check(k&&k!=='zombie'&&packList.includes(k),'Unknown pack.')

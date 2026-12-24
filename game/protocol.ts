@@ -17,7 +17,7 @@ const reactions=z.object({
 })
 const schema=z.object({
  action:z.enum(['getPreferences','savePreferences','profile','saveProfile','stats','rate','report','saved','create','join','rejoin','view','spectate','disconnect','pups','leave','forget','save',
-  'pause','resume','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
+  'pause','resume','preset','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
   'botSpeed','arrange','preview','shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','play','choose','draw','blind','bark']),
  playerId:text,token:text,code:text,tabId:identifier,
  sync:z.optional(z.boolean()),layoutVersion:counter,revision:counter,
@@ -32,6 +32,7 @@ const schema=z.object({
  order:z.optional(z.array(number).check(z.maxLength(twinsEnabled?8:6))),
  layout:z.optional(z.array(short).check(z.maxLength(320))),
  rating:z.nullish(z.object({card:short,tag:short})),
+ preset:z.optional(z.unknown()),
  prefs:z.optional(reactions),
  settings:z.optional(z.strictObject({reactions,sorted:z.boolean(),tips:z.boolean(),motion:z.boolean()}))
 })

@@ -117,3 +117,26 @@ test('only matching dogs accept Feral Dog, Clone and wildcard limits apply',()=>
  assert(match(['see','see','clone'],true));assert(!match(['nope','god'],true))
  assert(!match(['attack','attack'],false));assert(!match(['clone','clone'],true))
 })
+
+test('Only a host may apply a complete preset to a current lobby in one move',async()=>{
+ const {presetFor}=await import('../game/model.ts')
+ const r=createRoom('ABCDEFG','P0',{name:'Luna'},++t)
+ apply(r,'P1',{action:'join',name:'Max'},++t)
+ const first=r.first,step=r.step
+ const preset={...presetFor(r),packs:['zombie'],quick:true,extraPuppies:{enabled:true,excluded:['flip4']},reaction:6}
+ const use=(actor,setup=preset,at=step)=>apply(r,actor,{action:'preset',preset:setup,step:at},++t)
+ const before=structuredClone(r)
+ assert.throws(()=>use('P1'),/host/)
+ assert.throws(()=>use('P0',preset,step-1),/changed/)
+ for(const bad of [{packs:[]},{packs:['zombie','zombie']},{reaction:0},{quick:1},{extraPuppies:{enabled:true,excluded:['fake']}}])
+  assert.throws(()=>use('P0',{...preset,...bad}),/Invalid/)
+ assert.deepEqual(r,before)
+ use('P0',{...preset,host:'other',first:'other',round:99})
+ assert.equal(r.step,step+1)
+ assert.equal(r.first,first)
+ assert.equal(r.host,first)
+ assert.deepEqual(presetFor(view(r,'P1',t)),preset)
+ apply(r,'P0',{action:'start'},++t)
+ assert(!r.choices.includes('twins'))
+ assert.throws(()=>use('P0',preset,r.step))
+})
