@@ -100,7 +100,7 @@ Teams cannot expand. After a team forms, it keeps any Twins it draws or receives
 
 ### Playing as a team
 
-As soon as two living sides remain, move every Twins in the draw pile to discard. This applies even if both sides are solo. Keep any Twins already in hand. If a player later puts a Twins back into the pile while two sides remain, discard it instead.
+When two living sides remain, keep Twins in the draw pile if a Zombie Defuse can bring someone back. This includes Twins returned by Grave Robber, Garbage Collection or Potluck. A revival can make a merger possible again. If revivals are off or have ended, move every Twins in the draw pile to discard, including later returns. Leave held copies in hand.
 
 In Zombie mode, once a Twins team has formed and only two sides are alive, revivals end for the round. Each team counts as one side. Zombie Defuses work as regular Defuses. Automatically discard Feed the Dead NOW, Grave Robber and Attack of the Dead from all hands, including eliminated players’ hands. If nobody is dead, also move every copy in the draw pile straight to discard. Discard later copies when drawn or received. They stay out of refills and Amateur Archaeology. Other NOW cards and Nopes still work.
 

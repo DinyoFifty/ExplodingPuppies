@@ -564,7 +564,7 @@ test('With nobody dead, dead-only actions are disabled and Zombie saves go strai
  }
 })
 
-test('Two living sides immediately retire pile Twins without touching held cards or revealed faces',()=>{
+test('Two solo survivors keep pile Twins while revival is possible and retire them otherwise',()=>{
  for(const revive of [true,false]){
   const {r,act,id,take,give,show,reload}=game(9,revive)
   give(8,'twins')
@@ -574,12 +574,12 @@ test('Two living sides immediately retire pile Twins without touching held cards
   r.exposed=[7,8,10]
   for(let i=0;i<6;i++)act(i,'draw')
   assert.equal(r.deck.filter(k=>k==='twins').length,2)
-  const remaining=r.deck.slice(1).filter(k=>k!=='twins')
+  const remaining=r.deck.slice(1).filter(k=>revive||k!=='twins')
   act(6,'draw')
   assert.equal(r.active,id(7))
   assert.deepEqual(r.deck,remaining)
-  assert.deepEqual(r.exposed,[0,1])
-  assert.equal(r.discard.filter(k=>k==='twins').length,2)
+  assert.deepEqual(r.exposed,revive?[0,1,3]:[0,1])
+  assert.equal(r.discard.filter(k=>k==='twins').length,revive?0:2)
   assert.equal(show(8).hand[0].id,held)
   assert.equal(show(8).revivalsOver,undefined)
   reload()
@@ -595,4 +595,51 @@ test('A boosted merger retires the remaining pile Twins even outside Zombie mode
  assert(!r.deck.includes('twins'))
  assert.equal(r.discard.filter(k=>k==='twins').length,2)
  reload()
+})
+
+test('A three-player Zombie game preserves Twins through death and revival for either holder',()=>{
+ for(const holder of [0,2]){
+  const {r,act,give,take,id,show,choose,play,reload,reject}=game(3)
+  give(holder,'twins')
+  give(1,'zombie')
+  const cardId=show(holder).hand[0].id
+  r.deck.unshift(take('boom'),take('boom'),take('see'))
+  act(0,'draw')
+  reload()
+  assert.equal(show(holder).hand[0].id,cardId)
+  assert.equal(show(holder).legal[0],false)
+  reject(()=>play(holder,[0],id(1)))
+  act(1,'draw')
+  choose(1,'0-zombie')
+  assert.equal(show(1).prompt.kind,'revive')
+  choose(1,id(0))
+  choose(1,'1')
+  choose(1,'1')
+  if(!holder)act(2,'draw')
+  reload()
+  assert.equal(show(holder).hand[0].id,cardId)
+  assert.equal(show(holder).twinsDiscard,false)
+  assert.equal(show(holder).legal[0],true)
+  play(holder,[0],id(1))
+  assert.deepEqual(r.teams[0].members,[id(holder),id(1)])
+  assert.equal(show(holder).revivalsOver,true)
+  reload()
+ }
+})
+
+test('Grave Robber, Potluck and Garbage Collection can put Twins back before a solo revival',()=>{
+ for(const k of ['grave','potluck','garbage']){
+  const {r,act,give,take,choose,play,reload}=game(3,true,true)
+  const holder=k==='grave'?0:2
+  give(holder,'twins')
+  give(1,k)
+  r.deck.unshift(take('boom'))
+  act(0,'draw')
+  play(1)
+  choose(holder,'0')
+  assert(r.deck.includes('twins'))
+  assert(!r.discard.includes('twins'))
+  if(k==='potluck')assert.equal(r.deck[0],'twins')
+  reload()
+ }
 })

@@ -241,9 +241,11 @@ function lastWords(r:Room,p:Seat,k:Key){
  return ['The deck won this argument.','One sniff too many.','Left a very small crater.',
   'The mail carrier has an alibi.','Asked for one last shuffle.','So close to walkies.'][(r.turn+p.dog+r.round)%6]
 }
+// A solo Zombie game can return to three living players after a save.
+const retirePileTwins=(r:Room)=>live(r).length===2&&!canRevive(r)
 // Elimination and a successful merger can each leave two living sides.
 function lastTwoSides(r:Room){
- if(live(r).length!==2)return
+ if(!retirePileTwins(r))return
  const closed=finalTwins(r),clearPile=closed&&!dead(r).length
  // Preserve face-up positions. Reveal neither the original order nor hidden
  // removal positions through the discard pile or a bot's private memory.
@@ -1218,7 +1220,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
   slots.sort((a,b)=>b-a).forEach(i=>p.hand.splice(i,1))
   for(const c of chosen){
     if(q){transfer(r,p,q,c.k,j.k==='feed'?'feed':'favor');continue}
-    if(c.k==='twins'&&live(r).length===2){
+    if(c.k==='twins'&&retirePileTwins(r)){
      discard(r,c.k)
      log(r,'Twins was automatically discarded instead of returning to the pile.',c.k)
      continue
