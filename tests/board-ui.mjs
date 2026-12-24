@@ -15,6 +15,14 @@ const table={phase:'play',host:'me',me:'me',match:'fixture',active:'a',first:'me
  packs:packList,revive:true,balanced:true,hand:[],steals:[],log:[],direction:1,debt:1,untimed:true,turn:6,pile:20,discard:3,top:'skip',godFree:true}
 const board=props=>render(Board,{r:{...table,...props}})
 
+test('The pile edges track public counts even as a card returns to the deck',()=>{
+ for(const [pile,discard,drawDepth,discardDepth] of [[21,0,3,0],[6,5,2,1],[1,21,0,3],[2,20,1,2],[0,22,0,3]]){
+  const html=board({pile,discard,top:discard?'skip':undefined})
+  assert(html.includes('data-spot="pile" data-depth="'+drawDepth+'"'))
+  assert(html.includes('data-spot="discard" data-depth="'+discardDepth+'"'))
+ }
+})
+
 test('Round results associate each player with the played, saves and wins columns',()=>{
  const players=[human,...bots].map((p,i)=>({...p,played:i+3,saves:i,wins:i+1}))
  const html=render(Winner,{r:{...table,players,phase:'end',winner:'b',round:3}})

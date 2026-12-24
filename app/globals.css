@@ -302,7 +302,12 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .felt{display:flex;justify-content:center;align-items:center;gap:clamp(40px,6vw,100px);padding:clamp(23px,4vh,45px) 5px}
 .piles{display:flex;gap:clamp(20px,3.2vw,44px)}
 .stack{width:clamp(110px,15.8vh,160px);text-align:center}.pile{width:100%;display:block;position:relative}
-.topdeck{transform:rotate(-4deg);border-radius:6% / 4.3%;box-shadow:-1px 4px #fbefdb,-2px 6px var(--ink),-3px 9px #fbefdb,-4px 12px var(--ink)}
+.topdeck{transform:rotate(-4deg)}
+.pile{border-radius:6% / 4.3%;--edge:-1px 4px #fbefdb,-2px 6px var(--ink);--middle:-2px 7px #fbefdb,-3px 9px var(--ink)}
+.pile[data-depth="1"]{box-shadow:var(--edge)}
+.pile[data-depth="2"]{box-shadow:var(--edge),var(--middle)}
+.pile[data-depth="3"]{box-shadow:var(--edge),var(--middle),-3px 10px #fbefdb,-4px 12px var(--ink)}
+.pile:not([data-depth="0"]) :is(.back,.face){box-shadow:0 2px var(--ink)}
 @media(hover:hover) and (pointer:fine){.topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}}
 .discarded{transform:translateZ(0) rotate(4deg);transition:none}
 .empty{align-items:center;justify-content:center;flex-direction:column;gap:10px;border:2px dashed #ffffff57;background:#07263940;color:#c2e2df9e;box-shadow:none}

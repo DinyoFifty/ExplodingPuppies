@@ -915,6 +915,8 @@ export function Board({sound,toggle,speedPending,...table}:BoardProps){
  </>
 }
 
+// Change only the painted edges. Card size and draw/discard hit areas stay fixed.
+const pileDepth=(n:number)=>n>20?3:n>5?2:n>1?1:0
 function visibleTop(r:View){
  return r.up?'up':r.revealed?.find(x=>x.at===0)?.k
 }
@@ -998,11 +1000,11 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
   <div className="felt">
     <div className="piles">
     <div className="stack">
-    <button data-spot="pile" disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,r.revive)+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></button>
+    <button data-spot="pile" data-depth={pileDepth(r.pile)} disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,r.revive)+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></button>
     <div className="pilecount"><span>Draw pile</span><b>{r.pile}</b></div>
     </div>
     <div className="stack">
-    <button data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} ultra={r.botTier===3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
+    <button data-spot="discard" data-depth={pileDepth(r.discard)} className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} ultra={r.botTier===3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
     <div className="pilecount"><span>Discard</span><b>{r.discard}</b></div>
     </div>
     </div>
