@@ -62,3 +62,12 @@ test('The initial server render never flashes the default form before identity h
  assert.match(initial,/Shuffling/)
  assert.doesNotMatch(initial,/Enter your name|Corgi|Return to lobby|My stats/)
 })
+
+test('A starred pup supersedes the last pick without making either button submit the form',t=>{
+ globalThis.localStorage={getItem:k=>({'ep.guest':'test','ep.favoritePup.test':'0'})[k]}
+ t.after(()=>{delete globalThis.localStorage})
+ const html=render(Landing,{saved:[],name0:'Luna',dog0:1,initial:''})
+ assert.match(html,/aria-label="Favorite pup" aria-pressed="true"/)
+ assert.match(html,/>Corgi<.*aria-label="Random pup"/s)
+ assert.equal(html.match(/type="submit"/g).length,1)
+})

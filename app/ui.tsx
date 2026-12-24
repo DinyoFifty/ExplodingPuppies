@@ -12,7 +12,8 @@ import {QRCodeSVG} from 'qrcode.react'
 import {QrCode,Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,type SavedRoom} from '../game/model'
-import {limitName,type ProfileFields} from '../game/profile'
+import {read,save} from './identity'
+import {limitName,validAvatar,type ProfileFields} from '../game/profile'
 import {pups,colors,packs,capacity,type View,type Pack,type Key,type Stats,type Command,label,explain} from '../game/model'
 export type Act=(c:Command)=>Promise<boolean|undefined>
 export const css=(o:Record<string,unknown>)=>o as CSS
@@ -142,8 +143,13 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
    <div>{saved.slice(1).map(row)}</div></details>}
  </div>
 }
-export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit}:{edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean;seated?:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
- const [name,setName]=useState(name0),[chosen,setChosen]=useState(dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
+export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,retry,edit,preview}:{preview?:(breed:string)=>void;edit:(change:Partial<ProfileFields>)=>void;taken:(code:string,ctl:AbortController)=>Promise<{taken:number[];playing:boolean;seated?:boolean}>;send:Act;error:string;busy:boolean;initial:string;name0:string;dog0:number;back:()=>void;saved:SavedRoom[];retry?:()=>void}){
+ const [favoriteKey]=useState(()=>'favoritePup.'+read('guest'))
+ const [favorite,star]=useState(()=>{
+  const value=read(favoriteKey)
+  return value&&validAvatar(Number(value))?Number(value):null
+ })
+ const [name,setName]=useState(name0),[chosen,setChosen]=useState(favorite??dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
  const [warn,setWarn]=useState<'name'|'code'|''>('')
  const warning=warn==='name'?'Enter a name or roll the dice.':warn==='code'?'Enter the 7-character room code. Codes skip I, O, 0 and 1.':error
  const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean;seated?:boolean}>()
@@ -170,6 +176,19 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   }).catch(()=>{if(!ctl.signal.aborted)setAvailability(undefined)})
   return()=>ctl.abort()
  },[join,code])
+ function pick(i:number){setChosen(i);edit({avatarId:i})}
+ function randomPup(){
+  const choices=pups.map((_,i)=>i).filter(i=>i!==dog&&!used.includes(i))
+  if(!choices.length)return
+  const i=choices[Math.floor(Math.random()*choices.length)]
+  pick(i)
+  preview?.(pups[i])
+ }
+ function pin(){
+  const next=favorite===dog?null:dog
+  star(next)
+  save(favoriteKey,next===null?'':String(next))
+ }
  function nextPup(by:number){
   for(let n=1;n<pups.length;n++){
    const i=(dog+n*by+pups.length)%pups.length
@@ -180,7 +199,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  function cycleButton(by:number){
   const i=nextPup(by)
   return <button className="circle" type="button" disabled={full||i===dog} data-menu-sound={pups[i]}
-   onClick={()=>{setChosen(i);edit({avatarId:i})}} aria-label={by<0?'Previous pup':'Next pup'}>
+   onClick={()=>pick(i)} aria-label={by<0?'Previous pup':'Next pup'}>
    {by<0?<ChevronLeft/>:<ChevronRight/>}
   </button>
  }
@@ -212,7 +231,12 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
     <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog} portrait/></div>
     {cycleButton(1)}
    </div>
-   <div className="breedName" aria-live="polite">{full?'Room full':pups[dog]}</div>
+   <div className="breedName">
+    <button type="button" title="Favorite pup" aria-label="Favorite pup" aria-pressed={dog===favorite} disabled={full} onClick={pin}>
+     <Star fill={dog===favorite?'var(--gold)':'none'}/></button>
+    <span aria-live="polite">{full?'Room full':pups[dog]}</span>
+    <button type="button" data-cue="pup" title="Random pup" aria-label="Random pup" disabled={full||used.length>=pups.length-1} onClick={randomPup}><Dices/></button>
+   </div>
    {join&&used.length>0&&!full&&<small className="fine">Taken pups are skipped.</small>}
    <label htmlFor="name">Nickname</label>
    <div className="inbox">

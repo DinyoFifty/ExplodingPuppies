@@ -92,7 +92,12 @@ section.lobby .wins svg{color:var(--gold)}
  to{transform:none}
 }
 .portrait{width:clamp(124px,17vh,158px);aspect-ratio:1;background:repeating-conic-gradient(#fff3 0 10deg,transparent 10deg 20deg),var(--tone);border:var(--stroke);border-radius:50%;display:grid;place-items:center;animation:pupIn .44s ease-out}
-.breedName{text-align:center;font:1.15rem/1.1 var(--display);color:var(--teal)}
+.breedName{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;max-width:285px;margin:auto;text-align:center;font:1.15rem/1.1 var(--display);color:var(--teal)}
+.breedName span{overflow-wrap:anywhere}
+.breedName button{height:44px;border-radius:50%;color:var(--teal)}
+.breedName button[aria-pressed=true]{color:var(--ink)}
+.breedName button:disabled{opacity:.4}
+.breedName svg{width:22px}
 .portrait .pup{width:105%;filter:drop-shadow(0 4px 0 #00101e66);transform:rotate(-5deg)}
 .portrait .corgi{background-image:url(./corgi.webp?inline);background-size:contain}
 .circle{width:46px;height:46px;flex:none;background:#fffaf0;border:var(--stroke);box-shadow:0 3px 0 var(--ink);border-radius:50%}.circle svg{stroke-width:3.3}.circle.little{width:35px;height:35px;border-width:2px;box-shadow:0 2px var(--ink)}.little svg{width:19px}
@@ -967,7 +972,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
  .entry .picker{grid-row:2/4;width:100%;gap:2px;margin:5px 0}
  .entry .picker .circle{width:38px;height:40px}
  .entry .portrait{width:clamp(56px,10vw,87px)}
- .entry .breedName{grid-row:4;font-size:1rem}
+ .entry .breedName{grid-row:4;grid-template-columns:36px minmax(0,1fr) 36px;font-size:clamp(.9rem,2.45vw,1rem)}
  .entry :is(.inbox,label,.big,.warning,.fine){grid-column:2}
  .entry .inbox input{padding:7px;font-size:1rem}
  .entry .inbox{min-height:44px}

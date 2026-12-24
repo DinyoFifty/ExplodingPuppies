@@ -1,5 +1,7 @@
 # Playing with friends
 
+Tap the star beside a breed to make it your favorite on this browser. Tap again to clear it. The dice beside the breed pick a different available pup without replacing your favorite.
+
 On supported devices, **Keep screen awake** starts on. Switch it off in Home settings to save battery. It only requests a wake lock while you have an active game on screen. Your browser or power settings can still let the screen sleep.
 
 Choose **QR** next to the lobby code or tap the room code in the header. Friends can scan the invite with their phone camera. Your browser creates the code locally using only the public invite link.
