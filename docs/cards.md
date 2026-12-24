@@ -119,7 +119,9 @@ video. Leaving the viewport or hiding the tab releases the player.
 
 When consecutive discards show the same artwork, the top card keeps
 playing from its current frame. Each play still has its own flight and
-history entry. A different print, such as See the Future 5× after 3×,
+history entry. When a curse hides or restores a hand, only the matching
+public discard can keep its player through the board reset. This stays
+scoped to the same viewer and match. A different print, such as See the Future 5× after 3×,
 starts its own scene.
 
 Each loop runs through its last moving frame. For the silent, single-chunk

@@ -272,7 +272,27 @@ function start(p:Print){
  }).catch(failed)
 }
 
-export function watchPrint(node:HTMLElement,file:string){
+type Attach=(node:HTMLElement)=>()=>void
+export type DiscardSlot={take?:(file:string,node:HTMLElement)=>ReturnType<Attach>|undefined}
+
+// Changing blind status remounts the board. Give the replacement public
+// pile one synchronous commit to claim the same print before cleanup.
+export function holdDiscard(slot:DiscardSlot,file:string,attach:Attach,dispose:()=>void){
+ let claimed=false
+ const take:DiscardSlot['take']=(next,node)=>{
+  if(next!==file||slot.take!==take)return
+  slot.take=undefined
+  claimed=true
+  return attach(node)
+ }
+ slot.take=take
+ queueMicrotask(()=>{
+  if(slot.take===take)slot.take=undefined
+  if(!claimed)dispose()
+ })
+}
+
+export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
  const path=motionPath(file),url=path&&films[path]
  if(!url||!reduced||!window.IntersectionObserver)return
  // Deal copies fade away in 120–300 ms. Use the opening only, since the
@@ -307,10 +327,9 @@ export function watchPrint(node:HTMLElement,file:string){
   else if(!node.closest('details:not([open])')||node.closest('summary'))opening(p)
  }
  observer.observe(node)
- return ()=>{
-  observer?.unobserve(node)
+ const dispose=()=>{
   release(p)
-  prints.delete(node)
+  prints.delete(p.node)
   if(prints.size)return schedule()
   stop()
   autoplayBlocked=false
@@ -322,4 +341,19 @@ export function watchPrint(node:HTMLElement,file:string){
   window.removeEventListener('pagehide',stop)
   window.removeEventListener('pageshow',schedule)
  }
+ function disconnect():void{
+  observer?.unobserve(p.node)
+  if(!slot||!players.has(p)||blocked())return dispose()
+  holdDiscard(slot,file,next=>{
+   prints.delete(p.node)
+   const arrival=next.closest<HTMLElement>('.arrive')
+   if(arrival)arrival.style.animation='none'
+   for(const media of p.node.querySelectorAll('.motionStart,.cardMotion'))next.appendChild(media)
+   p.node=next
+   prints.set(next,p)
+   observer?.observe(next)
+   return disconnect
+  },dispose)
+ }
+ return disconnect
 }

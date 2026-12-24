@@ -3,6 +3,7 @@
 import {lazy,Suspense,createContext,useCallback,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {Info,X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
+import type {DiscardSlot} from './card-motion'
 import {ActionButton} from './pending'
 import {Achievements} from './achievements'
 import {Scoreboard} from './scoreboard'
@@ -591,8 +592,9 @@ function printPreview(file:string){
  return previews.get(file)
 }
 type FutureArt=Record<string,unknown>
-const ArtContext=createContext<{revive:boolean;edition:number;futureArt?:FutureArt;preview?:boolean;motion?:boolean}>({revive:true,edition:0})
-export function CardSet({match='',revive=true,futureArt,active=false,motion=true,children}:{match?:string;revive?:boolean;futureArt?:FutureArt;active?:boolean;motion?:boolean;children:ReactNode}){
+const ArtContext=createContext<{revive:boolean;edition:number;futureArt?:FutureArt;preview?:boolean;motion?:boolean;discard?:DiscardSlot}>({revive:true,edition:0})
+export function CardSet({match='',viewer,revive=true,futureArt,active=false,motion=true,children}:{match?:string;viewer?:string;revive?:boolean;futureArt?:FutureArt;active?:boolean;motion?:boolean;children:ReactNode}){
+ const discard=useMemo<DiscardSlot|undefined>(()=>match&&viewer?{}:undefined,[match,viewer])
  // Keep only the small shared sheet decoded for the life of the room.
  // The normal full-size images and their retry path work independently.
  const [ready,setReady]=useState(false)
@@ -611,7 +613,7 @@ export function CardSet({match='',revive=true,futureArt,active=false,motion=true
   image.src=sheet
   return()=>{live=false;image.onload=image.onerror=null}
  },[active])
- const value=useMemo(()=>({revive,edition:explosionEdition(match),futureArt,preview:active&&ready,motion}),[revive,match,futureArt,active,ready,motion])
+ const value=useMemo(()=>({revive,edition:explosionEdition(match),futureArt,preview:active&&ready,motion,discard}),[revive,match,futureArt,active,ready,motion,discard])
  return <ArtContext.Provider value={value}>{children}</ArtContext.Provider>
 }
 export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:number}){
@@ -620,16 +622,19 @@ export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:numbe
  return <CardImage key={file} file={file}/>
 }
 function CardImage({file,back}:{file:string;back?:BackKind}){
- const {futureArt,preview,motion}=useContext(ArtContext)
+ const {futureArt,preview,motion,discard}=useContext(ArtContext)
  const extra=file==='setup/extra-puppies.webp'
  const animate=useCallback((node:HTMLSpanElement|null)=>{
   if(!motion||!node||file===backArt.deck||extra)return
+  const slot=discard&&node.closest('.discarded')?discard:undefined
+  const retained=slot?.take?.(file,node)
+  if(retained)return retained
   let mounted=true,stop:(()=>void)|undefined
   void import('./card-motion').then(({watchPrint})=>{
-   if(mounted)stop=watchPrint(node,file)
+   if(mounted)stop=watchPrint(node,file,slot)
   }).catch(()=>{/* Static prints also work offline or after a new deployment. */})
   return ()=>{mounted=false;stop?.()}
- },[file,motion,extra])
+ },[file,motion,extra,discard])
  const [attempt,setAttempt]=useState(0)
  useEffect(()=>{
   if(attempt<2)return

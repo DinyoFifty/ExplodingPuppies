@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
-import {motionPath,visiblePrints} from '../app/card-motion.ts'
+import {holdDiscard,motionPath,visiblePrints} from '../app/card-motion.ts'
 import {extendedClip,loopStarts} from '../app/clip-loop.ts'
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
@@ -157,6 +157,31 @@ test('Every animated print has a compact WebP opening, with just one blind back'
   total+=bytes.length
  }
  assert(total<320000)
+})
+
+test('A blind hand reset keeps only a matching public discard in the same commit and seat',async()=>{
+ const slot={},otherSeat={},pile={},attached=[]
+ let released=0
+ const dispose=()=>{released++}
+ const attach=node=>{attached.push(node);return dispose}
+ const curse=faceArt('curse')
+ holdDiscard(slot,curse,attach,dispose)
+ const take=slot.take
+ assert.equal(otherSeat.take?.(curse,pile),undefined)
+ assert.equal(take(faceArt('skip'),pile),undefined)
+ assert.equal(take(curse,pile),dispose)
+ assert.equal(take(curse,pile),undefined)
+ await Promise.resolve()
+ assert.deepEqual(attached,[pile])
+ assert.equal(released,0)
+ // A new print or a closed board must free the old decoder.
+ holdDiscard(slot,curse,attach,dispose)
+ const stale=slot.take
+ assert.equal(stale(faceArt('favor'),pile),undefined)
+ await Promise.resolve()
+ assert.equal(slot.take,undefined)
+ assert.equal(stale(curse,pile),undefined)
+ assert.equal(released,1)
 })
 
 test('Scroll and open prompts keep every intersecting card active, including duplicates',()=>{
