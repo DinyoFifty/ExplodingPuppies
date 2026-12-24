@@ -98,6 +98,17 @@ section.lobby .wins svg{color:var(--gold)}
 .breedName button[aria-pressed=true]{color:var(--ink)}
 .breedName button:disabled{opacity:.4}
 .breedName svg{width:22px}
+.breedName button[aria-pressed]{position:relative}
+.breedName :is(.pinInk,.pinSpark){position:absolute;pointer-events:none;fill:var(--gold)}
+.pinInk{animation:pinInk .22s ease-out}
+.breedName .pinSpark{width:10px;height:10px;opacity:0;animation:pinSpark .36s ease-out}
+.pinSpark:last-child{--x:-14px;animation-delay:45ms}
+@keyframes pinInk{from{clip-path:inset(100% 0 0)}to{clip-path:inset(0)}}
+@keyframes pinSpark{
+ from{transform:scale(.3)}
+ 25%,65%{opacity:1}
+ to{opacity:0;transform:translate(var(--x,14px),-19px) rotate(40deg)}
+}
 .portrait .pup{width:105%;filter:drop-shadow(0 4px 0 #00101e66);transform:rotate(-5deg)}
 .portrait .corgi{background-image:url(./corgi.webp?inline);background-size:contain}
 .circle{width:46px;height:46px;flex:none;background:#fffaf0;border:var(--stroke);box-shadow:0 3px 0 var(--ink);border-radius:50%}.circle svg{stroke-width:3.3}.circle.little{width:35px;height:35px;border-width:2px;box-shadow:0 2px var(--ink)}.little svg{width:19px}

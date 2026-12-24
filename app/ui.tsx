@@ -187,6 +187,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  const [join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
  const [warn,setWarn]=useState<'name'|'code'|''>('')
  const swipe=useRef<PointerEvent|null>(null)
+ const [pinned,setPinned]=useState(false)
  const warning=warn==='name'?'Enter a name or roll the dice.':warn==='code'?'Enter the 7-character room code. Codes skip I, O, 0 and 1.':error
  const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean;seated?:boolean}>()
  const playing=join&&availability?.code===code&&availability.playing
@@ -213,6 +214,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   return()=>ctl.abort()
  },[join,code])
  function pick(i:number,play=false){
+  setPinned(false)
   setChosen(i)
   edit({avatarId:i})
   if(play)preview?.(pups[i])
@@ -224,6 +226,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
  }
  function pin(){
   const next=favorite===dog?null:dog
+  setPinned(next!==null)
   star(next)
   save(favoriteKey,next===null?'':String(next))
  }
@@ -284,7 +287,9 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    </div>
    <div className="breedName">
     <button type="button" title="Favorite pup" aria-label="Favorite pup" aria-pressed={dog===favorite} disabled={full} onClick={pin}>
-     <Star fill={dog===favorite?'var(--gold)':'none'}/></button>
+     <Star fill={dog===favorite&&!pinned?'var(--gold)':'none'}/>
+     {pinned&&dog===favorite&&<><Star className="pinInk"/><Star className="pinSpark"/><Star className="pinSpark"/></>}
+    </button>
     <span aria-live="polite">{full?'Room full':pups[dog]}</span>
     <button type="button" data-cue="pup" title="Random pup" aria-label="Random pup" disabled={full||used.length>=pups.length-1} onClick={randomPup}><Dices/></button>
    </div>

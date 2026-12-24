@@ -79,6 +79,8 @@ test('A starred pup supersedes the last pick without making either button submit
  t.after(()=>{delete globalThis.localStorage})
  const html=render(Landing,{saved:[],name0:'Luna',dog0:1,initial:''})
  assert.match(html,/aria-label="Favorite pup" aria-pressed="true"/)
+ assert.match(html,/fill="var\(--gold\)"/)
+ assert.doesNotMatch(html,/pinInk|pinSpark/)
  assert.match(html,/>Corgi<.*aria-label="Random pup"/s)
  assert.equal(html.match(/type="submit"/g).length,1)
 })
