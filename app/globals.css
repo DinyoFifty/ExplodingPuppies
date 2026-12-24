@@ -281,15 +281,28 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 /* The print includes its own title, icon and border. Reserve its size before decode. */
 .cardArt{display:block;position:relative;width:39px;height:auto;aspect-ratio:5/7;flex:none;pointer-events:none}
 .cardArt>picture,.backArt>picture{display:contents}
-.cardMotion{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;opacity:0;transition:opacity .12s ease-out}
+.cardMotion{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;opacity:0}
 .cardMotion.playing{opacity:1}
+.motionStart{position:absolute;inset:0;pointer-events:none}
+:is(.cardArt,.backArt):has(>.cardMotion.playing,>.motionStart)>picture img{visibility:hidden}
 /* The regular back needs only a compositor-driven diagonal reflection. */
 @keyframes deckGlint{
- 0%,4%{transform:translate3d(-36%,-36%,0)}
- 86%,100%{transform:translate3d(36%,36%,0)}
+ 0%{transform:translate3d(-36%,-36%,0)}
+ 100%{transform:translate3d(36%,36%,0)}
+}
+@keyframes extraSpark{
+ 0%,100%{transform:scale(.5);opacity:.25}
+ 50%{transform:scale(1.35);opacity:1}
 }
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
- :root:not([data-card-rest]) main:not(.stillCards) .back[data-back=deck] .backArt:not(.artFallback)::after{
+ /* The setup-only cover has two stars beside the puppy's mask. */
+ .cardArt[data-extra-shine]::before,.cardArt[data-extra-shine]::after{
+  content:"";position:absolute;left:5%;top:31%;width:16%;aspect-ratio:1;
+  background:#fffcbe;clip-path:polygon(50% 0,63% 37%,100% 50%,63% 63%,50% 100%,37% 63%,0 50%,37% 37%);
+  animation:extraSpark 1.75s ease-in-out infinite
+ }
+ .cardArt[data-extra-shine]::after{left:80%;top:35.5%;animation-delay:-.8s}
+ main:not(.stillCards) .back[data-back=deck] .backArt:not(.artFallback)::after{
   content:"";position:absolute;inset:-50%;pointer-events:none;
   background:linear-gradient(145deg,transparent 42%,#84cdff32 47%,#ecffffa3 50%,#87dcff40 52%,transparent 58%);
   animation:deckGlint 3s cubic-bezier(.32,.1,.68,.9) infinite
@@ -417,10 +430,10 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .rack[data-reorder] .inhand *{pointer-events:none;-webkit-touch-callout:none}
 .rack[data-arranging],.rack[data-arranging] .inhand{cursor:grabbing;overflow-anchor:none}
 .rack[data-arranging] .inhand{transform:none;transition:transform .14s var(--motion-ease);animation:none;will-change:transform}
-.rack[data-arranging] .inhand[data-gap]{filter:none;transition:none;border-radius:9% / 6.5%;background:#6fdbcd22;outline:2px dashed var(--aqua);outline-offset:-1px}
+.rack[data-arranging] .inhand[data-gap]{filter:none;transition:none;will-change:auto;transform:none;border-radius:9% / 6.5%;background:#6fdbcd22;outline:2px dashed var(--aqua);outline-offset:-1px}
 .rack[data-settling] .inhand{transition:none}
 .handFloat{position:fixed;z-index:11;top:0;left:0;pointer-events:none;will-change:transform;filter:drop-shadow(0 12px 8px #00162e85)}
-.handFloat .face{outline:3px solid var(--aqua);outline-offset:1px}
+.rack .inhand .face.handFloat{outline:3px solid var(--aqua);outline-offset:1px}
 .handFloat.outside{opacity:.65}
 .inhand{position:relative;width:clamp(95px,calc((100% - 98px)/8),132px);transition:transform .13s var(--motion-ease),opacity .13s var(--motion-ease)}
 .inhand.can .face{outline:3px solid #64ffe3;outline-offset:1px;box-shadow:inset 0 0 0 3px #fff2d4,0 4px 0 var(--ink),0 0 18px #7affeb44}
@@ -638,7 +651,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
    the deck reflection follow the card choice, including inside dialogs.
    Keep animation names attached so skipped entrances don't start again. */
 .calm *:not(.inhand,.inhand .face,.pile,.pickerSlot,.handFloat,.arrive,.cardMotion),
-.calm *::before,.calm *:not(.backArt)::after,
+.calm *:not([data-extra-shine])::before,.calm *:not(.backArt,[data-extra-shine])::after,
 .stillCards :is(.inhand,.inhand .face,.pile,.pickerSlot,.handFloat,.arrive){
  animation-duration:0s!important;animation-delay:0s!important;
  animation-iteration-count:1!important;animation-fill-mode:none!important;
@@ -1327,7 +1340,7 @@ dialog.shade[data-table-sheet] .clock:not(.urgent){background:#061b2d;color:var(
 .arrangeHint>span:first-child{min-width:0}
 .arrangeHint :is(.mouseHint,.touchHint){overflow:hidden;text-overflow:ellipsis}
 .rack[data-arranging] button.inhand:is(:hover,:active,.chosen){transform:none}
-.rack[data-arranging] .inhand[data-gap]>*{opacity:0}
+.rack[data-arranging] .inhand[data-gap]>:not(.handFloat){opacity:0}
 .handFloat{transition:opacity .1s}
 .actionDock{padding-bottom:calc(12px + var(--safe-bottom));max-height:calc(100dvh - 90px - var(--safe-top,0px));overflow-y:auto}
 .toast{bottom:auto;top:calc(6px + var(--hud-height,var(--safe-top)));pointer-events:none;width:max-content;max-width:calc(100% - 24px - var(--safe-left) - var(--safe-right));overflow-wrap:anywhere}

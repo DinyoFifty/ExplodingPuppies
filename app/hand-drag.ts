@@ -3,7 +3,7 @@ import {moveSlot,nearestSlot} from './hand-order.ts'
 type Point={clientX:number;clientY:number}
 type Gesture={
  card:HTMLButtonElement;id:number;touch:boolean;startX:number;startY:number;x:number;y:number
- timer?:number;frame?:number;lifted?:HTMLDivElement;last?:number;fraction:number
+ timer?:number;frame?:number;lifted?:HTMLElement;last?:number;fraction:number
  cards:HTMLButtonElement[];centers:{x:number;y:number}[]
  from:number;to:number;gripX:number;gripY:number;tilt:number;paintedX:number
 }
@@ -58,6 +58,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   const order=moveSlot(s.cards,s.from,to)
   const centers=s.centers
   order.forEach((card,i)=>{
+   if(card===s.card)return
    const old=centers[s.cards.indexOf(card)]
    card.style.transform='translate3d('+(centers[i].x-old.x)+'px,'+(centers[i].y-old.y)+'px,0)'
   })
@@ -112,19 +113,16 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  }
  function lift(s:Gesture){
   if(g!==s||!s.card.isConnected)return
-  const ghost=document.createElement('div')
-  ghost.className='handFloat'
-  ghost.setAttribute('aria-hidden','true')
-  ghost.style.width=s.card.offsetWidth+'px'
-  for(const child of s.card.children){
-   const copy=child.cloneNode(true) as Element
-   // Keep the instant print without a second decoder on the lifted card.
-   copy.querySelector('video')?.remove()
-   ghost.appendChild(copy)
-  }
+  // Lift the live face in place. The button reserves its original slot and
+  // the movie keeps its decoder, time and object URL throughout the drag.
+  const face=s.card.querySelector<HTMLElement>('.face')
+  if(!face)return
   s.centers=s.cards.map(c=>({x:c.offsetLeft+c.offsetWidth/2,y:c.offsetTop+c.offsetHeight/2}))
-  rack.appendChild(ghost)
-  s.lifted=ghost
+  const width=face.getBoundingClientRect().width
+  s.card.style.height=s.card.offsetHeight+'px'
+  face.style.width=width+'px'
+  face.classList.add('handFloat')
+  s.lifted=face
   effect('lift')
   dragging(true)
   rack.dataset.arranging=''
@@ -140,7 +138,10 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   if(!s.lifted)return
   if(s.frame!==undefined)cancelAnimationFrame(s.frame)
   if(drop)paint(s,undefined,true)
-  s.lifted.remove()
+  s.lifted.classList.remove('handFloat','outside')
+  s.lifted.style.removeProperty('width')
+  s.lifted.style.removeProperty('transform')
+  s.card.style.removeProperty('height')
   // Do not animate the preview offsets back from the new DOM positions.
   rack.dataset.settling=''
   if(settling!==undefined)cancelAnimationFrame(settling)

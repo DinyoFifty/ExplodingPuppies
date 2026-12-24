@@ -596,6 +596,10 @@ export function CardSet({match='',revive=true,futureArt,active=false,motion=true
  // The normal full-size images and their retry path work independently.
  const [ready,setReady]=useState(false)
  useEffect(()=>{
+  if(active&&motion&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+   void import('./card-motion').then(m=>m.warmStarts()).catch(()=>{/* Prints remain available offline. */})
+ },[active,motion])
+ useEffect(()=>{
   if(!active||!sheet)return
   const image=new Image()
   let live=true
@@ -616,16 +620,15 @@ export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:numbe
 }
 function CardImage({file,back}:{file:string;back?:BackKind}){
  const {futureArt,preview,motion}=useContext(ArtContext)
- // Tiny status badges and fleeting deal animations only need the static print.
+ const extra=file==='setup/extra-puppies.webp'
  const animate=useCallback((node:HTMLSpanElement|null)=>{
-  if(!motion||!node||file===backArt.deck||node.closest('.flyingCard')||
-   !node.closest('.face,.duelBacks,.pickerSlot,.orderline,.decklist'))return
+  if(!motion||!node||file===backArt.deck||extra)return
   let mounted=true,stop:(()=>void)|undefined
   void import('./card-motion').then(({watchPrint})=>{
    if(mounted)stop=watchPrint(node,file)
   }).catch(()=>{/* Static prints also work offline or after a new deployment. */})
   return ()=>{mounted=false;stop?.()}
- },[file,motion])
+ },[file,motion,extra])
  const [attempt,setAttempt]=useState(0)
  useEffect(()=>{
   if(attempt<2)return
@@ -649,7 +652,7 @@ function CardImage({file,back}:{file:string;back?:BackKind}){
  const src=!attempt&&typeof art==='string'?art:basePath+file+'?v='+artVersion+(attempt?'&retry=1':'')
  // Cached cards need no preview. Painting the entire sheet beneath each
  // already loaded print costs WebKit a rescale on fast hand changes.
- return <span className={frame} ref={animate}><picture>
+ return <span className={frame} ref={animate} data-extra-shine={extra&&motion||undefined}><picture>
   <img ref={node=>{
     const frame=node?.parentElement?.parentElement
     if(style&&node&&frame&&(!node.complete||!node.naturalWidth))Object.assign(frame.style,style)

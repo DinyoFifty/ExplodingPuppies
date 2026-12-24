@@ -116,7 +116,8 @@ function dragHarness(t){
  t.mock.method(performance,'now',()=>now)
  class Tile extends EventTarget{
   isConnected=true
-  classList={toggle(){}}
+  classes=new Set()
+  classList={toggle(){},add:c=>this.classes.add(c),remove:(...names)=>names.forEach(c=>this.classes.delete(c))}
   dataset={}
   style={removeProperty(){}}
   children=[]
@@ -125,6 +126,7 @@ function dragHarness(t){
   offsetHeight=120
   offsetTop=60
   closest(q){return q==='.inhand'?this:null}
+  querySelector(q){return q==='.face'?this:null}
   setAttribute(){}
   appendChild(){}
   remove(){}
@@ -173,25 +175,30 @@ test('A drag leans with movement, commits immediately, then lands only in the ex
  for(const mode of ['normal','reduced','off','replaced','outside']){
   const rack=new Tile(),other=new Tile(),moves=[]
   other.offsetLeft=100
-  let ghost,removed=false
-  rack.children=[{cloneNode:()=>({querySelector:q=>q==='video'?{remove(){removed=true}}:null})}]
+  const face=new Tile()
+  face.cloneNode=()=>assert.fail('A drag must not clone the movie')
+  rack.children=[face]
   win.matchMedia=()=>({matches:mode==='reduced'})
-  rack.appendChild=tile=>{ghost=tile}
+  rack.appendChild=()=>assert.fail('A drag must reuse the live card')
   rack.querySelectorAll=()=>[rack,other]
-  rack.querySelector=()=>({getBoundingClientRect:()=>({left:100,top:60}),animate:(keys,opts)=>({keys,opts})})
+  rack.querySelector=q=>q==='.face'?face:null
+  face.getBoundingClientRect=()=>({left:100,top:60,width:80})
+  face.animate=(keys,opts)=>({keys,opts})
   rack.animate=()=>({})
   const drag=bindHandDrag(rack,(...move)=>moves.push(move),()=>{},()=>{},()=>mode!=='off')
   const pointer=(name,x)=>(name==='pointerdown'?rack:win).dispatchEvent(Object.assign(new Event(name),
    {pointerType:'mouse',button:0,buttons:1,pointerId:1,isPrimary:true,clientX:x,clientY:110}))
   pointer('pointerdown',50)
   pointer('pointermove',220)
-  assert(removed,'A lifted copy must not play the card movie again')
+  assert(face.classes.has('handFloat'))
+  assert.equal(face.style.width,'80px')
   const decorated=mode!=='off'&&mode!=='reduced'
-  assert.match(ghost.style.transform,decorated?/rotate\(5deg\)/:/rotate\(0deg\)/)
+  assert.match(face.style.transform,decorated?/rotate\(5deg\)/:/rotate\(0deg\)/)
   pointer('pointermove',140)
   render(16)
-  assert.match(ghost.style.transform,decorated?/rotate\(-5deg\)/:/rotate\(0deg\)/)
+  assert.match(face.style.transform,decorated?/rotate\(-5deg\)/:/rotate\(0deg\)/)
   pointer('pointerup',mode==='outside'?600:140)
+  assert(!face.classes.has('handFloat'))
   assert.deepEqual(moves,mode==='outside'?[]:[[0,1]])
   const animations=drag.land(mode==='replaced'?[rack,other]:[other,rack])
   if(mode==='normal'){

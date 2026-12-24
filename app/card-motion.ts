@@ -1,3 +1,5 @@
+import {extendedClip,passes} from './clip-loop.ts'
+
 // Imported only for eligible prints. Vite emits URLs here, not in Home or the table.
 const films=import.meta.env?import.meta.glob<string>('./motion/*.mp4',{eager:true,import:'default',query:'?url'}):{}
 
@@ -7,27 +9,67 @@ export function motionPath(print:string){
  return match?'./motion/'+(match[1]||match[2])+'.mp4':undefined
 }
 
-type Print={node:HTMLElement;url:string;visible:boolean;seen?:boolean;failed?:boolean}
-type Player={video:HTMLVideoElement;dispose:()=>void;play:()=>void}
+type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number}
+type Player={dispose:()=>void}
 const prints=new Map<HTMLElement,Print>(),players=new Map<Print,Player>()
-const clips=new Map<string,Promise<Blob>>()
+type Clip={source:Blob;movie:Blob}
+const clips=new Map<string,Promise<Clip>>()
 const reduced=typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)')
-const touch=typeof window!=='undefined'&&window.matchMedia('(pointer:coarse)')
-let observer:IntersectionObserver|undefined,changes:MutationObserver|undefined
-let timer:number|undefined,frame:number|undefined
+let observer:IntersectionObserver|undefined
+let frame:number|undefined
 let autoplayBlocked=false
+const starts=new Map<string,HTMLImageElement>()
+let warming=false
 
-// Share a complete file between duplicate prints instead of issuing ranges
-// on every replay. Retain at most 12 compressed clips, never decoded frames.
-function clip(url:string){
+// A small, identical set for every match. These are the actual opening
+// frames, so a new discard or blind duel needn't wait for the network.
+export function warmStarts(){
+ if(warming||starts.size||blocked())return
+ warming=true
+ void import('./motion-starts.json').then(data=>{
+  // Prime WebKit's image cache before a move arrives. Keeping one detached
+  // image per print also avoids a blank paint when many cards land together.
+  for(const [file,src] of Object.entries(data.default))starts.set(file,prepare(src))
+  if(!blocked())for(const p of prints.values())if(p.visible&&!p.failed&&!p.node.querySelector('.playing'))opening(p)
+ })
+  .catch(()=>{/* The full movies still work without the fast start. */})
+  .finally(()=>{warming=false})
+}
+
+function prepare(src:string){
+ const lead=new Image()
+ lead.className='motionStart'
+ lead.draggable=false
+ lead.alt=''
+ lead.decoding='sync'
+ lead.onerror=()=>lead.remove()
+ lead.src=src
+ return lead
+}
+function opening(p:Print){
+ const lead=starts.get(p.file)
+ if(!lead||p.lead)return
+ starts.set(p.file,prepare(lead.src))
+ p.lead=lead
+ p.began=performance.now()
+ p.node.appendChild(lead)
+}
+function clearOpening(p:Print){
+ p.lead?.remove()
+ p.lead=undefined
+}
+
+// Fetch only visible prints. Duplicate cards share the same low-priority
+// download, including while it's in progress. Retain compressed files only.
+function clip(url:string,urgent:boolean){
  let result=clips.get(url)
  if(result)clips.delete(url)
  else{
-  if(clips.size>=12)clips.delete(clips.keys().next().value!)
-  result=fetch(url,{cache:'force-cache',priority:'low'}).then(response=>{
+  if(clips.size>=24)clips.delete(clips.keys().next().value!)
+  result=fetch(url,{cache:'force-cache',priority:urgent?'auto':'low'}).then(response=>{
    if(!response.ok)throw Error('Motion unavailable')
    return response.blob()
-  }).catch(error=>{
+  }).then(async source=>({source,movie:await extendedClip(source)})).catch(error=>{
    if(clips.get(url)===result)clips.delete(url)
    throw error
   })
@@ -39,74 +81,69 @@ function clip(url:string){
 function release(p:Print){
  players.get(p)?.dispose()
  players.delete(p)
-}
-function cancel(){
- window.clearTimeout(timer)
- timer=undefined
- if(frame!==undefined)cancelAnimationFrame(frame)
- frame=undefined
+ clearOpening(p)
 }
 function stop(){
- cancel()
- document.documentElement.removeAttribute('data-card-rest')
- for(const p of players.keys())release(p)
+ if(frame!==undefined)cancelAnimationFrame(frame)
+ frame=undefined
+ for(const p of prints.values())release(p)
 }
 function blocked(){
  return document.hidden||!reduced||reduced.matches||autoplayBlocked
 }
-// Wait for input to settle. The first paint always uses the static artwork.
-// Scrolling pauses decoding without tearing down and rebuilding the players.
 function schedule(){
- cancel()
  if(blocked())return stop()
- timer=window.setTimeout(()=>{
-  frame=requestAnimationFrame(()=>{
-   frame=requestAnimationFrame(update)
-  })
- },touch&&touch.matches&&!document.querySelector('dialog[open]')?420:260)
-}
-function pause(){
- document.documentElement.toggleAttribute('data-card-rest',true)
- for(const {video} of players.values())if(!video.paused)video.pause()
- schedule()
-}
-function priority({node,seen}:Print,hover:boolean){
- if(hover&&node.closest('.inhand:hover'))return 4
- if(node.closest('.readingCard,.inhand.chosen,.inhand:focus-visible'))return 3
- return !seen&&node.closest('.pile')?2:1
-}
-function update(){
- timer=undefined
- frame=undefined
- if(blocked()||document.querySelector('.board[data-dragging]'))return stop()
- const dialog=document.querySelector('dialog[open]')
- document.documentElement.toggleAttribute('data-card-rest',!!dialog)
- const limit=!dialog&&touch&&touch.matches?1:2
- const hover=matchMedia('(hover:hover)').matches
- const pool=[...prints.values()].filter(({node,visible,failed})=>
-  visible&&!failed&&node.isConnected&&node.closest('dialog')===dialog&&
-  !node.closest('details:not([open])')&&node.querySelector('img')?.naturalWidth
- )
- const chosen=pool.sort((a,b)=>priority(b,hover)-priority(a,hover)).slice(0,limit)
- for(const p of players.keys())if(!chosen.includes(p))release(p)
- for(const p of chosen){
-  const player=players.get(p)
-  if(!player)start(p)
-  else if(player.video.paused)player.play()
- }
+ if(frame===undefined)frame=requestAnimationFrame(update)
 }
 
-function start(p:Print){
+// IntersectionObserver accounts for clipping by the hand and modal scrollers.
+// Scrolling never restarts a clip that is still on screen.
+export function visiblePrints(entries:Iterable<Print>){
+ const active=new Set<Print>()
+ for(const p of entries){
+  if(p.visible&&!p.failed&&p.node.isConnected)active.add(p)
+ }
+ return active
+}
+function update(){
+ frame=undefined
+ if(blocked())return stop()
+ const active=visiblePrints(prints.values())
+ if(!starts.size&&active.size)warmStarts()
+ for(const p of players.keys())if(!active.has(p))release(p)
+ for(const p of active)if(!players.has(p))start(p)
+}
+
+let handoff=0
+function detach(video:HTMLVideoElement){
+ video.onerror=video.ontimeupdate=null
+ video.pause()
+ video.remove()
+ // Detach the source without forcing a synchronous reload. WebKit can
+ // block the whole UI here if a preview closes before metadata arrives.
+ video.removeAttribute('src')
+}
+function player(){
  const video=document.createElement('video')
+ video.className='cardMotion'
+ video.setAttribute('aria-hidden','true')
+ video.tabIndex=-1
+ video.loop=video.muted=video.defaultMuted=video.playsInline=video.disablePictureInPicture=true
+ video.disableRemotePlayback=true
+ return video
+}
+function start(p:Print){
+ let video=player(),standby:HTMLVideoElement|undefined
  const events=new AbortController(),{signal}=events
- let src:string|undefined
+ opening(p)
+ let src:string|undefined,timer:number|undefined
+ let requested=0,leadMs=0
  function dispose(){
   events.abort()
-  video.remove()
+  window.clearTimeout(timer)
+  if(standby)detach(standby)
   if(src){
-   video.pause()
-   video.removeAttribute('src')
-   video.load()
+   detach(video)
    URL.revokeObjectURL(src)
   }
  }
@@ -114,81 +151,137 @@ function start(p:Print){
   if(signal.aborted)return
   p.failed=true
   release(p)
-  schedule()
  }
- function play(){
-  if(src&&!signal.aborted&&timer===undefined)void video.play().catch(error=>{
-   // A scroll pause can interrupt a pending play request.
-   if(signal.aborted||error.name==='AbortError')return
-   // When iOS disallows autoplay, don't try downloading every other card.
+ players.set(p,{dispose})
+ // WebKit can hold a frame when it seeks back to zero. For long-lived
+ // prints, prime the next player just before a complete cycle ends.
+ // Spread the work across cycles and leave the old loop running on failure.
+ function continueLoop(){
+  const cycle=passes-4+handoff++%4
+  video.ontimeupdate=()=>{
+   const boundary=video.duration*cycle/passes
+   const remaining=boundary-video.currentTime
+   if(!(remaining>0&&remaining<.8)||!src||video.seeking)return
+   video.ontimeupdate=null
+   const next=standby=player()
+   function cancel(){
+    if(standby!==next)return
+    detach(next)
+    standby=undefined
+   }
+   timer=window.setTimeout(()=>{
+    if(!src||signal.aborted||standby!==next)return
+    // Start directly. Preloading a paused standby can replay its first
+    // frames when WebKit switches to the new player.
+    next.src=src
+    next.currentTime=.025
+    p.node.appendChild(next)
+    const deadline=performance.now()+250
+    function swap(){
+     if(signal.aborted||standby!==next)return
+     if(next.currentTime<=.025||next.readyState<2||video.currentTime<boundary){
+      if(performance.now()>=deadline)return cancel()
+      requestAnimationFrame(swap)
+      return
+     }
+     next.classList.add('playing')
+     next.onerror=video.onerror
+     detach(video)
+     video=next
+     standby=undefined
+     continueLoop()
+    }
+    void next.play().then(swap,cancel)
+   },Math.max(0,remaining*1000-leadMs))
+  }
+ }
+ video.addEventListener('playing',()=>{
+  // A warm decoder starts faster. Only give slower decoders a head
+  // start, so a fast one doesn't skip the first few frames.
+  leadMs=Math.min(80,Math.max(0,performance.now()-requested-55))
+  video.classList.add('playing')
+  clearOpening(p)
+ },{signal,once:true})
+ function play(media:Clip){
+  if(signal.aborted)return
+  const {movie,source}=media
+  const url=URL.createObjectURL(movie)
+  src=url
+  requested=performance.now()
+  video.src=url
+  const retry=()=>{
+   if(signal.aborted||src!==url)return
+   if(movie===source)return failed()
+   // A decoder that rejects the extended index gets the original movie.
+   window.clearTimeout(timer)
+   video.ontimeupdate=null
+   if(standby)detach(standby)
+   standby=undefined
+   media.movie=source
+   URL.revokeObjectURL(url)
+   play(media)
+  }
+  video.onerror=retry
+  if(movie!==source)continueLoop()
+  // Set the start before play. Seeking a playing movie during metadata
+  // delivery can briefly discard the first decoded frame.
+  if(p.lead&&p.began!==undefined)video.currentTime=Math.min(.4,(performance.now()-p.began)/1000)
+  if(!video.parentNode)p.node.appendChild(video)
+  void video.play().catch(error=>{
+   if(signal.aborted||src!==url)return
    if(error.name==='NotAllowedError'){
     autoplayBlocked=true
     stop()
-   }else failed()
+   }else retry()
   })
  }
- players.set(p,{video,dispose,play})
- video.className='cardMotion'
- video.setAttribute('aria-hidden','true')
- video.tabIndex=-1
- video.muted=video.defaultMuted=video.playsInline=video.disablePictureInPicture=true
- video.disableRemotePlayback=true
- video.addEventListener('error',failed,{signal})
- video.addEventListener('playing',()=>video.classList.add('playing'),{signal})
- video.addEventListener('ended',()=>{
-  // Keep a focused preview playing, otherwise rotate through the visible hand.
-  p.seen=true
-  prints.delete(p.node)
-  prints.set(p.node,p)
-  schedule()
- },{signal})
- void clip(p.url).then(blob=>{
+ // Fetch immediately, but a quick peek can use the opening alone without
+ // creating a decoder. Network time counts towards that grace period.
+ void clip(p.url,p.urgent).then(media=>{
   if(signal.aborted)return
-  src=URL.createObjectURL(blob)
-  video.src=src
-  p.node.appendChild(video)
-  play()
+  const wait=p.lead&&p.began!==undefined&&p.node.closest('.readingCard')
+   ?320-(performance.now()-p.began):0
+  if(wait>0)timer=window.setTimeout(()=>play(media),wait)
+  else play(media)
  }).catch(failed)
 }
 
 export function watchPrint(node:HTMLElement,file:string){
  const path=motionPath(file),url=path&&films[path]
  if(!url||!reduced||!window.IntersectionObserver)return
+ // Deal copies fade away in 120–300 ms. Use the opening only, since the
+ // last few invisible flight nodes can stay mounted between turns.
+ if(node.closest('.flyingCard')){
+  const p={node,url,file,visible:false,urgent:false}
+  if(!blocked())opening(p)
+  return ()=>clearOpening(p)
+ }
  if(!observer){
   observer=new IntersectionObserver(entries=>{
    for(const entry of entries){
     const p=prints.get(entry.target as HTMLElement)
     if(!p)continue
-    p.visible=entry.isIntersecting&&entry.intersectionRatio>=.5
+    p.visible=entry.isIntersecting&&entry.intersectionRatio>0
     if(!p.visible)release(p)
    }
    schedule()
-  },{threshold:.5})
-  changes=new MutationObserver(records=>{
-   // Remove covered video layers before a modal's enter animation starts.
-   if(records.some(change=>change.attributeName==='open')){
-    const dialog=document.querySelector('dialog[open]')
-    for(const p of players.keys())if(p.node.closest('dialog')!==dialog)release(p)
-   }
-   pause()
-  })
-  changes.observe(document.body,{subtree:true,attributeFilter:['open','aria-pressed','data-dragging']})
+  },{threshold:.001})
   reduced.addEventListener('change',schedule)
   document.addEventListener('visibilitychange',schedule)
-  document.addEventListener('focusin',schedule)
-  document.addEventListener('scroll',pause,{capture:true,passive:true})
   window.addEventListener('pagehide',stop)
   window.addEventListener('pageshow',schedule)
  }
- const p:Print={node,url,visible:false}
+ const urgent=!!node.closest('.discarded,.duelBacks,.pickerSlot,.readingCard,.actionDock,.journal,.orderline,.facepair,.reactionBar,.reactChoices')
+ const p:Print={node,url,file,visible:urgent,urgent}
  prints.set(node,p)
+ // Put the opening on the card before the first paint. Only fetch a full
+ // clip for a long list once the observer has seen it inside its scroller.
+ if(!blocked()&&node.isConnected){
+  if(urgent)start(p)
+  else if(!node.closest('details:not([open])')||node.closest('summary'))opening(p)
+ }
  observer.observe(node)
- node.addEventListener('load',schedule,true)
- const button=node.closest('.inhand')
- button?.addEventListener('pointerenter',schedule)
  return ()=>{
-  node.removeEventListener('load',schedule,true)
-  button?.removeEventListener('pointerenter',schedule)
   observer?.unobserve(node)
   release(p)
   prints.delete(node)
@@ -198,11 +291,8 @@ export function watchPrint(node:HTMLElement,file:string){
   clips.clear()
   observer?.disconnect()
   observer=undefined
-  changes?.disconnect()
   reduced.removeEventListener('change',schedule)
   document.removeEventListener('visibilitychange',schedule)
-  document.removeEventListener('focusin',schedule)
-  document.removeEventListener('scroll',pause,true)
   window.removeEventListener('pagehide',stop)
   window.removeEventListener('pageshow',schedule)
  }

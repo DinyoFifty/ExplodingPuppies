@@ -4,7 +4,8 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
-import {motionPath} from '../app/card-motion.ts'
+import {motionPath,visiblePrints} from '../app/card-motion.ts'
+import {extendedClip} from '../app/clip-loop.ts'
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
@@ -95,6 +96,63 @@ test('Card motion follows the visible print, including aliases and both blind po
   hashes.add(createHash('sha256').update(bytes).digest('hex'))
  }
  assert.equal(hashes.size,54)
+})
+
+test('Every loop repeats its timeline without copying the video payload',async()=>{
+ const unknown=new Blob(['unsupported layout'])
+ assert.equal(await extendedClip(unknown),unknown)
+ for(const file of globSync('app/motion/*.mp4')){
+  const bytes=readFileSync(file)
+  const movie=await extendedClip(new Blob([bytes]))
+  const data=Buffer.from(await movie.arrayBuffer())
+  const field=(buf,box,offset)=>buf.readUInt32BE(buf.indexOf(box)+offset)
+  const frames=field(bytes,'stsz',12),chunks=field(data,'stco',8)
+  const payload=data.indexOf('mdat')+4
+  assert.equal(chunks,16,file)
+  assert.equal(field(data,'stsz',12),frames*chunks,file)
+  assert.equal(field(data,'stts',12),frames*chunks,file)
+  assert.equal(field(data,'mdhd',20),field(bytes,'mdhd',20)*chunks,file)
+  const keys=field(bytes,'stss',8)
+  for(let i=0;i<chunks;i++){
+   assert.equal(field(data,'stco',12+4*i),payload,file)
+   assert.equal(field(data,'stss',12+4*i*keys),1+i*frames,file)
+  }
+  assert(payload<72000,file)
+  assert(data.subarray(payload).equals(bytes.subarray(bytes.indexOf('mdat')+4)),file)
+ }
+})
+
+test('Every animated print has a compact WebP opening, with just one blind back',()=>{
+ const starts=JSON.parse(readFileSync('app/motion-starts.json','utf8'))
+ const files=printGrid().cells.map(c=>c.file).filter(motionPath)
+ assert.deepEqual(Object.keys(starts).sort(),files.sort())
+ let total=0
+ for(const [file,src] of Object.entries(starts)){
+  assert.match(src,/^data:image\/webp;base64,/)
+  const bytes=Buffer.from(src.split(',')[1],'base64')
+  assert.equal(bytes.toString('ascii',8,12),'WEBP',file)
+  assert.equal(bytes.readUInt32LE(4)+8,bytes.length,file)
+  assert(bytes.includes('ANMF'),file)
+  total+=bytes.length
+ }
+ assert(total<320000)
+})
+
+test('Scroll and open prompts keep every intersecting card active, including duplicates',()=>{
+ const row=surface=>({visible:true,node:{isConnected:true,closest:q=>q==='dialog'&&surface==='prompt'?{}:null}})
+ const hand=Array.from({length:18},()=>row('hand')),prompt=Array.from({length:5},()=>row('prompt'))
+ const active=[...hand,...prompt,row('discard'),row('journal')]
+ const hidden=row('hand'),detached=row('prompt'),failed=row('hand')
+ hidden.visible=false
+ detached.node.isConnected=false
+ failed.failed=true
+ const all=[...active,hidden,detached,failed]
+ assert.deepEqual([...visiblePrints(all)],active)
+ hand[0].visible=false
+ hidden.visible=true
+ const after=visiblePrints(all)
+ assert.equal(after.size,active.length)
+ assert(!after.has(hand[0])&&after.has(hidden)&&active.slice(1).every(p=>after.has(p)))
 })
 
 test('Preview crops cover every public print exactly once, including the shared blind back',()=>{

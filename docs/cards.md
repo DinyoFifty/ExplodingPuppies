@@ -105,18 +105,40 @@ The player's own visible hand, authorized future prompts, public face-up draw ca
 
 ## Card animation
 
-The original print stays in place while the scene loads. The 53 face
-animations and the shared duel back in `app/motion/` use the approved card
-art, including the latest Zombie Defuse with a stationary branch. Each file
+The 53 face animations and the shared duel back in `app/motion/` use the
+approved art, including the latest Zombie Defuse with a stationary branch. Each file
 is silent H.264 at 320 × 448, with its metadata before the video data.
-The regular back uses a diagonal CSS reflection and needs no extra file.
+The regular back uses a diagonal CSS reflection. The setup-only Extra
+Puppies cover animates the two stars beside the mask.
 
-`app/card-motion.ts` selects the clip from the visible print. It waits for
-input to settle and for at least half the card to be visible. The touch
-board plays one scene at a time. Desktop and open dialogs can play two.
-The scheduler gives priority to inspected cards and cycles through the
-visible hand. Scrolling pauses playback. Badges, moving deal copies and
-drag copies use static art. A missing clip or blocked playback cannot hide the print.
+`app/card-motion.ts` selects a scene from the print that the viewer can see.
+Every visible card can play, including partially visible cards during
+scrolling, cards behind prompts, the prompt itself, badges, lobby switches
+and history rows. Dragging lifts the original face without cloning the
+video. Leaving the viewport or hiding the tab releases the player.
+
+Each loop runs through its last moving frame. For the silent, single-chunk
+exports, `app/clip-loop.ts` builds a local MP4 index for 16 passes over
+the same compressed frames. Duplicate prints share the index and video
+bytes. Long-lived cards start a replacement player on the same URL just
+before the browser would rewind. The original keeps playing until its
+replacement advances. Staggering this across passes 12 through 15 spreads
+the work across the hand. The native loop stays available if the handoff
+fails. An unsupported index falls back to the original clip.
+
+Continuous actions like Super Skip stay in stride. Franken Dog and Nope
+cross the edges of the illustration. Skip remounts after each fall, Flip 4
+closes his fist and lowers his arm, and the Potluck dogs jump down again.
+After replacing a scene, run `node scripts/motion-starts.mjs` to refresh
+its matching opening frames.
+
+On room entry the client loads one common set of opening frames for all
+54 scenes. It contains no deal information. A newly displayed print can
+show up to 400 ms of its scene immediately while the full movie loads.
+Short flights use just this opening. The full movie starts at the elapsed
+time in the opening. Both blind positions always use the same duel art.
+The normal print remains available if media is unavailable, still loading
+on a cold connection or playback is blocked.
 
 In Home Settings, Visual Effects is the synced master. Card Animation controls
 scenes, the deck reflection and card movement. UI Animation controls button
@@ -126,8 +148,9 @@ or requesting reduced motion keeps the original artwork and suppresses both
 kinds of motion without changing the saved choices.
 
 To replace a scene, keep the print's filename stem, use MP4 fast start,
-and check the size budget in `tests/artwork.mjs`. Check the first paint,
-hand rotation, inspection, drag, scroll, reduced motion and both duel
+run `node scripts/motion-starts.mjs` with FFmpeg installed and check the
+size budget in `tests/artwork.mjs`. Check first paint, simultaneous
+playback, inspection, drag, scroll, reduced motion and both duel
 positions on mobile and desktop. Home should load no animation files.
 
 ## Sources and permissions
