@@ -4,7 +4,7 @@ import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHoriz
 import {teamOf,won,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
 import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,partnerFlags,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
-import {Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
+import {useCounter,Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
 import {LockKeyhole,Save} from 'lucide-react'
 import type {Draft,Steal} from '../game/model'
 import type {GameAudio} from './audio'
@@ -935,6 +935,9 @@ function RevealedCards({r}:{r:View}){
 }
 // Speed acknowledgements update the HUD without rendering the table again.
 const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips,sort,covered=false,historyReaction=false,motion=true,effect}:TableProps){
+ const instant=!motion||covered||r.botTier===3
+ const pileCount=useCounter(r.pile,instant),discardCount=useCounter(r.discard,instant)
+ const turns=useCounter(r.debt,instant||!!r.pending)
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
  // Keep a single card pinned to its identity. Only a multi-card play depends
@@ -994,18 +997,18 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
   <PlayerStrip r={r} show={show}/>
   <div className="turnSlot">
    {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
-    <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {r.debt} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
+    <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {turns} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
    </div>}
   </div>
   <div className="felt">
     <div className="piles">
     <div className="stack">
-    <button data-spot="pile" data-depth={pileDepth(r.pile)} disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,r.revive)+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></button>
-    <div className="pilecount"><span>Draw pile</span><b>{r.pile}</b></div>
+    <button data-depth={pileDepth(r.pile)} data-spot="pile" disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,r.revive)+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></button>
+    <div className="pilecount"><span>Draw pile</span><b>{pileCount}</b></div>
     </div>
     <div className="stack">
-    <button data-spot="discard" data-depth={pileDepth(r.discard)} className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} ultra={r.botTier===3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
-    <div className="pilecount"><span>Discard</span><b>{r.discard}</b></div>
+    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} ultra={r.botTier===3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
+    <div className="pilecount"><span>Discard</span><b>{discardCount}</b></div>
     </div>
     </div>
     <aside className="tableactions">

@@ -488,6 +488,27 @@ function SetupSelect({id,value,disabled,saving,send,children}:{id:'reaction'|'fi
   onKeyDown={e=>{if(disabled&&e.key!=='Tab')e.preventDefault()}}
   onChange={e=>void change(e.target.value)}>{children}</select></span>
 }
+// Keep the confirmed number in the accessibility tree. The outgoing value
+// is decorative and no intermediate counts are computed, even for a range.
+export function useCounter(value:string|number,instant=false){
+ const previous=useRef(value)
+ const reel=useRef<HTMLSpanElement>(null)
+ useLayoutEffect(()=>{
+  const node=reel.current
+  if(!node)return
+  const old=previous.current
+  previous.current=value
+  if(old===value||instant||!node.animate||document.hidden||node.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  const step=parseInt(String(value))<parseInt(String(old))?-100:100
+  const outgoing=node.firstElementChild as HTMLElement
+  outgoing.dataset.old=String(old)
+  outgoing.style.top=-step+'%'
+  const animation=node.animate([{transform:'translateY('+step+'%)'},{transform:'translateY(0)'}],
+   {duration:165,easing:'cubic-bezier(.2,.7,.3,1)'})
+  return ()=>animation.cancel()
+ },[value,instant])
+ return <span className="counter"><span ref={reel}><i aria-hidden="true"/>{value}</span></span>
+}
 export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;show:(s:string)=>void;busy:boolean;savingSetup:boolean;readRoom:()=>View|null}){
  const host=r.host===r.me, n=r.players.length, limit=capacity(), locked=!host||busy
  const [drafts,setDrafts]=useState<SwitchDraft[]>([])
@@ -497,6 +518,7 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
  const pending=host&&savingSetup?drafts:[]
  const setup:Setup={pending,locked:locked&&!pending.length,saving:savingSetup,change:c=>void queue.add(c,readRoom,send)}
  const deck=deckPreview(r)
+ const total=useCounter(deck.size)
  return <div className="lobbyScroll"><section className="lobby">
   <div className="paper roster">
    <Share r={r}/>
@@ -515,7 +537,7 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
   <div className="paper rules" aria-busy={savingSetup}>
-   <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/><span aria-live="polite">{deck.size} cards</span></button></div>
+   <div className="row"><h2>Game setup</h2><button className="pill" onClick={()=>show('cards')}><Layers3/><span aria-live="polite">{total} cards</span></button></div>
    {host&&<Presets r={r} send={send} locked={locked||drafts.length>0}/>}
    <div className="tag">Zombie Puppies · Base deck</div>
    <Switch name="Zombie rules" hint={r.revive?'Save yourself and revive a dead pup.':'Defuse only. No revivals or dead-player cards.'} on={r.revive} setup={setup} command={{action:'revive'}}><CardArt k="zombie"/></Switch>

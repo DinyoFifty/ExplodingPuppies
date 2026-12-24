@@ -312,6 +312,10 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .discarded{transform:translateZ(0) rotate(4deg);transition:none}
 .empty{align-items:center;justify-content:center;flex-direction:column;gap:10px;border:2px dashed #ffffff57;background:#07263940;color:#c2e2df9e;box-shadow:none}
 .empty svg{width:37%;height:auto;transform:rotate(-15deg)}
+.counter{display:inline-block;vertical-align:bottom;overflow:hidden;font-variant-numeric:tabular-nums;white-space:nowrap}
+.counter>span{display:block;position:relative}
+.counter i{position:absolute;inset-inline:0;text-align:center;font-style:normal}
+.counter i::before{content:attr(data-old)}
 .pilecount{justify-content:center;margin-top:21px;font-size:1rem;white-space:nowrap;font-weight:900}
 .tableactions{width:220px;display:flex;flex-direction:column;align-items:center}
 .risk{display:grid;width:100%;grid-template-columns:1fr max-content;gap:6px 12px;text-align:left;padding:10px 12px;background:#07283988;border:1px solid #aae2db42;border-radius:14px}

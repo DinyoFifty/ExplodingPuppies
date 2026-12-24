@@ -18,8 +18,8 @@ const board=props=>render(Board,{r:{...table,...props}})
 test('The pile edges track public counts even as a card returns to the deck',()=>{
  for(const [pile,discard,drawDepth,discardDepth] of [[21,0,3,0],[6,5,2,1],[1,21,0,3],[2,20,1,2],[0,22,0,3]]){
   const html=board({pile,discard,top:discard?'skip':undefined})
-  assert(html.includes('data-spot="pile" data-depth="'+drawDepth+'"'))
-  assert(html.includes('data-spot="discard" data-depth="'+discardDepth+'"'))
+  assert(html.includes('data-depth="'+drawDepth+'" data-spot="pile"'))
+  assert(html.includes('data-depth="'+discardDepth+'" data-spot="discard"'))
  }
 })
 
@@ -415,7 +415,8 @@ test('Quick game changes the setup total and draw pile for everyone without chan
   for(const quick of [false,true,false]){
    const r={...lobby,quick},size=quick?'173–193':'211',pile=quick?'87–107':'125'
    const html=render(Lobby,{r})
-   assert(html.includes('<span aria-live="polite">'+size+' cards</span>'))
+   const total=html.split('<span aria-live="polite"><span class="counter">')[1]
+   assert(total.startsWith('<span><i aria-hidden="true"></i>'+size+'</span></span> cards</span>'))
    assert(html.includes('Deck · '+size+' cards (+8'+(quick?' before cut':'')+')'))
    const guide=render(DeckList,{r})
    assert(guide.includes('10 players · '+size+' cards · '+pile+' in the draw pile'))
@@ -423,7 +424,7 @@ test('Quick game changes the setup total and draw pile for everyone without chan
   }
  }
  const base={...table,phase:'lobby',quick:true,packs:['zombie']}
- assert(render(Lobby,{r:base}).includes('>34 cards</span>'))
+ assert(render(Lobby,{r:base}).includes('>34</span></span> cards</span>'))
  assert(render(DeckList,{r:base}).includes('3 players · 34 cards · 10 in the draw pile'))
  const two={...base,players:[human],extraPuppies:{enabled:true,excluded:[]}}
  assert(render(DeckList,{r:two}).includes('2 players · 27–31 cards · 11–15 in the draw pile'))
