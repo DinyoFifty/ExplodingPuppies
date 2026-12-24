@@ -115,7 +115,12 @@ Puppies cover animates the two stars beside the mask.
 Every visible card can play, including partially visible cards during
 scrolling, cards behind prompts, the prompt itself, badges, lobby switches
 and history rows. Dragging lifts the original face without cloning the
-video. Leaving the viewport or hiding the tab releases the player.
+video. Scrolling a ready card out of view pauses it on its sharp frame.
+Returning to that card resumes the same video without a small preview or
+a new download. At most 16 paused players stay mounted, and only while
+the total stays within 24. Visible cards always play, even above 24.
+Older cards keep their place in the clip. Removing a card releases its
+player, and hiding the tab or disabling motion releases every player.
 
 When consecutive discards show the same artwork, the top card keeps
 playing from its current frame. Each play still has its own flight and
@@ -151,7 +156,8 @@ On room entry the client loads one common set of opening frames for all
 contains no deal information. A newly displayed print can
 show up to 400 ms of its scene immediately while the full movie loads.
 Short flights use just this opening. The full movie starts at the elapsed
-time in the opening. Both blind positions always use the same duel art.
+time in the opening. The preview stays until the browser has a decoded
+frame ready for display. Both blind positions always use the same duel art.
 The normal print remains available if media is unavailable, still loading
 on a cold connection or playback is blocked.
 

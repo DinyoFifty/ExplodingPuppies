@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
-import {holdDiscard,motionPath,visiblePrints} from '../app/card-motion.ts'
+import {clipPosition,holdDiscard,motionPath,parkedLimit,visiblePrints,whenPainted} from '../app/card-motion.ts'
 import {extendedClip,loopStarts} from '../app/clip-loop.ts'
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
@@ -182,6 +182,50 @@ test('A blind hand reset keeps only a matching public discard in the same commit
  assert.equal(slot.take,undefined)
  assert.equal(stale(curse,pile),undefined)
  assert.equal(released,1)
+})
+
+test('Scroll returns keep one hand warm without displacing visible players',()=>{
+ assert.equal(parkedLimit(4),16)
+ assert.equal(parkedLimit(12),12)
+ assert.equal(parkedLimit(24),0)
+ assert.equal(parkedLimit(54),0)
+ // A displaced player can resume in either the original or extended movie.
+ assert.equal(clipPosition(18.25,136,0,16),1.25)
+ assert.equal(clipPosition(3,52,4,16),3)
+ assert.equal(clipPosition(41.5,52,4,16),5.5)
+ assert.equal(clipPosition(5.5,7,4,1),5.5)
+})
+
+test('Playback alone cannot remove the preview before a usable frame arrives',()=>{
+ let callback,shown=0,live=true
+ const video={readyState:2,paused:false,seeking:false,requestVideoFrameCallback:fn=>{callback=fn}}
+ const wait=minimum=>whenPainted(video,minimum,()=>live,()=>shown++)
+ function paint(mediaTime){
+  const fn=callback
+  callback=undefined
+  fn(0,{mediaTime})
+ }
+ wait(0)
+ assert.equal(shown,0)
+ video.readyState=1
+ paint(0)
+ video.readyState=2
+ video.seeking=true
+ paint(.01)
+ video.seeking=false
+ assert.equal(shown,0)
+ paint(.05)
+ assert.equal(callback,undefined)
+ wait(4)
+ paint(0)
+ assert.equal(shown,1)
+ paint(4)
+ assert.equal(shown,2)
+ wait(0)
+ live=false
+ paint(.1)
+ assert.equal(shown,2)
+ assert.equal(callback,undefined)
 })
 
 test('Scroll and open prompts keep every intersecting card active, including duplicates',()=>{

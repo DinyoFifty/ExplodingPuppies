@@ -9,9 +9,10 @@ export function motionPath(print:string){
  return match?'./motion/'+(match[1]||match[2])+'.mp4':undefined
 }
 
-type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number;settled?:boolean}
-type Player={dispose:()=>void}
+type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number;settled?:boolean;resumeAt?:number}
+type Player={dispose:()=>void;pause:()=>boolean;resume:()=>void}
 const prints=new Map<HTMLElement,Print>(),players=new Map<Print,Player>()
+const parked=new Set<Print>()
 type Clip={source:Blob;movie:Blob}
 const clips=new Map<string,Promise<Clip>>()
 const reduced=typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -47,6 +48,8 @@ function prepare(src:string){
  return lead
 }
 function opening(p:Print){
+ // Never put a small opening over artwork already shown at full size.
+ if(p.resumeAt!==undefined)return
  const key=p.settled?p.file+'#loop':p.file
  const lead=starts.get(key)
  if(!lead||p.lead)return
@@ -61,7 +64,7 @@ function clearOpening(p:Print){
 }
 
 // Fetch only visible prints. Duplicate cards share the same low-priority
-// download, including while it's in progress. Retain compressed files only.
+// download, including while it's in progress.
 function clip(url:string,urgent:boolean,entrance:number){
  let result=clips.get(url)
  if(result)clips.delete(url)
@@ -80,6 +83,7 @@ function clip(url:string,urgent:boolean,entrance:number){
 }
 
 function release(p:Print){
+ parked.delete(p)
  players.get(p)?.dispose()
  players.delete(p)
  clearOpening(p)
@@ -106,18 +110,41 @@ export function visiblePrints(entries:Iterable<Print>){
  }
  return active
 }
+// Keep at most one recently scrolled hand, with room for the visible
+// table. A large hand or history always gets every visible player.
+export function parkedLimit(visible:number){
+ return Math.max(0,Math.min(16,24-visible))
+}
+// If a long list displaces a paused video, save its position in the
+// original clip. A subsequent decoder can use either MP4 index.
+export function clipPosition(time:number,duration:number,entrance:number,copies:number){
+ const period=(duration-entrance)/copies
+ return time<=entrance||!(period>0)?time:entrance+(time-entrance)%period
+}
 function update(){
  frame=undefined
  if(blocked())return stop()
  const active=visiblePrints(prints.values())
  if(!starts.size&&active.size)warmStarts()
- for(const p of players.keys())if(!active.has(p))release(p)
+ for(const [p,player] of players){
+  if(active.has(p)){
+   if(parked.delete(p))player.resume()
+  }else if(!parked.has(p)){
+   if(p.node.isConnected&&player.pause())parked.add(p)
+   else release(p)
+  }
+ }
+ const limit=parkedLimit(active.size)
+ for(const p of parked){
+  if(parked.size<=limit)break
+  release(p)
+ }
  for(const p of active)if(!players.has(p))start(p)
 }
 
 let handoff=0
 function detach(video:HTMLVideoElement){
- video.onerror=video.ontimeupdate=video.onended=null
+ video.onerror=video.ontimeupdate=video.onended=video.onplaying=null
  video.pause()
  video.remove()
  // Detach the source without forcing a synchronous reload. WebKit can
@@ -140,30 +167,69 @@ function player(entrance:number){
  video.disableRemotePlayback=true
  return video
 }
+// "playing" can precede the first painted video frame in Safari. Wait for
+// the compositor, including after a seek past a one-time entrance. Older
+// browsers can use two successive paints with decoded, advancing media.
+export function whenPainted(video:HTMLVideoElement,minimum:number,valid:()=>boolean,show:()=>void){
+ const ready=()=>video.readyState>=2&&!video.seeking&&!video.paused
+ if(video.requestVideoFrameCallback){
+  const check:VideoFrameRequestCallback=(_,frame)=>{
+   if(!valid())return
+   if(ready()&&frame.mediaTime+.001>=minimum)show()
+   else video.requestVideoFrameCallback(check)
+  }
+  video.requestVideoFrameCallback(check)
+ }else{
+  let previous=-1
+  function check(){
+   if(!valid())return
+   const current=ready()&&video.currentTime>=minimum?video.currentTime:-1
+   if(previous>=0&&current>previous)return show()
+   previous=current
+   requestAnimationFrame(check)
+  }
+  requestAnimationFrame(check)
+ }
+}
 function start(p:Print){
  const entrance=loopStarts[p.file]??0
  let video=player(entrance),standby:HTMLVideoElement|undefined
  const events=new AbortController(),{signal}=events
  opening(p)
  let src:string|undefined,timer:number|undefined
- let requested=0,leadMs=0
+ let copies=1,leadMs=0
  function dispose(){
   events.abort()
   window.clearTimeout(timer)
   if(standby)detach(standby)
   if(src){
-   // A scroll can release the decoder without ending the life of this print.
    if(entrance&&video.currentTime>=entrance)p.settled=true
+   if((!p.visible||p.resumeAt!==undefined)&&video.classList.contains('playing'))
+    p.resumeAt=clipPosition(video.currentTime,video.duration,entrance,copies)
    detach(video)
    URL.revokeObjectURL(src)
   }
+  // A quick scroll can interrupt even the very first decode.
+  if(!p.visible)p.resumeAt??=p.settled?entrance:0
  }
  function failed(){
   if(signal.aborted)return
   p.failed=true
   release(p)
  }
- players.set(p,{dispose})
+ function pause(){
+  if(standby||!video.classList.contains('playing')||video.readyState<2||video.seeking||video.ended)return false
+  video.pause()
+  return true
+ }
+ function resume(){
+  // Do not seek or swap the video element. The paused frame is already
+  // sharp, even if WebKit needs a moment to restart its decoder.
+  void video.play().catch(error=>{
+   if(!signal.aborted&&!parked.has(p)&&error.name!=='AbortError')failed()
+  })
+ }
+ players.set(p,{dispose,pause,resume})
  // WebKit can hold a frame when it seeks back to zero. For long-lived
  // prints, prime the next player just before a complete cycle ends.
  // Spread the work across cycles and leave the old loop running on failure.
@@ -172,7 +238,7 @@ function start(p:Print){
   video.ontimeupdate=()=>{
    const boundary=entrance+(video.duration-entrance)*cycle/passes
    const remaining=boundary-video.currentTime
-   if(!(remaining>0&&remaining<.8)||!src||video.seeking)return
+   if(!(remaining>0&&remaining<.8)||!src||video.seeking||video.paused)return
    video.ontimeupdate=null
    const next=standby=player(entrance)
    function cancel(){
@@ -188,9 +254,11 @@ function start(p:Print){
     next.currentTime=entrance+.025
     p.node.appendChild(next)
     const deadline=performance.now()+250
+    let painted=false
+    whenPainted(next,entrance,()=>!signal.aborted&&standby===next,()=>{painted=true})
     function swap(){
      if(signal.aborted||standby!==next)return
-     if(next.currentTime<=entrance+.025||next.readyState<2||video.currentTime<boundary){
+     if(!painted||next.currentTime<=entrance+.025||next.readyState<2||video.currentTime<boundary){
       if(performance.now()>=deadline)return cancel()
       requestAnimationFrame(swap)
       return
@@ -206,33 +274,13 @@ function start(p:Print){
    },Math.max(0,remaining*1000-leadMs))
   }
  }
- video.addEventListener('playing',()=>{
-  // A warm decoder starts faster. Only give slower decoders a head
-  // start, so a fast one doesn't skip the first few frames.
-  leadMs=Math.min(80,Math.max(0,performance.now()-requested-55))
-  function show(){
-   if(signal.aborted||video.classList.contains('playing'))return
-   window.clearTimeout(timer)
-   video.classList.add('playing')
-   clearOpening(p)
-  }
-  // WebKit can report playback before the seek past the entrance paints.
-  // Keep the animated loop preview over frame zero on a scroll return.
-  if(!p.settled||!video.requestVideoFrameCallback)return show()
-  function reveal(_:number,metadata:VideoFrameCallbackMetadata){
-   if(signal.aborted||video.classList.contains('playing'))return
-   if(metadata.mediaTime>=entrance)return show()
-   video.requestVideoFrameCallback(reveal)
-  }
-  video.requestVideoFrameCallback(reveal)
-  timer=window.setTimeout(show,240)
- },{signal,once:true})
  function play(media:Clip){
   if(signal.aborted)return
   const {movie,source}=media
   const url=URL.createObjectURL(movie)
   src=url
-  requested=performance.now()
+  copies=movie===source?1:passes
+  const requested=performance.now()
   video.src=url
   const retry=()=>{
    if(signal.aborted||src!==url)return
@@ -251,8 +299,21 @@ function start(p:Print){
   // Set the start before play. Seeking a playing movie during metadata
   // delivery can briefly discard the first decoded frame.
   const elapsed=p.lead&&p.began!==undefined?Math.min(.4,(performance.now()-p.began)/1000):0
-  if(p.settled||elapsed)video.currentTime=(p.settled?entrance:0)+elapsed
+  if(p.resumeAt!==undefined)video.currentTime=p.resumeAt
+  else if(p.settled||elapsed)video.currentTime=(p.settled?entrance:0)+elapsed
   if(!video.parentNode)p.node.appendChild(video)
+  video.onplaying=()=>{
+   video.onplaying=null
+   const valid=()=>!signal.aborted&&src===url
+   // Allow a frame of rounding at 30 fps, never a replay of the entrance.
+   const minimum=Math.max(p.settled?entrance:0,(p.resumeAt??0)-.04)
+   whenPainted(video,minimum,valid,()=>{
+    leadMs=Math.min(100,Math.max(0,performance.now()-requested-55))
+    video.classList.add('playing')
+    // Keep the moving preview underneath for the first composited paint.
+    if(p.lead)requestAnimationFrame(()=>{if(valid())clearOpening(p)})
+   })
+  }
   void video.play().catch(error=>{
    if(signal.aborted||src!==url)return
    if(error.name==='NotAllowedError'){
@@ -308,7 +369,7 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
     const p=prints.get(entry.target as HTMLElement)
     if(!p)continue
     p.visible=entry.isIntersecting&&entry.intersectionRatio>0
-    if(!p.visible)release(p)
+    if(!p.visible&&!players.has(p))clearOpening(p)
    }
    schedule()
   },{threshold:.001})
