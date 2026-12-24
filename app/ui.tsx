@@ -398,7 +398,7 @@ export function Share({r,expanded=false}:{r:View;expanded?:boolean}){
  </div>
 }
 type Setup={pending:SwitchDraft[];locked:boolean;saving:boolean;change:(c:SwitchDraft)=>void}
-function Switch({name,hint,on,setup,command,children,eligible=true,row}:{name:string;hint:ReactNode;on:boolean;setup:Setup;command:Toggle;children?:ReactNode;eligible?:boolean;row?:number}){
+export function Switch({name,hint,on,setup,command,children,eligible=true,row}:{name:string;hint:ReactNode;on:boolean;setup:Setup;command:Toggle;children?:ReactNode;eligible?:boolean;row?:number}){
  const description=useId()
  const wait=pendingToggle(setup.pending,command)
  const related=wait?.action==='extraPuppies'&&command.action==='extraPuppies'&&wait.target!==command.target
@@ -406,7 +406,8 @@ function Switch({name,hint,on,setup,command,children,eligible=true,row}:{name:st
  function change(){setup.change({...command,checked:!on})}
  return <button className="switch" role="switch" aria-label={name} aria-checked={on} aria-disabled={disabled}
   data-menu-sound={command.action==='pack'?command.pack:command.action==='extraPuppies'?command.target??command.action:command.action}
-  aria-busy={wait&&eligible?true:undefined} aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}
+  aria-busy={wait&&!related&&eligible?true:undefined} data-related={related&&eligible||undefined}
+  aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}
   style={row===undefined?undefined:css({'--row':row})}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/></button>
 }

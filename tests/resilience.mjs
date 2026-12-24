@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
-import {containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
+import {bindDialogFocus,containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard,bindDeleteKeyboard,bindEditor} from '../app/home-keyboard.ts'
 import {bindPlayerScroll,holdHandScroll,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
@@ -12,6 +12,36 @@ function env(){
  globalThis.window=new EventTarget()
  return async type=>{window.dispatchEvent(new Event(type));await Promise.resolve()}
 }
+test('A tap can focus the Delete field before the dialog recovers lost focus',async()=>{
+ env()
+ let frame,active=true
+ const field={},box={focus(){document.activeElement=box}}
+ const root=Object.assign(new EventTarget(),{firstElementChild:box,contains:el=>el===field||el===box})
+ window.requestAnimationFrame=fn=>{frame=fn;return 1}
+ window.cancelAnimationFrame=()=>{frame=undefined}
+ const release=bindDialogFocus(root,()=>active)
+ function blur(){
+  document.activeElement=null
+  root.dispatchEvent(new Event('focusout'))
+ }
+ blur()
+ await Promise.resolve()
+ assert.equal(document.activeElement,null)
+ document.activeElement=field
+ frame()
+ assert.equal(document.activeElement,field)
+ blur()
+ frame()
+ assert.equal(document.activeElement,box)
+ blur()
+ active=false
+ frame()
+ assert.equal(document.activeElement,null)
+ blur()
+ release()
+ assert.equal(frame,undefined)
+})
+
 test('Touch drags stay with an enabled placement slider even across the backdrop',t=>{
  env()
  const root={}

@@ -13,7 +13,7 @@ const modules=register({namespace:'board-ui'})
 const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner,discardContent}=await modules.import('../app/play.tsx',import.meta.url)
 const {Pending,ActionButton}=await modules.import('../app/pending.tsx',import.meta.url)
 await modules.unregister()
-const {Header,Avatar,DeckList,Help,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Header,Avatar,DeckList,Help,Modal,Lobby,Switch,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
 const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
@@ -985,6 +985,22 @@ test('Pup arrows and lobby card switches each select their own menu recording',a
   end=start+length
  }
 })
+test('Extra Puppies blocks conflicting switches without lighting them up',()=>{
+ const master={action:'extraPuppies',v:'off'},card={...master,target:'flip4'}
+ const row=(command,pending)=>render(Switch,{name:'Test',hint:'Test',on:true,command,
+  setup:{pending:[pending],saving:true,locked:false}})
+ for(const [command,pending] of [[master,card],[card,master],[master,{...card,target:'all'}]]){
+  const html=row(command,pending)
+  assert.match(html,/aria-disabled="true"/)
+  assert.match(html,/data-related="true"/)
+  assert.doesNotMatch(html,/aria-busy/)
+ }
+ for(const command of [master,card])assert.match(row(command,command),/aria-busy="true"/)
+ const sibling=row({...card,target:'hipBat'},card)
+ assert.match(sibling,/aria-disabled="false"/)
+ assert.doesNotMatch(sibling,/aria-busy|data-related/)
+})
+
 test('Extra Puppies includes all seven cards in the guide and enables Twins at three seats including bots',()=>{
  const lobby=(r,busy=false)=>render(Lobby,{r,busy,savingSetup:busy})
  const r={...table,phase:'lobby'}

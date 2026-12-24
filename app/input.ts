@@ -69,6 +69,26 @@ export function guardClicks(){
  }
 }
 
+// WebKit can run microtasks between focusout and focusin on a tap. Wait
+// until the native focus transfer finishes before recovering a lost focus.
+export function bindDialogFocus(root:HTMLDialogElement,active:()=>boolean){
+ let frame=0
+ function recover(){
+  if(active()&&!document.hidden&&!root.contains(document.activeElement))
+   (root.firstElementChild as HTMLElement)?.focus({preventScroll:true})
+ }
+ function blur(){
+  if(!frame)frame=window.requestAnimationFrame(()=>{frame=0;recover()})
+ }
+ root.addEventListener('focusout',blur)
+ document.addEventListener('visibilitychange',recover)
+ return ()=>{
+  root.removeEventListener('focusout',blur)
+  document.removeEventListener('visibilitychange',recover)
+  window.cancelAnimationFrame(frame)
+ }
+}
+
 // Short sheets and the backdrop have no scroll range to contain a gesture.
 export function containDialogScroll(e:WheelEvent|TouchEvent){
  const root=e.currentTarget

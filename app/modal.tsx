@@ -2,7 +2,7 @@
 import {useLayoutEffect,useRef,useSyncExternalStore,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
-import {containDialogScroll} from './input'
+import {bindDialogFocus,containDialogScroll} from './input'
 
 type Layer={root:HTMLDialogElement;priority:number;tableSheet:boolean;dismiss:()=>void;focus?:HTMLElement;scroll:number}
 const layers:Layer[]=[]
@@ -140,21 +140,12 @@ export function Modal({title,close,children,dock,wide=false,collapseTitle=false,
   root.addEventListener('wheel',containDialogScroll,{passive:false})
   root.addEventListener('touchmove',containDialogScroll,{passive:false})
   if(!board&&!tableSheet&&!restoreScroll)lockScroll()
-  // Reclaim focus after a pending choice removes or disables the focused
-  // button. A newly opened higher-priority reaction always wins.
-  function recover(){
-   if(active===layer&&!document.hidden&&!root.contains(document.activeElement))
-    (root.firstElementChild as HTMLElement)?.focus({preventScroll:true})
-  }
-  const blur=()=>queueMicrotask(recover)
-  root.addEventListener('focusout',blur)
-  document.addEventListener('visibilitychange',recover)
+  const releaseFocus=bindDialogFocus(root,()=>active===layer)
   layers.push(layer)
   layers.sort((a,b)=>a.priority-b.priority)
   sync()
   return()=>{
-   root.removeEventListener('focusout',blur)
-   document.removeEventListener('visibilitychange',recover)
+   releaseFocus()
    root.removeEventListener('wheel',containDialogScroll)
    root.removeEventListener('touchmove',containDialogScroll)
    layers.splice(layers.indexOf(layer),1)

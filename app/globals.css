@@ -180,7 +180,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .switch,.prefs .checkline{min-width:0;overflow-wrap:anywhere}
 .switch>span:nth-last-child(2){min-width:0;flex:1 1 0}
 .switch :is(.cardArt,.pup),:is(.pill,.big,.glass) svg{flex:none}
-.switch:is(:disabled,[aria-disabled=true]):not([aria-busy=true]) i{opacity:.68}
+.switch:is(:disabled,[aria-disabled=true]):not([aria-busy=true],[data-related]) i{opacity:.68}
 .switch[aria-busy=true] i{outline:2px dotted currentColor;outline-offset:2px}
 .switch:enabled:not([aria-disabled=true]):active i,.checkline:active input{box-shadow:inset 0 0 0 2px var(--ink)}
 .effectSettings label,.insertion label{font-variant-numeric:tabular-nums}
