@@ -2679,6 +2679,29 @@ test('Nope cancels both the reversal and the orientation change for either stack
   assert(!r.queue.length)
  }
 })
+test('A face-up Imploding Puppy stays public through swaps and shuffles with or without Flip 4',()=>{
+ for(const setup of [table,extrasTable]){
+  const {r,p,s,act,choose,play}=setup()
+  r.deck=['implode','skip','boom','see']
+  p[1].hand=hand('swap','now')
+  const checkPosition=at=>{
+   for(const v of [s(0),s(1),view(r,null,r.time)]){
+    assert.deepEqual(v.revealed??[],at<0?[]:[{at,k:'up'}])
+    assert.equal(v.up,at===0)
+   }
+  }
+  checkPosition(-1)
+  act(0,'draw')
+  checkPosition(-1)
+  choose(0,'3')
+  checkPosition(3)
+  play(1)
+  checkPosition(0)
+  play(1)
+  assert(r.deck.includes('up'))
+  checkPosition(r.deck.indexOf('up'))
+ }
+})
 test('Flip 4 follows individual duplicates, shuffles, swaps, short piles and independent Clone flips',()=>{
  const {r,p,play,act,s}=extrasTable()
  p[0].hand=hand('flip4','alter5','swap','now')

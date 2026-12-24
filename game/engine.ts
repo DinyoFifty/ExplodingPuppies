@@ -2019,7 +2019,9 @@ export function view(r:Room,guest:string|null,now:number):View{
  let waiting=''
  if(j)waiting=j.type==='block'?'Waiting for Nopes…':j.type==='watch'?'Clairvoyance window…':j.type==='claim'?'Defuse reaction…':acting(r,j).name+' is deciding…'
  const up=deck[0]==='up'
- const revealed=r.choices.includes('flip4')||r.exposed?.length?deck.flatMap((k,at)=>faceUp(r,at)?[{at,k}]:[]):undefined
+ // An armed Imploding Puppy carries its orientation in the deck, not in exposed.
+ const revealed=r.choices.includes('flip4')||r.exposed?.length||deck.includes('up')
+  ?deck.flatMap((k,at)=>faceUp(r,at)?[{at,k}]:[]):undefined
  const watchedBooms=guest===null?undefined:r.watchedBooms?.[p.id]
  const visibleTop=revealed?.[0]?.at===0?revealed[0].k:undefined
  const possible=deck.filter(k=>k==='boom'||k==='up').length+players.filter(q=>q.id!==p.id&&has(q,'boom')&&!q.hand.some(c=>c.k==='boom'&&c.mark)).length
