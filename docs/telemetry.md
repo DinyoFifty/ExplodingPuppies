@@ -34,7 +34,7 @@ All switches default off. Only the literal value `1` enables each one.
 - Worker `GITHUB_ISSUES_ENABLED` controls new issue creation independently.
   Keep it off to retain local counts without posting. Store
   `TELEMETRY_GITHUB_TOKEN` only as a Worker secret. Limit a fine-grained token
-  to DinyoFifty/ExplodingPuppies with Issues read/write and required metadata
+  to DinyoFifty/PuppyPanic with Issues read/write and required metadata
   access. Never expose a token through Pages, Vite or a workflow variable.
 - Set Worker `TELEMETRY_CLIENT_VERSION` to a verified public Pages build ID for
   attribution. Other browser IDs become `unverified`. An unexpected Worker

@@ -12,7 +12,7 @@ export const enabled=(env:TelemetryEnv)=>env.TELEMETRY_ENABLED==='1'&&env.GAME_D
 const issuesEnabled=(env:TelemetryEnv)=>enabled(env)&&env.GITHUB_ISSUES_ENABLED==='1'&&!!env.TELEMETRY_GITHUB_TOKEN?.trim()
 export const threshold=3
 const minute=60000, hour=60*minute, day=24*hour
-const github='https://api.github.com/repos/DinyoFifty/ExplodingPuppies/issues'
+const github='https://api.github.com/repos/DinyoFifty/PuppyPanic/issues'
 
 // No interaction with game quotas or room storage. Never trust client severity,
 // server event names, timestamps, counters, dedup keys, or arbitrary UUIDs.

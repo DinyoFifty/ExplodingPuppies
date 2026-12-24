@@ -1,9 +1,9 @@
 # Puppy Panic
 
-[Play in your browser](https://dinyofifty.github.io/ExplodingPuppies/) with 2 to 10 players. No account or download needed.
+[Play in your browser](https://dinyofifty.github.io/PuppyPanic/) with 2 to 10 players. No account or download needed.
 
 <p align="center">
-  <a href="https://dinyofifty.github.io/ExplodingPuppies/">
+  <a href="https://dinyofifty.github.io/PuppyPanic/">
     <img src="public/cards/defuse.webp" alt="Defuse" width="27%">
     <img src="public/cards/boom.webp" alt="Exploding Puppy" width="27%">
     <img src="public/cards/nope.webp" alt="Nope" width="27%">

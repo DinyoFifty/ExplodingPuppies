@@ -152,7 +152,7 @@ test('dedup survives cold starts, sends one fenced issue and never edits closed 
  assert.equal(record(again,settings,event,build,86400001),'accepted')
  assert.equal(calls.length,1)
  const [{url,init}]=calls
- assert.equal(url,'https://api.github.com/repos/DinyoFifty/ExplodingPuppies/issues')
+ assert.equal(url,'https://api.github.com/repos/DinyoFifty/PuppyPanic/issues')
  assert.equal(init.method,'POST')
  assert.equal(init.redirect,'manual')
  const payload=JSON.parse(init.body)
