@@ -5,7 +5,7 @@ import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard} from '../app/home-keyboard.ts'
-import {bindPlayerScroll,preserveRoomScroll,revealExtraCards} from '../app/room-scroll.ts'
+import {bindPlayerScroll,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
 
 function env(){
  globalThis.document=Object.assign(new EventTarget(),{hidden:false})
@@ -145,6 +145,25 @@ test('Home settles before native focus and never moves the field during keyboard
  stop()
  assert(!attrs.size)
 })
+test('Extra Puppies is in position before the first touch swipe and never follows a swipe during save',()=>{
+ env()
+ const lobby={scrollTop:200,clientHeight:880,scrollHeight:1500}
+ const panel={open:true,closest:s=>s==='.lobbyScroll'?lobby:null,
+  getBoundingClientRect:()=>({top:600,bottom:1030})}
+ Object.assign(window,{visualViewport:{height:700},matchMedia:q=>({matches:q==='(pointer: coarse)'}),
+  requestAnimationFrame:()=>assert.fail('Touch scrolling must not wait for a reveal frame')})
+ const pending=watchExtraInput()
+ revealExtraCards(panel,pending)
+ assert.equal(lobby.scrollTop,620)
+ assert(pending.signal.aborted)
+ for(const event of ['pointerdown','touchstart','touchmove','wheel','keydown']){
+  const saving=watchExtraInput()
+  window.dispatchEvent(new Event(event))
+  lobby.scrollTop=140
+  revealExtraCards(panel,saving)
+  assert.equal(lobby.scrollTop,140,event)
+ }
+})
 test('Extra Puppies reveals the panel once, rebounds in bounds and yields to input',()=>{
  env()
  let frame,calm=false
@@ -168,7 +187,7 @@ test('Extra Puppies reveals the panel once, rebounds in bounds and yields to inp
  assert.equal(lobby.scrollTop,620)
  assert.equal(page.scrollTop,50)
  assert.equal(frame,undefined)
- for(const event of ['pointerdown','touchstart','wheel','keydown']){
+ for(const event of ['pointerdown','touchstart','touchmove','wheel','keydown']){
   lobby.scrollTop=200
   revealExtraCards(panel)
   frame(0);frame(80)

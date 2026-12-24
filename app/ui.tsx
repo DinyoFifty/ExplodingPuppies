@@ -8,7 +8,7 @@ import {Scoreboard} from './scoreboard'
 import {Presets} from './presets'
 import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
 import {bindHomeKeyboard} from './home-keyboard'
-import {revealExtraCards} from './room-scroll'
+import {revealExtraCards,watchExtraInput} from './room-scroll'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
 import {QRCodeSVG} from 'qrcode.react'
@@ -353,11 +353,26 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
  const enabled=!!r.extraPuppies?.enabled
  // Only a local open should move this player's lobby. Joining a saved
  // room and receiving another player's setup changes leave it alone.
- const reveal=useRef(false)
+ const panel=useRef<HTMLDetailsElement>(null)
+ const pending=useRef<AbortController|undefined>(undefined)
  const stop=useRef<(()=>void)|undefined>(undefined)
- useLayoutEffect(()=>()=>stop.current?.(),[enabled,r.code])
+ function planReveal(open:boolean){
+  stop.current?.()
+  pending.current?.abort()
+  pending.current=open?watchExtraInput():undefined
+ }
+ function reveal(){
+  if(!panel.current?.open||!pending.current)return
+  stop.current=revealExtraCards(panel.current,pending.current)
+  pending.current=undefined
+ }
+ useLayoutEffect(()=>()=>planReveal(false),[r.code])
+ useLayoutEffect(()=>{
+  if(enabled)reveal()
+  else planReveal(false)
+ },[enabled])
  const master={...setup,change:(choice:SwitchDraft)=>{
-  reveal.current=!!choice.checked
+  planReveal(!!choice.checked)
   setup.change(choice)
  }}
  const rows=extraPreview(r.extraPuppies,r.players.length)
@@ -371,12 +386,8 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
   <Switch name="Extra Puppies" hint="Choose which extra cards go in the deck." on={enabled} setup={master} command={set(!enabled)}>
    <CardImage file="setup/extra-puppies.webp"/>
   </Switch>
-  {enabled&&<details className="more extraSetup" open onToggle={e=>{
-   stop.current?.()
-   if(reveal.current&&e.currentTarget.open)stop.current=revealExtraCards(e.currentTarget)
-   reveal.current=false
-  }}>
-   <summary onClick={()=>{reveal.current=true}}>Extra Puppies cards</summary>
+  {enabled&&<details ref={panel} className="more extraSetup" open onToggle={reveal}>
+   <summary onClick={()=>planReveal(!panel.current?.open)}>Extra Puppies cards</summary>
    <div className="extraTools">
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
      <small>Deck · {deck.size} cards ({change>0?'+':''}{change}{r.quick?' before cut':''})</small>
@@ -384,7 +395,11 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
     <button className="pill" data-menu-sound="all" disabled={locked&&!setup.saving} aria-disabled={locked} onClick={locked?undefined:()=>setup.change(bulk)}>{all?'Exclude All':'Include All'}</button>
    </div>
    {rows.some(row=>row.preview)&&<small>Twins is a preview. Its selection is saved for later.</small>}
-   <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}>
+   <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}
+    onScroll={e=>{
+     // Don't leave the later rows faded out if the first swipe reaches them early.
+     if(e.currentTarget.scrollTop>0)e.currentTarget.dataset.scrolled??=''
+    }}>
     {rows.map(({id,eligible,selected,quantity,preview},row)=>{
      const card=extraCards[id]
      return <Switch key={id} row={row} name={card.name} on={selected} setup={setup} eligible={eligible}

@@ -1,6 +1,20 @@
+// A swipe can start while the host's switch is still saving, before the
+// panel exists. Don't start (or restart) a reveal after the user takes over.
+export function watchExtraInput(){
+ const controller=new AbortController()
+ const options={passive:true,capture:true,signal:controller.signal}
+ const stop=()=>controller.abort()
+ for(const event of ['pointerdown','touchstart','touchmove','wheel','keydown','resize','pagehide']){
+  window.addEventListener(event,stop,options)
+ }
+ return controller
+}
+
 // Reveal the panel, leaving its own list at the first card. Safari scrolls
 // the lobby behind its HUD, other browsers scroll the document.
-export function revealExtraCards(panel:HTMLDetailsElement){
+export function revealExtraCards(panel:HTMLDetailsElement,pending?:AbortController){
+ if(pending?.signal.aborted)return
+ pending?.abort()
  const lobby=panel.closest<HTMLElement>('.lobbyScroll')
  const scroller=lobby?.clientHeight?lobby:document.scrollingElement
  if(!scroller||!panel.open)return
@@ -18,21 +32,17 @@ export function revealExtraCards(panel:HTMLDetailsElement){
  const distance=Math.min(end,limit-edge,panel.nextElementSibling?.hasAttribute('open')?bottom+24-height:end)
  if(distance<=0)return
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
- if(panel.closest('.calm')||reduced.matches){
+ // A native pan stays with the scroller under the initial touch. Put the
+ // list under the finger immediately instead of sliding it into the swipe.
+ if(window.matchMedia('(pointer: coarse)').matches||panel.closest('.calm')||reduced.matches){
   scroller.scrollTop=start+distance
   return
  }
- const listeners=new AbortController()
- const options={passive:true,capture:true,signal:listeners.signal}
+ const listeners=watchExtraInput()
  let frame:number,begin:number|undefined
- function stop(){
-  window.cancelAnimationFrame(frame)
-  listeners.abort()
- }
- for(const event of ['pointerdown','touchstart','wheel','keydown','resize','pagehide']){
-  window.addEventListener(event,stop,options)
- }
- reduced.addEventListener('change',stop,options)
+ const stop=()=>listeners.abort()
+ listeners.signal.addEventListener('abort',()=>window.cancelAnimationFrame(frame),{once:true})
+ reduced.addEventListener('change',stop,{signal:listeners.signal})
  const bounce=Math.min(13,distance*.07)
  const move=(now:number)=>{
   begin??=now
