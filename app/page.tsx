@@ -75,6 +75,7 @@ function Game(){
  const [speedPending,setSpeedPending]=useState(false)
  const speedLock=useRef<symbol|null>(null)
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
+ const [celebrate,setCelebrate]=useState(false)
  const [awake,setAwake]=useState(()=>read('awake')!=='0')
  const busy=!!pendingAction
  const [teamSession,setTeamSession]=useState(0)
@@ -196,6 +197,9 @@ function Game(){
    }
    if(!v.spectator&&(claim||next.resumeToken||prev?.phase!==v.phase||prev?.pausedAt!==v.pausedAt))
     rooms.current?.bind(next)
+   if(v.phase!==prev?.phase||v.match!==prev?.match){
+    setCelebrate(!claim&&!document.hidden&&v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match)
+   }
    if(v.phase==='end'&&prev?.phase==='play'&&prev.match===v.match){
     totals.current=finishRound(playerId.current,totals.current,v)
     setStats(totals.current)
@@ -831,7 +835,7 @@ function Game(){
      <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>location.reload()}>Reload room</button></>:
      <p>Loading table…</p>}</div>:
     r.spectator?<table.Spectator r={r} home={reset}/>:
-    r.phase==='end'?<table.Winner r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>

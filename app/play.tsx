@@ -1,6 +1,6 @@
 'use client'
 import {memo,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
-import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
+import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,Bone,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {teamOf,won,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
 import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,partnerFlags,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
@@ -727,13 +727,23 @@ export function HistoryPanel({r,away,section='history'}:{r:View;away?:string;sec
   </button>}</div>
  </div>
 }
-export function Winner({r,send,busy,show,away}:Props&{away?:string;show:(s:string)=>void}){
+// A single bounded CSS burst. Reopening a completed room skips it entirely.
+function VictoryBurst(){
+ return <span className="victoryBurst" aria-hidden="true">
+  {[-105,-82,-59,-34,-10,21,47,75,101].map((x,i)=>{
+   const Mark=i%2?Bone:PawPrint
+   return <Mark key={x} size={i%3===0?19:15} style={css({'--x':x+'px','--y':(i*17%37+10)+'px','--spin':(x*2)+'deg'})}/>
+  })}
+ </span>
+}
+export function Winner({r,send,busy,show,away,celebrate}:Props&{celebrate?:boolean;away?:string;show:(s:string)=>void}){
  const win=r.players.find(x=>x.id===r.winner)
  const team=teamOf(r,r.winner)
+ const burst=celebrate&&win&&<VictoryBurst/>
  const placed=r.teams?.length&&r.players.some(p=>p.placement!=null)
- return <section className="finish paper">{team?<div className="teamWin" style={teamColor(r,team)}>
+ return <section className="finish paper">{team?<div className="teamWin" style={teamColor(r,team)}>{burst}
   {teamMembers(r,team).map(p=><TeamAvatar key={p.id} p={p} r={r} t={team}/>)}
- </div>:win&&<div className="winavatar"><Crown fill="#ffbf2f"/><Avatar dog={win.dog}/></div>}
+ </div>:win&&<div className="winavatar">{burst}<Crown fill="#ffbf2f"/><Avatar dog={win.dog}/></div>}
  <h2>{!win?'Round tied':team?won(r,r.me)?'Your team wins!':teamName(r,team)+' wins!':won(r,r.me)?'You win!':win.name+' wins!'}</h2>
  <p>{team?teamMembers(r,team).map(p=>p.name).join(' + '):win?'Last pup standing':'No cards left to draw'} · Round {r.round}</p>
  {away&&<p role="status"><b>While you were away</b><br/>{away}</p>}

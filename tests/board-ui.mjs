@@ -23,6 +23,15 @@ test('The pile edges track public counts even as a card returns to the deck',()=
  }
 })
 
+test('Only a newly completed win gets one decorative burst, including a shared win',()=>{
+ const r={...table,phase:'end',winner:'b',round:3}
+ const burst=(value,celebrate)=>render(Winner,{r:value,celebrate}).match(/class="victoryBurst" aria-hidden="true"/g)?.length??0
+ assert.equal(burst(r,false),0)
+ assert.equal(burst({...r,winner:''},true),0)
+ assert.equal(burst(r,true),1)
+ assert.equal(burst({...r,teams:[{id:'pair',activeMember:'b',members:['a','b']}]},true),1)
+})
+
 test('Round results associate each player with the played, saves and wins columns',()=>{
  const players=[human,...bots].map((p,i)=>({...p,played:i+3,saves:i,wins:i+1}))
  const html=render(Winner,{r:{...table,players,phase:'end',winner:'b',round:3}})
