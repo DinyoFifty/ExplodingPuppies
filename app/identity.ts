@@ -108,6 +108,7 @@ export class ProfileSession{
  private pending:boolean
  private timer?:ReturnType<typeof setTimeout>
  private saving=false
+ private edits=0
 
  constructor(profile:PlayerProfile,request:Transport){
   this.profile=profile
@@ -141,11 +142,12 @@ export class ProfileSession{
   if(this.pending||this.profile.nickname||this.profile.avatarId)rememberProfile(this.profile)
  }
  async sync(recovered=false){
-  const local=this.profile
+  const local=this.profile,edits=this.edits
   if(this.pending)return this.flush()
   const remote=await this.request({action:'profile'})
   const latest=this.latest()
-  if(latest.nickname!==local.nickname||latest.avatarId!==local.avatarId)return
+  // Typing then clearing, or cycling back to Corgi, still counts as an edit.
+  if(edits!==this.edits||latest.nickname!==local.nickname||latest.avatarId!==local.avatarId)return
   if(remote!==null){
    if(!supportedSchema(remote)||remote.playerId!==local.playerId||!validAvatar(remote.avatarId)||typeof remote.nickname!=='string')throw Error('Invalid profile')
    if(remote.nickname===local.nickname&&remote.avatarId===local.avatarId)return
@@ -169,6 +171,7 @@ export class ProfileSession{
   const nickname=change.nickname===undefined?old.nickname:limitName(cleanName(change.nickname))
   const avatarId=validAvatar(change.avatarId)?change.avatarId:old.avatarId
   if(nickname===old.nickname&&avatarId===old.avatarId)return
+  this.edits++
   this.profile={playerId:old.playerId,nickname,avatarId}
   rememberProfile(this.profile)
   this.pending=true

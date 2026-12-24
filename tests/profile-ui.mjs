@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
@@ -17,6 +18,11 @@ test('The first portrait shows the Corgi without waiting for the sprite and resp
 test('The home emblem stays on Pick your pup and is absent from Join room',()=>{
  const entry=initial=>render(Landing,{saved:[],name0:'',dog0:1,initial})
  assert.match(entry(''),/class="logoArt".*Pick your pup/s)
+ assert.match(entry(''),/<img src="\/puppies\.webp"/)
+ const html=readFileSync('index.html','utf8')
+ assert.match(html,/href="\/puppies-small\.webp" as="image" media="\(max-width:735px\)"/)
+ assert.match(html,/href="\/puppies\.webp" as="image" media="\(min-width:736px\)"/)
+ assert.doesNotMatch(html,/href="\/dogs\.webp/)
  const join=entry('TESTAAA')
  assert.match(join,/Join room/)
  assert.doesNotMatch(join,/logoArt|logoFallback|puppies\.webp|Exploding Puppies/i)

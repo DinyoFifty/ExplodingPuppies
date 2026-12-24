@@ -465,7 +465,11 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  .glass svg{width:18px;height:18px}.navgroup{gap:6px}.glass.sound,.glass.settings,.glass[aria-label="How to play"]{width:39px}
  .landing{display:flex;flex-direction:column;gap:10px;padding:4px 0 14px}
  .hero{z-index:2}.hero .logoArt{transform:translateZ(0) rotate(-2deg)}
- .hero .logoArt::before{transform:translateY(4px);background:#061c3080}
+ .hero .logoArt::before{
+  transform:translateY(4px);background:#061c3080;
+  -webkit-mask-image:url(/puppies-small.webp);
+  mask-image:url(/puppies-small.webp)
+ }
  .playerRange{font-size:.98rem;margin-top:12px;gap:7px}.playerRange svg{width:17px;height:17px}
  .entry{width:min(100%,385px);padding:19px 21px 24px}
  .paper{border-radius:23px;border-width:3px;box-shadow:inset 0 2px 0 #fff9,inset 0 -5px 0 #e9c691,0 6px 0 var(--ink),0 20px 32px #02142335}

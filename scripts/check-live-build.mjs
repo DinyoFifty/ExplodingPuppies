@@ -11,8 +11,20 @@ if(styles.length!==1||!/-[\w-]{8,}\.css$/.test(styles[0])||
 const corgi=readFileSync('app/corgi.webp','base64')
 if(!readFileSync('out/'+styles[0],'utf8').includes('data:image/webp;base64,'+corgi))
  throw Error('The first Corgi portrait must ship inline with the Pages stylesheet')
-const script=globSync('assets/*.js',{cwd:'out'}).some(file=>
- head.includes('src="/ExplodingPuppies/'+file+'"')&&readFileSync('out/'+file,'utf8').includes(expected))
-if(!script||!html.includes('content="'+expected+'"')||
+const scripts=globSync('assets/*.js',{cwd:'out'})
+const entry=scripts.find(file=>head.includes('src="/ExplodingPuppies/'+file+'"'))
+const home=entry&&readFileSync('out/'+entry,'utf8')
+if(!home||!home.includes(expected)||!html.includes('content="'+expected+'"')||
  readFileSync('out/sw.js','utf8')!==cleanupScript(expected))throw Error('Pages HTML, JavaScript and service worker must match')
+// Without a backend Vite drops the gameplay entry point from the offline screen.
+const table=scripts.find(file=>file.startsWith('assets/play-'))
+if(!table||head.includes(table)||head.includes('dogs.webp'))
+ throw Error('The table and avatar sheet must stay off the initial Home load')
+if((process.env.VITE_BACKEND_URL||!home.includes('Multiplayer is offline'))&&!home.includes(table.slice('assets/'.length)))
+ throw Error('The configured client must be able to open the table')
+const board=readFileSync('out/'+table,'utf8')
+for(const file of ['see','see5']){
+ const image=readFileSync('public/cards/'+file+'.webp','base64')
+ if(home.includes(image)||!board.includes(image))throw Error('Future cards must ship with the table')
+}
 console.log('Pages release',expected)

@@ -18,6 +18,11 @@ import {cardSearch} from './hand-order'
 import {remainingMs} from './transport'
 import {ResumeDecision} from './modal'
 import {spokenCard} from './artwork'
+// Both See the Future variants can appear on the discard pile before any card fetch completes.
+export const futureArt=import.meta.env?.PROD?import.meta.glob(
+ ['../public/cards/see.webp','../public/cards/see5.webp'],{eager:true,query:'?inline',import:'default'}
+):{}
+
 export type ReceivedView=View&{receivedAt:number;offset?:number}
 type Props={r:ReceivedView;send:Act;busy:boolean}
 // A preview can open halfway through a timer. Use the original response time

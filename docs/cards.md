@@ -105,7 +105,7 @@ The player's own visible hand, authorized future prompts, public face-up draw ca
 
 ## Sources and permissions
 
-The original title and avatar art first appeared in `4b617c3`. The project owner confirmed permission to publish the artwork in this game. That confirmation does not establish redistribution rights for other projects. The Zombie Defuse illustration shares elements of its composition with the reference card. Verify permissions for any reuse with the relevant rights holders.
+The phone logo in `public/puppies-small.webp` is a 544-pixel copy of `public/puppies.webp`. The original title and avatar art first appeared in `4b617c3`. The project owner confirmed permission to publish the artwork in this game. That confirmation does not establish redistribution rights for other projects. The Zombie Defuse illustration shares elements of its composition with the reference card. Verify permissions for any reuse with the relevant rights holders.
 
 The [font licenses](../public/fonts/) cover Lilita and Nunito. The [Lucide notice](../public/licenses/lucide.txt) covers the icons. The effects in `app/table-sounds.mp3` and `app/menu-sounds.mp3` were generated with OpenAI Sound and edited for this game. The menu recording includes breed-inspired dog sounds and shorter edits of matching card effects. Keep the clip times in `app/sounds.ts` in sync with both recordings. The original interface and fallback tones come from `app/audio.ts`.
 

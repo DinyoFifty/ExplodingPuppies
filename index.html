@@ -9,14 +9,14 @@
   <meta name="referrer" content="no-referrer">
   <meta name="game-build" content="EP_RELEASE_TAG">
   <link rel="icon" href="/favicon.svg">
-  <link rel="preload" href="/puppies.webp" as="image">
-  <link rel="preload" href="/dogs.webp?v=2" as="image">
+  <link rel="preload" href="/puppies-small.webp" as="image" media="(max-width:735px)">
+  <link rel="preload" href="/puppies.webp" as="image" media="(min-width:736px)">
   <link rel="preload" href="/fonts/lilita.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <title>Exploding Puppies</title>
 </head>
 <body>
-  <div id="game"></div>
+  <div id="game"><div class="scene bright" aria-hidden="true"><div class="rays"></div><div class="dots"></div></div></div>
   <script type="module" src="/app/main.tsx"></script>
 </body>
 </html>

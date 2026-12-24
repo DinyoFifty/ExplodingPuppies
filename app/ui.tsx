@@ -61,11 +61,21 @@ export function Avatar({dog,portrait=false}:{dog:number;portrait?:boolean}){
   {!ready&&<PawPrint aria-hidden="true"/>}
  </span>
 }
+// WebKit can fetch an img's fallback URL before React inserts it into a picture.
+// Choose the same URL as the matching preload before assigning src.
+const smallLogo=typeof window!=='undefined'&&window.matchMedia?.('(max-width:735px)')
+function watchLogo(update:()=>void){
+ if(!smallLogo)return()=>{}
+ smallLogo.addEventListener('change',update)
+ return()=>smallLogo.removeEventListener('change',update)
+}
+const useSmallLogo=()=>useSyncExternalStore(watchLogo,()=>!!smallLogo&&smallLogo.matches,()=>false)
 export function Logo(){
+ const small=useSmallLogo()
  const [failed,setFailed]=useState(false)
  if(failed)return <span className="logoFallback">Exploding Puppies</span>
  return <picture className="logoArt">
-  <img src={basePath+'puppies.webp'} alt="Exploding Puppies" width={1040} height={1040} loading="eager" fetchPriority="high" decoding="sync" onError={()=>setFailed(true)}/>
+  <img src={basePath+(small?'puppies-small.webp':'puppies.webp')} alt="Exploding Puppies" width={1040} height={1040} loading="eager" fetchPriority="high" decoding="sync" onError={()=>setFailed(true)}/>
  </picture>
 }
 // Duel positions share a single back. Labels only identify publicly known cards.
@@ -166,7 +176,11 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   const value=read(favoriteKey)
   return value&&validAvatar(Number(value))?Number(value):null
  })
- const [name,setName]=useState(name0),[chosen,setChosen]=useState(favorite??dog0),[join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
+ // Server-only recovery may finish after the form is already interactive.
+ // A blank edit and an explicit Corgi pick are both real choices.
+ const [draft,setName]=useState<string>(),[selection,setChosen]=useState<number|null>(favorite)
+ const name=draft??name0,chosen=selection??dog0
+ const [join,setJoin]=useState(!!initial),[code,setCode]=useState(initial)
  const [warn,setWarn]=useState<'name'|'code'|''>('')
  const warning=warn==='name'?'Enter a name or roll the dice.':warn==='code'?'Enter the 7-character room code. Codes skip I, O, 0 and 1.':error
  const [availability,setAvailability]=useState<{code:string;ids:number[];playing:boolean;seated?:boolean}>()
@@ -498,13 +512,10 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
   </div>
  </section></div>
 }
-// Both See the Future variants can appear on the discard pile before any card fetch completes.
-const futureArt=import.meta.env?.PROD?import.meta.glob(
- ['../public/cards/see.webp','../public/cards/see5.webp'],{eager:true,query:'?inline',import:'default'}
-):{}
-const ArtContext=createContext({revive:true,edition:0})
-export function CardSet({match='',revive=true,children}:{match?:string;revive?:boolean;children:ReactNode}){
- const value=useMemo(()=>({revive,edition:explosionEdition(match)}),[revive,match])
+type FutureArt=Record<string,unknown>
+const ArtContext=createContext<{revive:boolean;edition:number;futureArt?:FutureArt}>({revive:true,edition:0})
+export function CardSet({match='',revive=true,futureArt,children}:{match?:string;revive?:boolean;futureArt?:FutureArt;children:ReactNode}){
+ const value=useMemo(()=>({revive,edition:explosionEdition(match),futureArt}),[revive,match,futureArt])
  return <ArtContext.Provider value={value}>{children}</ArtContext.Provider>
 }
 export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:number}){
@@ -513,6 +524,7 @@ export function CardArt({k,revive,offset=0}:{k:Key;revive?:boolean;offset?:numbe
  return <CardImage key={file} file={file}/>
 }
 function CardImage({file,back}:{file:string;back?:BackKind}){
+ const {futureArt}=useContext(ArtContext)
  const [attempt,setAttempt]=useState(0)
  useEffect(()=>{
   if(attempt<2)return
@@ -528,7 +540,7 @@ function CardImage({file,back}:{file:string;back?:BackKind}){
  if(attempt>=2)return <span aria-hidden="true" className={frame+' artFallback'}>
   {back==='god'?<Star/>:back==='devil'?<X/>:<PawPrint/>}
  </span>
- const art=futureArt['../public/'+file]
+ const art=futureArt?.['../public/'+file]
  const src=basePath+file+'?v='+gameBuild+(attempt?'&retry=1':'')
  return <picture className={frame}>
   {!attempt&&typeof art==='string'&&<source type="image/webp" srcSet={art}/>}

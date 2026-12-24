@@ -244,6 +244,19 @@ test('A slow response never overwrites newer edits or writes preferences to the 
  assert.deepEqual(calls.map(c=>c.nickname),[undefined,'First','Second'])
  assert.deepEqual(loadProfile().profile,{...profile,nickname:'Second'})
 })
+test('Late recovery cannot undo clearing the nickname or picking the default pup again',async()=>{
+ browser()
+ const server=sample(),local={...server,nickname:'',avatarId:0}
+ rememberProfile(local)
+ const session=new ProfileSession(local,async()=>server)
+ const sync=session.sync()
+ session.edit({nickname:'Poppy',avatarId:2})
+ session.edit({nickname:'',avatarId:0})
+ await sync
+ await session.flush()
+ assert.deepEqual(session.latest(),local)
+ assert.deepEqual(loadProfile().profile,local)
+})
 test('Expiry prunes one banner and a per-player dismissal blocks stale lists and other tabs',()=>{
  browser()
  const profile=sample()

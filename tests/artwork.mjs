@@ -37,7 +37,7 @@ test('Every dealt, mat, orientation and saved-game ID has a reviewed illustratio
  const dealt=Object.keys(pool).filter(k=>pool[k]>0)
  assert.equal(pool.twins,1)
  assert.deepEqual([...dealt,'god','devil','up','defuse'].sort(),keys.sort())
- const expected=new Set(['dogs.webp','puppies.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
+ const expected=new Set(['dogs.webp','puppies.webp','puppies-small.webp','setup/extra-puppies.webp','favicon.svg','fonts/lilita.woff2','fonts/nunito.woff2',
   ...Object.values(backArt),...explosions,...keys.flatMap(k=>[faceArt(k),faceArt(k,false)])].map(f=>'public/'+f))
  const manifest=readFileSync('tests/card-art.sha256','utf8').trim().split('\n').map(line=>line.split('  '))
  assert.deepEqual(manifest.map(([,file])=>file).sort(),[...expected].sort(),'review changes in docs/cards.md')

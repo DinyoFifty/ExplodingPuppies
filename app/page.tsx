@@ -7,7 +7,7 @@ import {botPace,normalizeCode,twinsEnabled,type View,type Command,type Stats,typ
 import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,CardSet,Share,Paused,ExitOptions} from './ui'
 import {Reviews} from './reviews'
 import {soundChange} from './effects'
-import {Board,Spectator,Reveals,HistoryPanel,ReactionTray,Winner,TeamRoster,type ReceivedView} from './play'
+import type {ReceivedView} from './play'
 import {Preferences,SettingsPanel} from './preferences'
 import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
 import {PreferenceStore} from './preference-store'
@@ -90,6 +90,25 @@ function Game(){
   setFail(false)
  },[])
  const [resume,setResume]=useState(false),[waking,setWaking]=useState(false),[mirror,setMirror]=useState(false)
+ // Give Home the first paint. Load the table immediately for an invite or saved seat.
+ const [table,setTable]=useState<typeof import('./play')>()
+ const [tableFailed,setTableFailed]=useState(false)
+ const onHome=!!home&&!resume&&!r
+ const needsTable=!!r||resume
+ useEffect(()=>{
+  if(table||(!onHome&&!needsTable))return
+  let active=true
+  const load=()=>import('./play').then(module=>{
+   if(active)setTable(module)
+  }).catch(()=>{
+   // A failed warm-up is retried on entry. Never block Home or the lobby.
+   if(active&&needsTable)setTableFailed(true)
+  })
+  let frame=0,timer=0
+  if(needsTable)void load()
+  else frame=requestAnimationFrame(()=>{timer=window.setTimeout(load,0)})
+  return()=>{active=false;cancelAnimationFrame(frame);clearTimeout(timer)}
+ },[onHome,needsTable,table])
  const menuVisible=!!home&&!resume&&(!r||r.phase==='lobby')
  useEffect(()=>{
   if(menuVisible&&sound&&volume&&custom)void audio.prepareMenu()
@@ -418,25 +437,18 @@ function Game(){
     const watching=new URLSearchParams(location.search).get('watch')==='1'
     const initial=code&&(!cache.dismissed(code)||watching)?code:''
     if(code&&!initial)replaceUrl(basePath)
-    const ready=!initial&&(!known||profile.nickname!==''||profile.avatarId!==0)
-    const showHome=({nickname,avatarId}:PlayerProfile)=>setHome({
+    const homeFields=({nickname,avatarId}:PlayerProfile)=>({
      nickname:code?nickname:nicknameDraft(nickname,location.hash),avatarId,initial
     })
-    if(ready)showHome(profile)
+    const localHome=homeFields(profile)
+    setHome(localHome)
+    if(initial)setResume(true)
     window.addEventListener('pagehide',session.flush)
     window.addEventListener('online',session.flush)
     if(known&&!totals.current)void request<Stats>({action:'stats'}).then(s=>{
      if(live)syncStats(s)
     }).catch(()=>{})
     preferences.current=store=new PreferenceStore(profile.playerId,cmd=>request<PreferenceRecord|null>(cmd))
-    const loadSettings=store.sync().catch(()=>{if(live)diagnostic('preferences')})
-    setPrefs(store.value)
-    // Wait for server-only recovery and settings before attempting rejoin.
-    try{await session.sync(recovered)}catch{
-     if(live)setError('Couldn’t sync your profile. Using this browser’s saved details.')
-    }
-    await loadSettings
-    if(!live)return
     setPrefs(store.value)
     window.addEventListener('online',store.flush)
     window.addEventListener('pagehide',store.flush)
@@ -448,9 +460,25 @@ function Game(){
       if(v&&!v.spectator&&data?.code===v.code&&Number.isSafeInteger(data.epoch)&&data.epoch>(v.leaseEpoch??0))supersede()
      }
     }catch{} // Private webviews can disable both storage events and channels.
-    if(!ready)showHome(session.profile)
+    // Fill untouched fields in the open form as each background read finishes.
+    const settings=store
+    const loadSettings=settings.sync().then(()=>{
+     if(live)setPrefs(settings.value)
+    }).catch(()=>{if(live)diagnostic('preferences')})
+    const user=session
+    void user.sync(recovered).then(()=>{
+     if(!live||current.current||profile.nickname||profile.avatarId)return
+     const restored=homeFields(user.profile)
+     if(restored.nickname!==localHome.nickname||restored.avatarId!==localHome.avatarId)
+      setHome(previous=>previous===localHome?restored:previous)
+    }).catch(()=>{
+     if(live&&!current.current)setError('Couldn’t sync your profile. Using this browser’s saved details.')
+    })
     if(!initial)return
-    setResume(true)
+    // With no local reaction rules, admission already reads them server-side.
+    // Reconcile existing local rules before sending them with a seat claim.
+    if(!watching&&settings.reactions)await loadSettings
+    if(!live)return
     const baseline=read(leaseKey(initial))
     let attempt=0,reader:AbortController|undefined
     const finish=()=>{
@@ -518,6 +546,7 @@ function Game(){
     }
    }
  },[audio,request,reset,shownext,supersede,leaseKey,stopReads,syncStats])
+ const hasHome=!!home
  const roomCode=r?.code
  const screen=useRef<HTMLElement>(null)
  useLayoutEffect(()=>{
@@ -527,7 +556,7 @@ function Game(){
   if(scroller)return preserveRoomScroll(scroller)
  },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated])
  useEffect(()=>{
-   if(!home)return
+   if(!hasHome)return
    const cache=rooms.current!
    const changed=(e:StorageEvent)=>{
     if(e.key==='ep.mute'){
@@ -550,9 +579,9 @@ function Game(){
    }
    window.addEventListener('storage',changed)
    return()=>window.removeEventListener('storage',changed)
- },[home,leaseKey,lost,reset,supersede,audio])
+ },[hasHome,leaseKey,lost,reset,supersede,audio])
  useEffect(()=>{
-   if(!home||roomCode||resume)return
+   if(!onHome)return
    const cache=rooms.current!
    let live=true,hidden=document.hidden,version=0,loading:AbortController|undefined
    let timer:ReturnType<typeof setTimeout>
@@ -588,7 +617,7 @@ function Game(){
     window.removeEventListener('pagehide',hide)
     window.removeEventListener('pageshow',restored)
    }
- },[home,roomCode,resume,refresh,request])
+ },[onHome,refresh,request])
  useLayoutEffect(()=>{
   if(!roomCode||mirror||outdated)return
   const channel=socket.current=new RoomSocket(roomCode)
@@ -781,7 +810,7 @@ function Game(){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <CardSet match={r?.match} revive={r?.revive}>
+ return <CardSet match={r?.match} revive={r?.revive} futureArt={table?.futureArt}>
   {!r&&!resume&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
   data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
@@ -789,12 +818,16 @@ function Game(){
   {r&&home&&!resume&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
   {!r?home&&!resume?<Landing preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
-    r.spectator?<Spectator r={r} home={reset}/>:
-    r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    r.phase==='lobby'?<Lobby r={r} readRoom={()=>current.current} send={send} busy={unavailable} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:r.phase==='end'?<Winner r={r} away={away} send={send} busy={unavailable} show={show}/>:<Board away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
-  {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
+    !r.spectator&&r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
+    !r.spectator&&r.phase==='lobby'?<Lobby r={r} readRoom={()=>current.current} send={send} busy={unavailable} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:
+    !table?<div className="connecting" role="status">{tableFailed?
+     <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>location.reload()}>Reload room</button></>:
+     <p>Loading table…</p>}</div>:
+    r.spectator?<table.Spectator r={r} home={reset}/>:
+    r.phase==='end'?<table.Winner r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+  {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
-   dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable}/>}>
+   dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>
    {!r&&modal==='settings'&&<SettingsPanel awake={awake} setAwake={on=>{save('awake',on?'1':'0');setAwake(on)}} motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
     setMotion={motion=>remember({...prefs,motion})}
     setCustom={enabled=>{save('customSounds',enabled?'1':'0');setCustom(enabled)}}/>}
@@ -810,8 +843,8 @@ function Game(){
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r} expanded/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
-   {r&&historyOpen&&<HistoryPanel away={away} r={r} section={modal} key={r.match}/>}
-   {r&&modal==='players'&&<TeamRoster r={r}/>}
+   {table&&r&&historyOpen&&<table.HistoryPanel away={away} r={r} section={modal} key={r.match}/>}
+   {table&&r&&modal==='players'&&<table.TeamRoster r={r}/>}
   </Modal>}
   {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
   {(disconnected||r&&!exhausted&&(error||offline||waking||serverNotice))&&<div className="toast" role="status">
