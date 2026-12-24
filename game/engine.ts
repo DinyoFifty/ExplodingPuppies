@@ -1970,7 +1970,7 @@ export function view(r:Room,guest:string|null,now:number):View{
    ...(r.phase!=='play'&&person.session&&{session:{rounds:person.session.rounds,played:person.session.played,saves:person.session.saves}}),
    saves:person.saves,played:person.played,cursed:q.cursed,curseUntilDraw:q.curseUntilDraw,outTurn:q.outTurn,
    barking:q.barking,tower:q.tower,hipBat:q.hipBat,claim:r.teams&&q.claim?{...q.claim,by:displaySeat(r,q.claim.by)}:q.claim,
-   ...(r.teams&&{placement:q.placement,deaths:person.deaths}),barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
+   ...(r.teams&&{placement:q.placement}),...((r.teams||r.phase==='end')&&{deaths:person.deaths}),barkVictim:cause==='bark'&&r.revive,count:hand.length,marks:q.id===p.id&&p.cursed?[]:hand.filter(c=>c.mark).map(c=>c.k),god:!(q.id===p.id&&p.cursed)&&hand.some(c=>c.k==='god')}
   }),
   ...(pausedWatch&&{pausedWatch}),
   ...(twinsEnabled&&godBoostEnabled(r)&&!p.cursed&&has(p,'god')?{godBoost:true}:{}),

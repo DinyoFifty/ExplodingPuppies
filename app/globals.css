@@ -1598,3 +1598,9 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 .scoreboard th:first-child{text-align:left;overflow-wrap:anywhere}
 .scoreboard span,.scoreboard small{color:var(--teal)}
 .scoreboard small{margin-top:6px}
+
+.achievements>div{padding:9px 0;border-top:1px solid #76562c40}
+.achievements strong{display:flex;align-items:center;gap:5px}
+.achievements .row small{flex:none}
+.achievements small{color:var(--teal)}
+.achievements progress{display:block;margin-top:6px;width:100%;height:10px;accent-color:var(--teal)}

@@ -81,3 +81,12 @@ test('Saved rooms count down from directory timestamps and tolerate old entries'
  assert.match(home({...room,expiresAt:10001+120*60000}),/Expires in 2h</)
  assert.match(home({...room,expiresAt:9999}),/May have expired/)
 })
+
+test('Achievements reflect existing lifetime stats, tier boundaries and completed tracks',()=>{
+ const s={games:10,wins:1,saves:101,tricks:99,draws:0,deaths:0}
+ const html=render(StatsPanel,{s,fail:false})
+ assert.match(html,/Lifetime achievements · 8\/24/)
+ assert.match(html,/Rounds completed · 10 \/ 50/)
+ assert.match(html,/Close call.*Complete.*Successful saves · 101/s)
+ assert.equal(render(StatsPanel,{s}),html)
+})

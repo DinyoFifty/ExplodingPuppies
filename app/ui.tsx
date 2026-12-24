@@ -3,6 +3,7 @@
 import {createContext,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
 import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
+import {Achievements} from './achievements'
 import {Scoreboard} from './scoreboard'
 import {Presets} from './presets'
 import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from './setup'
@@ -532,6 +533,7 @@ export function StatsPanel({s,fail}:{s:Stats|null;fail:boolean}){
  return <>{fail&&<p role="status">Couldn’t refresh stats. Showing saved totals.</p>}
  <div className="statgrid">{[[s.wins,'Wins'],[s.games,'Games'],[s.games?Math.round(100*s.wins/s.games)+'%':'–','Win rate'],[s.saves,'Saves'],[s.tricks,'Cards played'],[s.draws,'Draws']].map(([v,k])=>
   <div key={k}><b style={css({'--digits':String(v).length})}>{v}</b><small>{k}</small></div>)}</div>
+ <Achievements stats={s}/>
  <p className="fine">Completed rounds, including bot games, count toward these stats. Use the same browser on this device to keep your guest profile. Clearing site data resets access.</p></>
 }
 function RoomGuide({r}:{r:View}){
