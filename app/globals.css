@@ -51,7 +51,15 @@ main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;disp
 .roomid{letter-spacing:1.5px;font-size:1.1rem}
 .landing,section.lobby{width:100%;max-width:1040px;margin:auto;display:grid;align-items:center;justify-content:center;grid-template-columns:1.25fr 1fr;gap:clamp(45px,6vw,104px);padding:18px 0 clamp(35px,6vh,86px)}
 .hero{max-width:min(100%,65vh);justify-self:center;position:relative;width:100%;animation:pop .38s ease-out}
-.hero img{filter:drop-shadow(0 10px 0 #041f3570);transform:rotate(-3deg)}
+/* Keep the emblem and its shadow together while the pup below animates.
+   The shadow uses the same silhouette without a live drop-shadow filter. */
+.hero .logoArt{position:relative;transform:translateZ(0) rotate(-3deg)}
+.hero .logoArt::before{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ background:#041f3570;transform:translateY(10px);
+ -webkit-mask:url(/puppies.webp) center/contain no-repeat;
+ mask:url(/puppies.webp) center/contain no-repeat
+}
 .playerRange{justify-content:center;gap:10px;color:var(--cream);font-size:1.32rem;letter-spacing:.03em;text-shadow:0 2px 0 var(--ink);margin-top:26px}
 .playerRange svg{color:var(--gold)}.playerRange span{width:46px;height:2px;background:#61b2b9;border-radius:100%}
 .paper{color:var(--ink);background:var(--paper);border:4px solid var(--ink);border-radius:30px;box-shadow:inset 0 3px 0 #ffffffe0,inset 0 -6px 0 #e9c691,0 8px 0 var(--ink),0 22px 36px #00182835;position:relative;padding:28px}
@@ -441,7 +449,8 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  main{padding:0 14px 22px}.nav{padding:14px 0 7px}.glass{font-size:.91rem;height:39px;padding:0 12px;border-radius:12px;gap:6px}
  .glass svg{width:18px;height:18px}.navgroup{gap:6px}.glass.sound,.glass.settings,.glass[aria-label="How to play"]{width:39px}
  .landing{display:flex;flex-direction:column;gap:10px;padding:4px 0 14px}
- .hero{z-index:2}.hero img{transform:rotate(-2deg);filter:drop-shadow(0 4px 0 #061c3080)}
+ .hero{z-index:2}.hero .logoArt{transform:translateZ(0) rotate(-2deg)}
+ .hero .logoArt::before{transform:translateY(4px);background:#061c3080}
  .playerRange{font-size:.98rem;margin-top:12px;gap:7px}.playerRange svg{width:17px;height:17px}
  .entry{width:min(100%,385px);padding:19px 21px 24px}
  .paper{border-radius:23px;border-width:3px;box-shadow:inset 0 2px 0 #fff9,inset 0 -5px 0 #e9c691,0 6px 0 var(--ink),0 20px 32px #02142335}
