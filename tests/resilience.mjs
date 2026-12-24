@@ -2,10 +2,10 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
-import {bindDialogFocus,containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
+import {bindDialogFocus,containDialogScroll,depthThumb,dragDepth,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard,bindDeleteKeyboard,bindEditor} from '../app/home-keyboard.ts'
-import {bindPlayerScroll,holdHandScroll,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
+import {bindPlayerScroll,revealHandPrompt,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
 
 function env(){
  globalThis.document=Object.assign(new EventTarget(),{hidden:false})
@@ -40,6 +40,35 @@ test('A tap can focus the Delete field before the dialog recovers lost focus',as
  blur()
  release()
  assert.equal(frame,undefined)
+})
+
+test('Pressing away from the thumb selects immediately and tracks one pointer until release',()=>{
+ let capture
+ const positions=[]
+ const slider={max:'50',valueAsNumber:0,disabled:false,
+  getBoundingClientRect:()=>({left:50,width:200+depthThumb}),
+  setPointerCapture:id=>{capture=id},hasPointerCapture:id=>capture===id,
+  focus:opts=>assert.equal(opts.preventScroll,true)}
+ function press(type,x,overrides={}){
+  dragDepth({currentTarget:slider,type,clientX:50+depthThumb/2+x,pointerId:1,isPrimary:true,
+   button:0,preventDefault(){},...overrides},pos=>{positions.push(pos);slider.valueAsNumber=pos})
+ }
+ press('pointermove',100)
+ press('pointerdown',180,{button:2})
+ assert.equal(capture,undefined)
+ press('pointerdown',180)
+ assert.deepEqual(positions,[45])
+ press('pointermove',181)
+ press('pointermove',40,{pointerId:2,isPrimary:false})
+ press('pointermove',101)
+ press('pointermove',-100)
+ press('pointermove',350)
+ capture=undefined
+ press('pointermove',80)
+ slider.disabled=true
+ press('pointerdown',60)
+ assert.deepEqual(positions,[45,25,0,50])
+ assert.equal(capture,undefined)
 })
 
 test('Touch drags stay with an enabled placement slider even across the backdrop',t=>{
@@ -483,47 +512,44 @@ test('Ending my turn honors the remaining time since the last release on the pla
  assert.deepEqual(seen,['me','latest','me','next'])
  dispose()
 })
-test('Clearing a tall card panel preserves the hand offset without forcing scroll',t=>{
+test('Card prompts reveal only the clipped portion and never reserve space on close',t=>{
  env()
- globalThis.requestAnimationFrame=()=>1
- globalThis.cancelAnimationFrame=()=>{}
- t.after(()=>{
-  delete globalThis.getComputedStyle
-  delete globalThis.requestAnimationFrame
-  delete globalThis.cancelAnimationFrame
- })
+ t.after(()=>{delete globalThis.getComputedStyle})
  for(const inner of [true,false]){
-  const main=new EventTarget()
-  document.scrollingElement={}
-  const scroller=inner?main:document.scrollingElement
-  const events=inner?main:window
-  let natural=800.4,top=520
-  const hand={
-   closest:()=>main,style:{},
-   getBoundingClientRect(){return {height:Math.max(natural,parseFloat(this.style.minHeight)||0)}},
-   get offsetHeight(){return Math.round(this.getBoundingClientRect().height)},
+  const moves=[]
+  const scrollBy=move=>moves.push(move)
+  let reduced=false,calm=false,tray,dialog=false
+  window.visualViewport={offsetTop:0,height:650}
+  window.matchMedia=()=>({matches:reduced})
+  document.scrollingElement=inner?null:{scrollBy}
+  const main={
+   classList:{contains:()=>calm},scrollBy:inner?scrollBy:assert.fail,
+   getBoundingClientRect:()=>({bottom:810}),
+   querySelector:selector=>selector==='.nav'?{getBoundingClientRect:()=>({bottom:70})}:
+    selector==='dialog[open]'?dialog:tray
   }
-  Object.defineProperties(scroller,{
-   clientHeight:{value:650},scrollHeight:{get:()=>400+hand.offsetHeight},
-   scrollTop:{get:()=>Math.min(top,scroller.scrollHeight-scroller.clientHeight)},
-  })
-  globalThis.getComputedStyle=()=>({overflowY:inner?'auto':'visible'})
-  let release=holdHandScroll(hand)
-  natural=610
-  assert.equal(scroller.scrollTop,520)
-  assert.equal(hand.offsetHeight,771)
-  release=holdHandScroll(hand,release)
-  natural=460
-  assert.equal(scroller.scrollTop,520)
-  top=430
-  events.dispatchEvent(new Event('scroll'))
-  assert.equal(hand.offsetHeight,680)
-  top=0
-  events.dispatchEvent(new Event('scroll'))
-  assert.equal(hand.style.minHeight,'')
-  assert.equal(hand.offsetHeight,460)
-  release()
-  assert.equal(holdHandScroll(hand),undefined)
+  globalThis.getComputedStyle=()=>({overflowY:inner?'auto':'visible',paddingBottom:'180px'})
+  const show=(top,bottom)=>revealHandPrompt({closest:()=>main,getBoundingClientRect:()=>({top,bottom})})
+  show(400,600)
+  assert.deepEqual(moves,[])
+  show(520,720)
+  assert.deepEqual(moves.pop(),{top:inner?102:82,behavior:'smooth'})
+  show(20,200)
+  assert.deepEqual(moves.pop(),{top:-58,behavior:'smooth'})
+  show(100,830)
+  assert.deepEqual(moves.pop(),{top:22,behavior:'smooth'})
+  tray={getBoundingClientRect:()=>({top:530})}
+  reduced=true
+  show(360,550)
+  assert.deepEqual(moves.pop(),{top:32,behavior:'instant'})
+  reduced=false
+  calm=true
+  show(360,550)
+  assert.deepEqual(moves.pop(),{top:32,behavior:'instant'})
+  dialog=true
+  show(360,550)
+  revealHandPrompt(null)
+  assert.deepEqual(moves,[])
  }
 })
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{

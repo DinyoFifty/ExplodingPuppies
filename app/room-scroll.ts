@@ -194,39 +194,26 @@ export function preserveRoomScroll(el:HTMLElement){
  }
 }
 
-// Closing or shortening a card panel near the bottom can leave the current
-// offset beyond the new end. Keep only the visible extent of the hand, then
-// relinquish that space as the player scrolls back. Never move the scroller.
-export function holdHandScroll(hand:HTMLElement,previous?:()=>void){
- const main=hand.closest('main')!
- const inner=getComputedStyle(main).overflowY==='auto'
- const scroller=inner?main:document.scrollingElement!
- const events=inner?main:window
- const top=scroller.scrollTop
- // Round up so a fractional pixel cannot start a cycle of scroll clamps.
- const remaining=Math.max(0,scroller.scrollHeight-scroller.clientHeight-top)
- const height=Math.ceil(hand.getBoundingClientRect().height-remaining)
- previous?.()
- if(top<=0||height<=0)return
- let minimum=height
- function release(){
-  cancelAnimationFrame(frame)
-  events.removeEventListener('scroll',trim)
-  window.removeEventListener('resize',release)
-  hand.style.minHeight=''
- }
- function trim(){
-  const y=scroller.scrollTop
-  if(y<=0||hand.offsetHeight>minimum+1)return release()
-  const needed=Math.max(0,height+y-top)
-  if(needed<minimum){
-   minimum=needed
-   hand.style.minHeight=minimum+'px'
-  }
- }
- hand.style.minHeight=height+'px'
- const frame=requestAnimationFrame(trim)
- events.addEventListener('scroll',trim,{passive:true})
- window.addEventListener('resize',release)
- return release
+// Run once when a selection opens. The hand keeps its natural height so
+// clearing a selection immediately removes its scroll range, even at the end.
+export function revealHandPrompt(panel:HTMLElement|null){
+ const main=panel?.closest('main')
+ if(!main||!panel||main.querySelector('dialog[open]'))return
+ const style=getComputedStyle(main)
+ const inner=style.overflowY==='auto'
+ const scroller=inner?main:document.scrollingElement
+ if(!scroller)return
+ const viewport=window.visualViewport
+ const edge=viewport?.offsetTop??0
+ const hud=main.querySelector('.nav')?.getBoundingClientRect().bottom??0
+ const tray=main.querySelector(':scope > .reactionTray')?.getBoundingClientRect().top??Infinity
+ // Safari extends the board under the toolbar with matching bottom padding.
+ const end=inner?main.getBoundingClientRect().bottom-parseFloat(style.paddingBottom):Infinity
+ const start=Math.max(edge,hud)+8
+ const limit=Math.min(end,tray,edge+(viewport?.height??window.innerHeight))-12
+ const {top,bottom}=panel.getBoundingClientRect()
+ const delta=top<start?top-start:Math.min(top-start,Math.max(0,bottom-limit))
+ if(Math.abs(delta)<1)return
+ const instant=main.classList.contains('calm')||window.matchMedia('(prefers-reduced-motion: reduce)').matches
+ scroller.scrollBy({top:delta,behavior:instant?'instant':'smooth'})
 }

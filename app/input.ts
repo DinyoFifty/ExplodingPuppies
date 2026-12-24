@@ -89,12 +89,31 @@ export function bindDialogFocus(root:HTMLDialogElement,active:()=>boolean){
  }
 }
 
+// A press anywhere on the track starts the drag immediately, including on iOS.
+// Keep the native range for keyboard and assistive technology changes.
+export const depthThumb=26
+export function dragDepth(e:PointerEvent<HTMLInputElement>,setPos:(pos:number)=>void){
+ const input=e.currentTarget
+ if(input.disabled||!e.isPrimary)return
+ if(e.type==='pointerdown'){
+  if(e.button!==0)return
+  input.setPointerCapture(e.pointerId)
+  input.focus({preventScroll:true})
+ }else if(!input.hasPointerCapture(e.pointerId))return
+ e.preventDefault()
+ const {left,width}=input.getBoundingClientRect()
+ if(width<=depthThumb)return
+ const fraction=(e.clientX-left-depthThumb/2)/(width-depthThumb)
+ const pos=Math.round(Math.max(0,Math.min(1,fraction))*Number(input.max))
+ if(pos!==input.valueAsNumber)setPos(pos)
+}
+
 // Short sheets and the backdrop have no scroll range to contain a gesture.
 export function containDialogScroll(e:WheelEvent|TouchEvent){
  const root=e.currentTarget
  if(!e.cancelable||e.ctrlKey||('touches' in e&&e.touches.length!==1))return
  if('touches' in e){
-  // The native slider owns the whole drag, even if a finger leaves its track.
+  // The slider owns the whole drag, even if a finger leaves its track.
   if(e.target instanceof HTMLInputElement&&e.target.type==='range'&&!e.target.disabled)return
   // A near-edge touch can be retargeted to the panel from the backdrop.
   const {clientX,clientY}=e.touches[0]

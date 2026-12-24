@@ -1,5 +1,6 @@
 'use client'
 import {bindEditor} from './home-keyboard'
+import {depthThumb,dragDepth} from './input'
 import {memo,useContext,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,Bone,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
 import {teamOf,won,zombieFaces,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
@@ -17,7 +18,7 @@ import {useHandOrder} from './use-hand-order'
 import {ActionButton,Pending} from './pending'
 import {speedQueue} from './speed'
 import {MovingRows} from './row-motion'
-import {bindPlayerScroll,holdHandScroll} from './room-scroll'
+import {bindPlayerScroll,revealHandPrompt} from './room-scroll'
 import {cardSearch} from './hand-order'
 import {remainingMs} from './transport'
 import {ResumeDecision} from './modal'
@@ -327,7 +328,8 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
   })}</div>}
   {insert&&!awaitingPlacement&&<div className="insertion">
     <label htmlFor="depth">Position {pos+1} of {r.pile+1}{pos===0?' · Next draw':pos===r.pile?' · Bottom':''}</label>
-    <input id="depth" type="range" style={css({'--fill':(r.pile?pos/r.pile*100:0)+'%'})} min={0} max={r.pile} value={pos} disabled={locked}
+    <input id="depth" type="range" style={css({'--thumb':depthThumb+'px','--fill':(r.pile?pos/r.pile*100:0)+'%'})} min={0} max={r.pile} value={pos} disabled={locked}
+     onPointerDown={e=>dragDepth(e,setPos)} onPointerMove={e=>dragDepth(e,setPos)}
      aria-label="Deck position" aria-valuetext={(pos+1)+' of '+(r.pile+1)+(pos===0?', next draw':pos===r.pile?', bottom':'')} onChange={e=>setPos(e.target.valueAsNumber)}/>
     {!m.readOnly&&<div className="row"><button className="pill" data-current={pos===0||undefined} disabled={busy} onClick={()=>setPos(0)}>Top</button>
     <button data-repeat="" className="pill" disabled={busy} onClick={()=>setPos(Math.floor(Math.random()*(r.pile+1)))}><Dices/> Random</button>
@@ -522,7 +524,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
    partners.some(i=>r.hand[i].k==='plusPlus'&&boostBase(r,[...sel,i]))?'Tap Plus Plus to enhance this play.':
    partners.some(i=>r.hand[i].k==='god'&&boostBase(r,[...sel,i]))?'Tap God Dog to boost this play.':
    partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
- return <div className={'actionDock'+(expanded(r)&&multi&&(!!boosted||incomplete||!!base)?' stackPreview':'')}>
+ return <div ref={revealHandPrompt} className={'actionDock'+(expanded(r)&&multi&&(!!boosted||incomplete||!!base)?' stackPreview':'')}>
   <div className="selectedInfo">
    <div className="ordered" aria-label="Play order">{order.map((i,idx)=><button key={r.hand[i].id??i} title="Inspect card" aria-label={'Inspect '+label(r.hand[i].k,zombieFaces(r))} onClick={()=>peek(r.hand[i])}>
      <CardArt k={r.hand[i].k}/>
@@ -1027,11 +1029,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const partners=sel.length?matches(r,sel):[]
  const sending=useContext(Pending)
  const submitting=!!sending&&['play','shuffleNow','feedNow','alterNow','cancelNow'].includes(sending.action)
- const releaseHand=useRef<(()=>void)|undefined>(undefined)
- useLayoutEffect(()=>()=>releaseHand.current?.(),[r.step])
  function select(slots:number[]){
-   const hand=rack.current?.parentElement
-   if(sel.length&&hand)releaseHand.current=holdHandScroll(hand,releaseHand.current)
    setSelected({slots,step:r.step,single:slots.length===1?r.hand[slots[0]].id:undefined})
  }
  const pick=(i:number)=>{
