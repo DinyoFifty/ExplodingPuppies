@@ -77,9 +77,9 @@ const useSmallLogo=()=>useSyncExternalStore(watchLogo,()=>!!smallLogo&&smallLogo
 export function Logo(){
  const small=useSmallLogo()
  const [failed,setFailed]=useState(false)
- if(failed)return <span className="logoFallback">Exploding Puppies</span>
+ if(failed)return <span className="logoFallback">Puppy Panic</span>
  return <picture className="logoArt">
-  <img src={basePath+(small?'puppies-small.webp':'puppies.webp')} alt="Exploding Puppies" width={1040} height={1040} loading="eager" fetchPriority="high" decoding="sync" onError={()=>setFailed(true)}/>
+  <img src={basePath+(small?'puppies-small.webp':'puppies.webp')} alt="Puppy Panic" width={1040} height={1040} loading="eager" fetchPriority="high" decoding="sync" onError={()=>setFailed(true)}/>
  </picture>
 }
 // Duel positions share a single back. Labels only identify publicly known cards.
@@ -393,7 +393,7 @@ export function Share({r,expanded=false}:{r:View;expanded?:boolean}){
    <Suspense fallback={<small role="status">Loading QR code…</small>}><InviteQR url={url} code={r.code}/></Suspense>
   </div>}
   <div className="sharebtns"><button className="big mint" onClick={()=>copy(url,'link')}>{copied==='link'?<Check/>:<Link2/>}{copied==='link'?'Link copied':'Copy invite link'}</button>
-  {typeof navigator!=='undefined'&&!!navigator.share&&<button className="big plain icon" aria-label="Share invite" onClick={async()=>{try{await navigator.share({title:'Exploding Puppies',text:'Join my room '+r.code,url})}catch{}}}><Share2/></button>}</div>
+  {typeof navigator!=='undefined'&&!!navigator.share&&<button className="big plain icon" aria-label="Share invite" onClick={async()=>{try{await navigator.share({title:'Puppy Panic',text:'Join my room '+r.code,url})}catch{}}}><Share2/></button>}</div>
   {manual&&<input readOnly aria-label={manual===r.code?'Room code':'Invite link'} className="manual" value={manual} onFocus={e=>e.target.select()}/>}
  </div>
 }

@@ -1,4 +1,4 @@
-# Exploding Puppies
+# Puppy Panic
 
 [Play in your browser](https://dinyofifty.github.io/ExplodingPuppies/) with 2 to 10 players. No account or download needed.
 
@@ -25,7 +25,7 @@ npm ci
 npm run dev
 ```
 
-Open [the local game](http://127.0.0.1:4173/ExplodingPuppies/). See [Development](docs/development.md) for tests and hosting.
+Open [the local game](http://127.0.0.1:4173/PuppyPanic/). See [Development](docs/development.md) for tests and hosting.
 
 ## License
 

@@ -1,8 +1,10 @@
+import {posix} from 'node:path'
 import {globSync,readFileSync} from 'node:fs'
 import {releaseId,serverOrigin} from './release.mjs'
 import {cleanupScript} from '../worker/cache.ts'
 const expected=releaseId('pages')
 const html=readFileSync('out/index.html','utf8')
+if(!html.includes('<title>Puppy Panic</title>'))throw Error('Incorrect Pages title')
 const styles=globSync('assets/**/*.css',{cwd:'out'})
 const head=html.split('</head>')[0]
 const origin=serverOrigin(process.env.VITE_BACKEND_URL?.trim(),false)
@@ -12,13 +14,13 @@ if(!policy?.includes("default-src 'self'")||!policy.includes(connections)||!poli
    policy.some(value=>value.startsWith('script-src'))||head.indexOf('Content-Security-Policy')>head.indexOf('<script'))
  throw Error('Pages must restrict scripts and API connections before the first script loads')
 if(styles.length!==1||!/-[\w-]{8,}\.css$/.test(styles[0])||
-   !head.includes('href="/ExplodingPuppies/'+styles[0]+'"')||html.match(/rel="stylesheet"/g)?.length!==1)
+   !head.includes('href="./'+styles[0]+'"')||html.match(/rel="stylesheet"/g)?.length!==1)
  throw Error('Pages must link its single hashed stylesheet in the document head')
 const corgi=readFileSync('app/corgi.webp','base64')
 if(!readFileSync('out/'+styles[0],'utf8').includes('data:image/webp;base64,'+corgi))
  throw Error('The first Corgi portrait must ship inline with the Pages stylesheet')
 const scripts=globSync('assets/*.js',{cwd:'out'})
-const entry=scripts.find(file=>head.includes('src="/ExplodingPuppies/'+file+'"'))
+const entry=scripts.find(file=>head.includes('src="./'+file+'"'))
 const home=entry&&readFileSync('out/'+entry,'utf8')
 if(!home||!home.includes(expected)||!html.includes('content="'+expected+'"')||
  readFileSync('out/sw.js','utf8')!==cleanupScript(expected))throw Error('Pages HTML, JavaScript and service worker must match')
@@ -38,7 +40,9 @@ const openings=scripts.find(file=>file.startsWith('assets/motion-starts-'))
 if(!openings||!manifest.includes(openings.split('/')[1])||head.includes(openings)||home.includes(openings.split('/')[1]))
  throw Error('Only card motion should load the animated openings')
 for(const file of clips){
- if(!manifest.includes(file)||head.includes(file)||home.includes(file)||board.includes(file))
+ // Relative builds resolve each URL from the JS chunk that imports it.
+ const clip=posix.relative(posix.dirname(motion),file)
+ if(!manifest.includes(clip)||head.includes(clip)||home.includes(clip)||board.includes(clip))
   throw Error('Only the on-demand motion module should reference '+file)
 }
 for(const file of ['see','see5']){

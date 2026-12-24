@@ -27,14 +27,14 @@ function Details({topic}:{topic:Topic}){
   </>
   case 'Terms of Use':return <>
    <h3>Play fairly</h3>
-   <p>Exploding Puppies is a free, independent fan game. Use a respectful nickname. Keep personal information out of names and saved setup titles.</p>
+   <p>Puppy Panic is a free, independent fan game. Use a respectful nickname. Keep personal information out of names and saved setup titles.</p>
    <p>Share room links only with people you trust. Respect other players’ privacy. Don’t access someone else’s seat, disrupt games or interfere with the service.</p>
    <h3>Saved games</h3>
    <p>Your browser is your guest login. Clearing site data or closing a private window can cost you access. Delete your profile here before clearing storage if you also want to remove server records.</p>
    <p>Rooms expire and the service may change or go offline. Playing does not grant permission to redistribute the game or its artwork.</p>
   </>
   case 'Copyright & Credits':return <>
-   <h3>Exploding Puppies</h3>
+   <h3>Puppy Panic</h3>
    <p>© 2026 DinyoFifty and contributors. All rights reserved in the original code and documentation.</p>
    <p>This independent fan game has no sponsorship or endorsement from the original publisher. The original game’s trademarks, text and artwork belong to their respective rights holders.</p>
    <p>The creators supplied the dog artwork and used AI tools for additional illustrations. Sound effects were made with OpenAI Sound and edited for the game.</p>

@@ -1,6 +1,6 @@
 # Development
 
-Use Node.js 24 and run `npm ci` from the repository root. Run `npm run dev` to start the browser client and local Worker together at [127.0.0.1:4173/ExplodingPuppies/](http://127.0.0.1:4173/ExplodingPuppies/). Use `npm run dev:worker` for the backend alone.
+Use Node.js 24 and run `npm ci` from the repository root. Run `npm run dev` to start the browser client and local Worker together at [127.0.0.1:4173/PuppyPanic/](http://127.0.0.1:4173/PuppyPanic/). Use `npm run dev:worker` for the backend alone.
 
 ## Source
 
@@ -62,7 +62,7 @@ The original 2–10 seat matrix accepts the same range flags, for example `npm r
 
 ## Hosting
 
-GitHub Pages serves the client under `/ExplodingPuppies/`. Invitations use `/ExplodingPuppies/?room=CODE`. The service worker is scoped to this path. On a new origin, players start with fresh browser storage.
+GitHub Pages serves the client under the repository name. Assets load relative to the project directory. Invitations append `?room=CODE` to that directory and the service worker uses the same scope. Reshare invitations after a repository rename. On a new origin, players start with fresh browser storage.
 
 Cloudflare runs `worker/cloudflare.ts`. Each room code selects a SQLite GameRoom Durable Object. The PlayerDirectory object stores profiles, preferences, saved-room summaries and round reports. Wrangler creates both namespaces from the v1 migration. No separate database setup is required. The client uses HTTPS for actions and WSS for snapshots. Only the game server can read the room’s private data.
 

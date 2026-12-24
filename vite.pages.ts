@@ -9,7 +9,8 @@ import {cleanupScript} from './worker/cache.ts'
 
 export default defineConfig(({mode})=>{
  const preview=mode==='development'&&!process.env.CI
- const base='/ExplodingPuppies/'
+ // Project Pages can move when the repository is renamed.
+ const base='./'
  const build=releaseId('pages')
  // UI-only updates shouldn't invalidate every cached card and back.
  const art=createHash('sha256')

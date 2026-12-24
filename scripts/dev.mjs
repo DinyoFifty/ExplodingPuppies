@@ -11,8 +11,8 @@ const assets='work/dev-assets'
 rmSync(assets,{recursive:true,force:true})
 mkdirSync(assets,{recursive:true})
 process.env.EP_LOCAL_PREVIEW='1'
-await build({configFile:'vite.pages.ts',mode:'development',build:{outDir:assets+'/ExplodingPuppies'}})
-writeFileSync(assets+'/index.html','<!doctype html><meta charset="utf-8"><script>location.replace("/ExplodingPuppies/"+location.search+location.hash)</script>')
+await build({configFile:'vite.pages.ts',mode:'development',build:{outDir:assets+'/PuppyPanic'}})
+writeFileSync(assets+'/index.html','<!doctype html><meta charset="utf-8"><script>location.replace("/PuppyPanic/"+location.search+location.hash)</script>')
 const child=spawn(process.execPath,['node_modules/wrangler/bin/wrangler.js','dev','--config','wrangler.toml','--local','--ip',host,
  '--port',port,'--inspector-port','0','--assets',assets,'--show-interactive-dev-session=false',
  '--persist-to','.wrangler/state'],{stdio:'inherit'})

@@ -6,7 +6,10 @@ declare const __EP_EXPECTED_WORKER__:string
 declare const __EP_TELEMETRY__:boolean
 
 export const gameBuild=typeof __EP_BUILD__==='string'?__EP_BUILD__:'local'
-export const basePath=typeof __EP_BASE__==='string'?__EP_BASE__:'/'
+const base=typeof __EP_BASE__==='string'?__EP_BASE__:'/'
+// Resolve the Pages directory once so invites, cookies and the service worker
+// keep an absolute path even when the home page was opened with a room query.
+export const basePath=base==='./'&&typeof location!=='undefined'?new URL('./',location.href).pathname:base
 const server=typeof __EP_SERVER__==='string'?__EP_SERVER__:''
 // Diagnostic metadata only. A different live Worker never gates gameplay.
 export const expectedWorkerVersion=typeof __EP_EXPECTED_WORKER__==='string'?__EP_EXPECTED_WORKER__:''

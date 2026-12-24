@@ -1445,7 +1445,7 @@ test('Pages service worker cleans up legacy caches without serving old CSS',asyn
  runInNewContext(cleanupScript('current'),{
   self:{addEventListener:(event,fn)=>{handlers[event]=fn},skipWaiting:async()=>{installed=true},
    clients:{claim:async()=>{claimed=true},matchAll:async()=>[{postMessage:m=>messages.push([m.type,m.build])}]}},
-  caches:{keys:async()=>['ep-v1','exploding-puppies:css','other-app'],delete:async key=>deleted.push(key)}
+  caches:{keys:async()=>['ep-v1','exploding-puppies:css','puppy-panic:css','other-app'],delete:async key=>deleted.push(key)}
  })
  assert.equal(handlers.fetch,undefined)
  for(const event of ['install','activate']){
@@ -1455,7 +1455,7 @@ test('Pages service worker cleans up legacy caches without serving old CSS',asyn
  }
  assert(installed&&claimed)
  assert.deepEqual(messages,[['ep-build','current']])
- assert.deepEqual(deleted,['ep-v1','exploding-puppies:css'])
+ assert.deepEqual(deleted,['ep-v1','exploding-puppies:css','puppy-panic:css'])
 })
 
 test('A network handoff cannot rewind the deal via an equal version or a newer lease',async()=>{

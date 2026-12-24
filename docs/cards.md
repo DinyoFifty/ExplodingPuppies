@@ -2,7 +2,7 @@
 
 Use `game/model.ts` for names and quantities, `game/engine.ts` for visibility
 and `app/artwork.ts` for printed faces and backs.
-The project owner supplied 46 fronts and two backs. Seven additional fronts use
+The project owner supplied 46 fronts and the original two backs. The Puppy Panic rebrand updates the lettering on both backs, the animated duel back, and the desktop and mobile logos. Seven additional fronts use
 original dog illustrations generated from the owner’s directions and references.
 See the [copyright notice](../LICENSE) for the scope of use.
 

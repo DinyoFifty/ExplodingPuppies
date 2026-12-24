@@ -158,7 +158,7 @@ Attack chains remain uncapped. Tap the chain for the full breakdown. Bots use pr
 
 Run `npm run downtime` to compare 600 simulated rounds per table size at 3, 5, 8 and 10 seats. The output counts turn changes, including waits that end without revival. Bot games cannot predict how long your friends take to play.
 
-**Round awards** recognize the leaders in each category after play ends. Tied leaders share the award. A category with no activity or a tie across the whole table is skipped. Lucky Dog counts survived face-down draws when at least a quarter of the face-down pile was Exploding Puppies. Award totals start with newly dealt games.
+**Round awards** recognize the leaders in each category after play ends. Tied leaders share the award. A category with no activity or a tie across the whole table is skipped. Lucky Dog counts survived face-down draws when at least a quarter of the face-down pile consisted of Exploding Puppy cards. Award totals start with newly dealt games.
 
 **Session scoreboard** ranks current seats by wins in this room. Wins, plays and saves carry across rematches. A team win counts for every teammate. Cards played and saves start accumulating with the first round tracked for that seat.
 

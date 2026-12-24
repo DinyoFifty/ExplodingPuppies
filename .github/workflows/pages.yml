@@ -1,4 +1,4 @@
-name: Publish Exploding Puppies
+name: Publish Puppy Panic
 on:
   push:
     branches: [main]

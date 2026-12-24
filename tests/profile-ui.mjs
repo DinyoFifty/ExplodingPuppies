@@ -24,13 +24,15 @@ test('The home emblem stays on Pick your pup and is absent from Join room',()=>{
  const entry=initial=>render(Landing,{saved:[],name0:'',dog0:1,initial})
  assert.match(entry(''),/class="logoArt".*Pick your pup/s)
  assert.match(entry(''),/<img src="\/puppies\.webp"/)
+ assert.match(entry(''),/alt="Puppy Panic"/)
  const html=readFileSync('index.html','utf8')
+ assert.match(html,/<title>Puppy Panic<\/title>/)
  assert.match(html,/href="\/puppies-small\.webp" as="image" media="\(max-width:735px\)"/)
  assert.match(html,/href="\/puppies\.webp" as="image" media="\(min-width:736px\)"/)
  assert.doesNotMatch(html,/href="\/dogs\.webp/)
  const join=entry('TESTAAA')
  assert.match(join,/Join room/)
- assert.doesNotMatch(join,/logoArt|logoFallback|puppies\.webp|Exploding Puppies/i)
+ assert.doesNotMatch(join,/logoArt|logoFallback|puppies\.webp|Puppy Panic/i)
 })
 test('Stats distinguish unavailable, saved and current totals without truncating large numbers',()=>{
  const s={games:140,wins:70,saves:88,tricks:24867,draws:100002,deaths:70}

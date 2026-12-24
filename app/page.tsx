@@ -64,7 +64,7 @@ export default function Home(){
   <button className="big gold" onClick={()=>location.replace(basePath)}>Back to Home</button>
  </section></main>
  if(!configured)return <main className="home"><Scene home/><section className="paper finish">
-  <h2>Exploding Puppies</h2>
+  <h2>Puppy Panic</h2>
   <p role="alert">Multiplayer is offline. The game server hasn’t been configured.</p>
   <small className="buildStamp" title={gameBuild}>Build {gameBuild.slice(0,8)}</small>
  </section></main>

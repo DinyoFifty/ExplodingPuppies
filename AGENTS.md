@@ -1,4 +1,4 @@
-# Exploding Puppies
+# Puppy Panic
 
 ## Scope and startup
 
