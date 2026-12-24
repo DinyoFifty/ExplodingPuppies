@@ -193,3 +193,40 @@ export function preserveRoomScroll(el:HTMLElement){
   observer.disconnect()
  }
 }
+
+// Closing or shortening a card panel near the bottom can leave the current
+// offset beyond the new end. Keep only the visible extent of the hand, then
+// relinquish that space as the player scrolls back. Never move the scroller.
+export function holdHandScroll(hand:HTMLElement,previous?:()=>void){
+ const main=hand.closest('main')!
+ const inner=getComputedStyle(main).overflowY==='auto'
+ const scroller=inner?main:document.scrollingElement!
+ const events=inner?main:window
+ const top=scroller.scrollTop
+ // Round up so a fractional pixel cannot start a cycle of scroll clamps.
+ const remaining=Math.max(0,scroller.scrollHeight-scroller.clientHeight-top)
+ const height=Math.ceil(hand.getBoundingClientRect().height-remaining)
+ previous?.()
+ if(top<=0||height<=0)return
+ let minimum=height
+ function release(){
+  cancelAnimationFrame(frame)
+  events.removeEventListener('scroll',trim)
+  window.removeEventListener('resize',release)
+  hand.style.minHeight=''
+ }
+ function trim(){
+  const y=scroller.scrollTop
+  if(y<=0||hand.offsetHeight>minimum+1)return release()
+  const needed=Math.max(0,height+y-top)
+  if(needed<minimum){
+   minimum=needed
+   hand.style.minHeight=minimum+'px'
+  }
+ }
+ hand.style.minHeight=height+'px'
+ const frame=requestAnimationFrame(trim)
+ events.addEventListener('scroll',trim,{passive:true})
+ window.addEventListener('resize',release)
+ return release
+}

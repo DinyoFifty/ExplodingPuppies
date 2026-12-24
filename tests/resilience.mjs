@@ -5,7 +5,7 @@ import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard,bindDeleteKeyboard} from '../app/home-keyboard.ts'
-import {bindPlayerScroll,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
+import {bindPlayerScroll,holdHandScroll,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
 
 function env(){
  globalThis.document=Object.assign(new EventTarget(),{hidden:false})
@@ -422,6 +422,49 @@ test('Ending my turn honors the remaining time since the last release on the pla
  t.mock.timers.tick(1)
  assert.deepEqual(seen,['me','latest','me','next'])
  dispose()
+})
+test('Clearing a tall card panel preserves the hand offset without forcing scroll',t=>{
+ env()
+ globalThis.requestAnimationFrame=()=>1
+ globalThis.cancelAnimationFrame=()=>{}
+ t.after(()=>{
+  delete globalThis.getComputedStyle
+  delete globalThis.requestAnimationFrame
+  delete globalThis.cancelAnimationFrame
+ })
+ for(const inner of [true,false]){
+  const main=new EventTarget()
+  document.scrollingElement={}
+  const scroller=inner?main:document.scrollingElement
+  const events=inner?main:window
+  let natural=800.4,top=520
+  const hand={
+   closest:()=>main,style:{},
+   getBoundingClientRect(){return {height:Math.max(natural,parseFloat(this.style.minHeight)||0)}},
+   get offsetHeight(){return Math.round(this.getBoundingClientRect().height)},
+  }
+  Object.defineProperties(scroller,{
+   clientHeight:{value:650},scrollHeight:{get:()=>400+hand.offsetHeight},
+   scrollTop:{get:()=>Math.min(top,scroller.scrollHeight-scroller.clientHeight)},
+  })
+  globalThis.getComputedStyle=()=>({overflowY:inner?'auto':'visible'})
+  let release=holdHandScroll(hand)
+  natural=610
+  assert.equal(scroller.scrollTop,520)
+  assert.equal(hand.offsetHeight,771)
+  release=holdHandScroll(hand,release)
+  natural=460
+  assert.equal(scroller.scrollTop,520)
+  top=430
+  events.dispatchEvent(new Event('scroll'))
+  assert.equal(hand.offsetHeight,680)
+  top=0
+  events.dispatchEvent(new Event('scroll'))
+  assert.equal(hand.style.minHeight,'')
+  assert.equal(hand.offsetHeight,460)
+  release()
+  assert.equal(holdHandScroll(hand),undefined)
+ }
 })
 test('A temporary capture resize preserves room scroll and yields to a new gesture',async t=>{
  const fire=env()

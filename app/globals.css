@@ -595,7 +595,6 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .handtitle .glass span{margin:0;color:inherit}
 .handtitle .glass svg{width:16px}
 .actionDock,.reactionBar{padding:14px 17px;margin:10px auto 8px;background:var(--paper);color:var(--ink);border:var(--stroke);border-radius:16px;box-shadow:0 4px 0 var(--ink);animation:fade .18s}
-.actionDock{position:sticky;top:6px;z-index:5;scroll-margin:10px}
 .selectedInfo,.actrow,.ordered,.reactChoices,.playedCards{display:flex;align-items:center;gap:10px}
 .ordered{gap:5px}
 .ordered button{display:grid;justify-items:center;gap:3px;position:relative}
@@ -668,7 +667,6 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  .actrow .wideTarget{flex-basis:100%}
  .actrow .big svg{display:none}
  .actionDock,.reactionBar{padding:11px 10px;margin:9px 0 6px;border-radius:14px}
- .actionDock{top:3px}
  .selectedInfo,.ordered,.reactChoices,.playedCards,.actrow,.reactionBar .row{gap:6px}
  .ordered,.playedCards{gap:1px}
  .ordered .cardArt,.playedCards .cardArt{width:clamp(26px,8.1vw,38px)}
@@ -846,7 +844,7 @@ main:is(.play:has(.board),.lobby) .nav::before{
  main:not(.calm) .botSpeed button:enabled[aria-disabled=false]:active span{transform:scale(.78,.88);transition-duration:50ms}
 }
 .speedBar b{display:block;height:6px;background:#ffaf78;transform-origin:left;transition:transform .23s ease-out,background-color .23s ease-out}
-.play .actionDock,.play .stealNotice{top:calc(4px + var(--hud-height))}
+.play .stealNotice{top:calc(4px + var(--hud-height))}
 .play .reactionBar{scroll-margin-top:calc(76px + var(--safe-top))}
 .play .shade{padding-top:74px}
 .play .modal{max-height:calc(100dvh - 94px)}
@@ -1342,7 +1340,7 @@ dialog.shade[data-table-sheet] .clock:not(.urgent){background:#061b2d;color:var(
 .rack[data-arranging] button.inhand:is(:hover,:active,.chosen){transform:none}
 .rack[data-arranging] .inhand[data-gap]>:not(.handFloat){opacity:0}
 .handFloat{transition:opacity .1s}
-.actionDock{padding-bottom:calc(12px + var(--safe-bottom));max-height:calc(100dvh - 90px - var(--safe-top,0px));overflow-y:auto}
+.actionDock{padding-bottom:calc(12px + var(--safe-bottom))}
 .toast{bottom:auto;top:calc(6px + var(--hud-height,var(--safe-top)));pointer-events:none;width:max-content;max-width:calc(100% - 24px - var(--safe-left) - var(--safe-right));overflow-wrap:anywhere}
 main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 

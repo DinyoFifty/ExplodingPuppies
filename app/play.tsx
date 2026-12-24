@@ -15,7 +15,7 @@ import {GripHorizontal,Search} from 'lucide-react'
 import {useHandOrder} from './use-hand-order'
 import {ActionButton,Pending} from './pending'
 import {speedQueue} from './speed'
-import {bindPlayerScroll} from './room-scroll'
+import {bindPlayerScroll,holdHandScroll} from './room-scroll'
 import {cardSearch} from './hand-order'
 import {remainingMs} from './transport'
 import {ResumeDecision} from './modal'
@@ -446,8 +446,6 @@ function boostSources(boosts:number,god:boolean){
 function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel:number[];clear:()=>void;peek:(card:Item)=>void}){
  const [as,setAs]=useState<Key|''>(''),[aim,setAim]=useState('')
  const [pair,setPair]=useState(false),[size,setSize]=useState<number>()
- const dock=useRef<HTMLDivElement>(null)
- useEffect(()=>{dock.current?.scrollIntoView({block:'nearest',inline:'nearest'})},[as,pair])
  const slot=sel[0],k=r.hand[slot].k, multi=sel.length>1&&k!=='bark'
  const base=multi?boostBase(r,sel):undefined
  const combo=multi&&canMatch(r,sel)
@@ -497,7 +495,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
    partners.some(i=>r.hand[i].k==='plusPlus'&&boostBase(r,[...sel,i]))?'Tap Plus Plus to enhance this play.':
    partners.some(i=>r.hand[i].k==='god'&&boostBase(r,[...sel,i]))?'Tap God Dog to boost this play.':
    partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
- return <div className={'actionDock'+(expanded(r)&&multi&&(!!boosted||incomplete||!!base)?' stackPreview':'')} ref={dock}>
+ return <div className={'actionDock'+(expanded(r)&&multi&&(!!boosted||incomplete||!!base)?' stackPreview':'')}>
   <div className="selectedInfo">
    <div className="ordered" aria-label="Play order">{order.map((i,idx)=><button key={r.hand[i].id??i} title="Inspect card" aria-label={'Inspect '+label(r.hand[i].k,r.revive)} onClick={()=>peek(r.hand[i])}>
      <CardArt k={r.hand[i].k}/>
@@ -996,10 +994,17 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const partners=sel.length?matches(r,sel):[]
  const sending=useContext(Pending)
  const submitting=!!sending&&['play','shuffleNow','feedNow','alterNow','cancelNow'].includes(sending.action)
+ const releaseHand=useRef<(()=>void)|undefined>(undefined)
+ useLayoutEffect(()=>()=>releaseHand.current?.(),[r.step])
+ function select(slots:number[]){
+   const hand=rack.current?.parentElement
+   if(sel.length&&hand)releaseHand.current=holdHandScroll(hand,releaseHand.current)
+   setSelected({slots,step:r.step,single:slots.length===1?r.hand[slots[0]].id:undefined})
+ }
  const pick=(i:number)=>{
    if(submitting)return
    const slots=sel.includes(i)?deselect(r,sel,i):partners.includes(i)?[...sel,i]:[i]
-   setSelected({slots,step:r.step,single:slots.length===1?r.hand[slots[0]].id:undefined})
+   select(slots)
  }
  const [tip,setTip]=useState(false)
  const me=r.players.find(p=>p.id===r.me)!,active=r.players.find(p=>p.id===r.active)!
@@ -1061,7 +1066,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
     </div>
     <aside className="tableactions">
     {r.meter&&!me.cursed&&<button className="risk" onClick={()=>setTip(true)}><span><TriangleAlert size={18}/> Draw risk</span><b>{r.risk}</b><i><em style={{transform:'scaleX('+(parseFloat(r.risk.split('–').at(-1)!)||0)/100+')'}}/></i></button>}
-    {sel.length?<button className="big draw plain" disabled={submitting} onClick={()=>setSelected({slots:[],step:r.step})}><X/>Clear selection</button>:!me.dead&&<ActionButton action="draw" pendingLabel="Drawing…" className={'big draw '+(own?'gold':'plain')} disabled={!drawReady} onClick={draw}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</ActionButton>}
+    {sel.length?<button className="big draw plain" disabled={submitting} onClick={()=>select([])}><X/>Clear selection</button>:!me.dead&&<ActionButton action="draw" pendingLabel="Drawing…" className={'big draw '+(own?'gold':'plain')} disabled={!drawReady} onClick={draw}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</ActionButton>}
     {r.packs.includes('good')&&<div className="god"><Crown size={17}/> {r.godFree?'God Dog on mat':'God Dog in play'}</div>}
     </aside>
   </div>
@@ -1095,7 +1100,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
     <span role="status">{label(queuedCard.k,r.revive)} queued for the next opening.</span>
     <ActionButton action="cancelNow" pendingLabel="Cancelling…" className="pill" aria-label={queuedCard.k==='now'?'Cancel queued shuffle':'Cancel queued play'} disabled={busy} onClick={()=>send({action:'cancelNow',match:r.match,cardId:r.queuedShuffle})}>Cancel</ActionButton>
    </div>}
-   {!!sel.length&&<PlaySelection key={selected.single||sel.join('-')} r={r} send={send} busy={busy} tips={tips} sel={sel} clear={()=>setSelected({step:r.step,slots:[]})} peek={setInspect}/>}
+   {!!sel.length&&<PlaySelection key={selected.single||sel.join('-')} r={r} send={send} busy={busy} tips={tips} sel={sel} clear={()=>select([])} peek={setInspect}/>}
    {me.cursed?<BlindHand r={r} send={send} busy={busy||covered}/>:<div ref={rack} className={'rack '+(sel.length?'picking':'')} data-reorder={enabled||undefined}
      onClick={e=>{
       const i=indices[tileAt(e.target)]
