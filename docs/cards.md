@@ -117,6 +117,11 @@ scrolling, cards behind prompts, the prompt itself, badges, lobby switches
 and history rows. Dragging lifts the original face without cloning the
 video. Leaving the viewport or hiding the tab releases the player.
 
+When consecutive discards show the same artwork, the top card keeps
+playing from its current frame. Each play still has its own flight and
+history entry. A different print, such as See the Future 5× after 3×,
+starts its own scene.
+
 Each loop runs through its last moving frame. For the silent, single-chunk
 exports, `app/clip-loop.ts` builds a local MP4 index for 16 passes over
 the same compressed frames. Duplicate prints share the index and video

@@ -19,7 +19,7 @@ import {bindPlayerScroll} from './room-scroll'
 import {cardSearch} from './hand-order'
 import {remainingMs} from './transport'
 import {ResumeDecision} from './modal'
-import {spokenCard} from './artwork'
+import {faceArt,spokenCard} from './artwork'
 // Both See the Future variants can appear on the discard pile before any card fetch completes.
 export const futureArt=import.meta.env?.PROD?import.meta.glob(
  ['../public/cards/see.webp','../public/cards/see5.webp'],{eager:true,query:'?inline',import:'default'}
@@ -883,7 +883,7 @@ const HandCards=memo(function HandCards({tiles,picking,tips,enabled,revive,versi
   return t.k===u.k&&t.mark===u.mark&&t.paired===u.paired&&t.highlighted===u.highlighted&&t.playable===u.playable&&t.available===u.available
  })))
 
-// Latch the entrance style when the seat changes hands or a new discard lands.
+// Latch the entrance style when the seat changes hands or the top print changes.
 // Changing speed must never restart an existing card's animation.
 const PlayerSeat=memo(function PlayerSeat({dog,seat,ultra}:{dog:number;seat:number;ultra:boolean}){
  const [enter]=useState(!ultra)
@@ -893,6 +893,12 @@ const DiscardFace=memo(function DiscardFace({card,revive,animate}:{card:Key;revi
  const [enter]=useState(animate)
  return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
 })
+export function discardContent(r:View,cardMotion:boolean){
+ if(!r.top)return <div className="empty"><PawPrint/><span>Empty</span></div>
+ // The board is scoped to a match. Keep the same player through consecutive
+ // copies of a print, including aliases. Flights still track each play.
+ return <DiscardFace key={faceArt(r.top,r.revive)} card={r.top} revive={r.revive} animate={cardMotion&&r.botTier!==3}/>
+}
 
 // Hand selection and local drag feedback do not change the seats.
 const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>void}){
@@ -1049,7 +1055,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
     <div className="pilecount"><span>Draw pile</span><b>{pileCount}</b></div>
     </div>
     <div className="stack">
-    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} animate={cardMotion&&r.botTier!==3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
+    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{discardContent(r,cardMotion)}</button>
     <div className="pilecount"><span>Discard</span><b>{discardCount}</b></div>
     </div>
     </div>

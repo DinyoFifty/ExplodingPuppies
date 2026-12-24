@@ -10,7 +10,7 @@ import {cards,label,packList,pups,colors,botPaces,extraCards,presetFor,tableCoun
 
 // The board and test provider must share the same React context.
 const modules=register({namespace:'board-ui'})
-const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await modules.import('../app/play.tsx',import.meta.url)
+const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner,discardContent}=await modules.import('../app/play.tsx',import.meta.url)
 const {Pending,ActionButton}=await modules.import('../app/pending.tsx',import.meta.url)
 await modules.unregister()
 const {Header,Avatar,DeckList,Help,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
@@ -28,6 +28,33 @@ test('The pile edges track public counts even as a card returns to the deck',()=
   assert(html.includes('data-depth="'+drawDepth+'" data-spot="pile"'))
   assert(html.includes('data-depth="'+discardDepth+'" data-spot="discard"'))
  }
+})
+
+test('Consecutive matching discards keep the same player while different artwork gets a new entrance',()=>{
+ const face=(top,discard,revive=true,botTier=0)=>discardContent({...table,top,discard,revive,botTier},true)
+ for(const top of Object.keys(cards)){
+  const first=face(top,1)
+  for(const next of [face(top,2),face(top,3),face(top,21,true,3)]){
+   assert.equal(next.type,first.type,top)
+   assert.equal(next.key,first.key,top)
+  }
+ }
+ assert.equal(face('up',1).key,face('implode',2).key)
+ assert.equal(face('zombie',1,false).key,face('defuse',2,false).key)
+ for(const [a,b] of [['see','see5'],['favor','nope'],['nope','clone'],['zombie','defuse']])
+  assert.notEqual(face(a,1).key,face(b,2).key)
+ assert.notEqual(face(undefined,0).type,face('nope',1).type)
+})
+
+test('Three consecutive Nopes still have separate flights and history entries',()=>{
+ const history=['nope','nope','nope']
+ const cues=history.map((k,i)=>({seq:i+1,kind:'nope',k,from:i===1?'a':'b',to:'discard'}))
+ const r={...table,top:'nope',history,cues,discard:3}
+ const html=render(Board,{r})
+ assert.deepEqual([...html.matchAll(/class="flyingCard" data-event="(\d+)"/g)].map(m=>m[1]),['1','2','3'])
+ const log=render(HistoryPanel,{r,section:'discard'})
+ assert.equal(log.match(/class="historyRow"/g)?.length,3)
+ assert.match(log,/Top now · Nope/)
 })
 
 test('Only a newly completed win gets one decorative burst, including a shared win',()=>{
