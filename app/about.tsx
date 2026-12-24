@@ -2,6 +2,7 @@ import {useLayoutEffect,useRef,useState} from 'react'
 import {Accessibility,ChevronLeft,ChevronRight,Copyright,FileText,ShieldCheck,Trash2} from 'lucide-react'
 import {basePath} from '../game/build'
 import {Modal} from './modal'
+import {bindDeleteKeyboard} from './home-keyboard'
 
 const topics=[
  {name:'Privacy Policy',hint:'What the game saves and why',Icon:ShieldCheck},
@@ -66,12 +67,15 @@ export function About({close,erase}:{close:()=>void;erase:()=>Promise<boolean>})
  useLayoutEffect(()=>{
   const el=body.current
   if(!el)return
+  const last=previous.current
+  previous.current=topic
   if(topic){
    const box=el.closest<HTMLElement>('.modal')!
    box.scrollTop=0
    box.focus({preventScroll:true})
-  }else if(previous.current)el.querySelectorAll('button')[topics.findIndex(t=>t.name===previous.current)]?.focus()
-  previous.current=topic
+   const field=el.querySelector<HTMLInputElement>('#eraseConfirm')
+   if(field)return bindDeleteKeyboard(box,field)
+  }else if(last)el.querySelectorAll('button')[topics.findIndex(t=>t.name===last)]?.focus()
  },[topic])
  function back(){
   if(lock.current)return
@@ -99,7 +103,7 @@ export function About({close,erase}:{close:()=>void;erase:()=>Promise<boolean>})
      <p>Solo rooms close. In shared games a bot takes over your seat. Other players keep their own results and may have already seen your nickname.</p>
      <p>Hosting logs, prior shared history and a one-way record that blocks your old guest key may remain.</p>
      <label htmlFor="eraseConfirm">Type DELETE to confirm</label>
-     <input id="eraseConfirm" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={12}
+     <input id="eraseConfirm" enterKeyHint="done" autoCapitalize="characters" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={12}
       value={answer} onChange={e=>type(e.target.value)} disabled={busy}/>
      {status==='failed'&&<p role="alert">Couldn’t confirm deletion. Check your connection and try again. This browser still has your data.</p>}
      {status==='pending'&&<p role="status">Room cleanup is still in progress. Try again to confirm completion.</p>}

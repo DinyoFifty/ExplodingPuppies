@@ -1468,6 +1468,8 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 .aboutBack{gap:3px;margin:-9px 0 -6px -4px}
 .creditLinks{display:flex;flex-wrap:wrap;gap:0 20px}
 .creditLinks a{display:inline-flex;align-items:center;text-underline-offset:3px}
+/* This dialog has no sticky footer. Leave room for the caret in landscape. */
+.modal:has(.erasePanel){scroll-padding-block:10px}
 .erasePanel label{display:block;margin:18px 0 6px;font-weight:950}
 .erasePanel input{width:100%;background:white;border:var(--stroke);padding:10px 12px;border-radius:12px;font-size:1rem}
 .erasePanel p[role]{margin:10px 0 0;color:#922e1e}

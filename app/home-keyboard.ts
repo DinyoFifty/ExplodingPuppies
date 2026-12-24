@@ -90,3 +90,54 @@ export function bindHomeKeyboard(panel:HTMLElement){
  focus()
  return()=>{controller.abort();reset(false)}
 }
+
+// A fixed dialog stays as tall as Safari's layout viewport while the
+// keyboard shrinks and pans the visible part of the screen independently.
+export function bindDeleteKeyboard(box:HTMLElement,field:HTMLInputElement){
+ const dialog=box.closest('dialog')!
+ const actions=box.querySelector<HTMLElement>('.eraseActions')!
+ const viewport=window.visualViewport
+ const controller=new AbortController()
+ const options={signal:controller.signal}
+ let frame=0
+ function reset(){
+  dialog.style.height=''
+  dialog.style.top=''
+ }
+ function fit(){
+  frame=0
+  if(document.hidden||viewport&&viewport.scale!==1)return
+  const height=Math.floor(viewport?.height??window.innerHeight)
+  if(height<=0)return
+  const hidden=window.innerHeight-height
+  // Done can leave a stale offset. Never move a full-height sheet.
+  if(hidden>0){
+   dialog.style.height=height+'px'
+   dialog.style.top=Math.max(0,Math.min(hidden,viewport?.offsetTop??0))+'px'
+  }else reset()
+  if(document.activeElement!==field)return
+  const area=box.getBoundingClientRect(),input=field.getBoundingClientRect()
+  const bottom=area.bottom-10
+  // Scroll the sheet only. In short landscape windows prioritize the
+  // typing field over the buttons if they cannot fit together.
+  const reveal=Math.max(0,actions.getBoundingClientRect().bottom-bottom)
+  const available=input.top-area.top-10
+  const move=Math.max(input.bottom-bottom,Math.min(reveal,available))
+  if(move)box.scrollTop+=move
+ }
+ function schedule(){
+  if(!frame)frame=window.requestAnimationFrame(fit)
+ }
+ field.addEventListener('focus',schedule,options)
+ field.addEventListener('input',schedule,options)
+ viewport?.addEventListener('resize',schedule,options)
+ viewport?.addEventListener('scroll',schedule,options)
+ window.addEventListener('resize',schedule,options)
+ window.addEventListener('pageshow',schedule,options)
+ schedule()
+ return()=>{
+  controller.abort()
+  window.cancelAnimationFrame(frame)
+  reset()
+ }
+}

@@ -4,7 +4,7 @@ import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
-import {bindHomeKeyboard} from '../app/home-keyboard.ts'
+import {bindHomeKeyboard,bindDeleteKeyboard} from '../app/home-keyboard.ts'
 import {bindPlayerScroll,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
 
 function env(){
@@ -84,6 +84,57 @@ test('Home reserves keyboard space without following Safari pan or scrolling the
  panel.dispatchEvent(new Event('focusin'))
  assert.equal(styles.size+attrs.size,0)
 })
+test('Delete My Data keeps its field above a keyboard after Safari pans back, without scrolling Home',async()=>{
+ const fire=env()
+ const viewport=Object.assign(new EventTarget(),{height:640,offsetTop:0,scale:1})
+ let frame
+ Object.assign(window,{innerHeight:640,visualViewport:viewport,requestAnimationFrame:fn=>{frame=fn;return 1},
+  cancelAnimationFrame:()=>{frame=undefined}})
+ const style={height:'',top:''}
+ const box={scrollTop:0,closest:()=>({style}),getBoundingClientRect:()=>{
+  const top=parseInt(style.top)||0
+  return {top:top+12,bottom:top+(parseInt(style.height)||640)-12}
+ }}
+ const rect=(a,b)=>()=>{
+  const y=(parseInt(style.top)||0)-box.scrollTop
+  return {top:y+a,bottom:y+b}
+ }
+ const field=Object.assign(new EventTarget(),{getBoundingClientRect:rect(493,541)})
+ box.querySelector=()=>({getBoundingClientRect:rect(541,601)})
+ const stop=bindDeleteKeyboard(box,field)
+ const paint=()=>{const fn=frame;frame=undefined;fn?.()}
+ function change(height,offsetTop,event='resize'){
+  Object.assign(viewport,{height,offsetTop})
+  viewport.dispatchEvent(new Event(event));paint()
+ }
+ document.activeElement=field
+ field.dispatchEvent(new Event('focus'));paint()
+ assert.equal(box.scrollTop,0)
+ change(394,246)
+ assert.equal(style.top,'246px')
+ assert.equal(style.height,'394px')
+ change(394,0,'scroll')
+ assert.equal(parseInt(style.top)||0,0)
+ assert(field.getBoundingClientRect().top>=12)
+ assert(box.querySelector().getBoundingClientRect().bottom<=382)
+ change(145,0)
+ assert(field.getBoundingClientRect().top>=12)
+ assert(field.getBoundingClientRect().bottom<=133)
+ // Dismissal with stale pan and no blur must restore the full dialog.
+ change(640,125)
+ assert.deepEqual(style,{height:'',top:''})
+ viewport.scale=2
+ change(320,70)
+ assert.deepEqual(style,{height:'',top:''})
+ viewport.scale=1
+ change(380,0)
+ assert.equal(style.height,'380px')
+ await fire('resize')
+ stop();paint()
+ change(345,0)
+ assert.deepEqual(style,{height:'',top:''})
+})
+
 test('Home settles before native focus and never moves the field during keyboard animations',async t=>{
  const fire=env()
  const viewport=Object.assign(new EventTarget(),{height:800,scale:1})
