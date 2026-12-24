@@ -8,7 +8,7 @@ import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,CardSet,S
 import {Reviews} from './reviews'
 import {soundChange} from './effects'
 import {Board,Spectator,Reveals,HistoryPanel,ReactionTray,Winner,TeamRoster,type ReceivedView} from './play'
-import {Preferences} from './preferences'
+import {Preferences,SettingsPanel} from './preferences'
 import {options,type Options,type PreferenceCommand,type PreferenceRecord} from '../game/preferences'
 import {PreferenceStore} from './preference-store'
 import {GameAudio} from './audio'
@@ -42,7 +42,7 @@ class InvalidSnapshot extends Error{
  constructor(){super();void telemetry.report('fallback.snapshot')}
 }
 class ProtocolMismatch extends RequestError{}
-const titles:Record<string,string>={help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
+const titles:Record<string,string>={settings:'Settings',help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
 export default function Home(){
  if(!configured)return <main className="home"><Scene home/><section className="paper finish">
   <h2>Exploding Puppies</h2>
@@ -63,11 +63,12 @@ function Game(){
  const [prefs,setPrefs]=useState<Options>(()=>options())
  const preferences=useRef<PreferenceStore|null>(null)
  const [audio]=useState(()=>new GameAudio())
+ const [custom,setCustom]=useState(()=>read('customSounds')!=='0')
+ useLayoutEffect(()=>audio.setCustomSounds(custom),[audio,custom])
  const [guard]=useState(guardClicks)
  const remember=useCallback((o:Options)=>{setPrefs(o);void preferences.current?.update(o)},[])
  const sortHand=useCallback(()=>remember({...prefs,sorted:!prefs.sorted}),[prefs,remember])
  const [volume,setVolume]=useState(savedVolume)
- const [audioReady,setAudioReady]=useState(false)
  const [speedPending,setSpeedPending]=useState(false)
  const speedLock=useRef<symbol|null>(null)
  const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
@@ -383,7 +384,7 @@ function Game(){
     }catch{}
    }
    const muted=read('mute')==='1'
-   const disposeAudio=audio.mount(!muted,savedVolume(),setAudioReady)
+   const disposeAudio=audio.mount(!muted,savedVolume())
    const visibility=()=>{
     debug('visibilitychange',document.visibilityState)
     telemetry.crumb(document.hidden?'hide':'show')
@@ -524,6 +525,7 @@ function Game(){
      const enabled=read('mute')!=='1'
      audio.toggle(enabled,false);setSound(enabled)
     }
+    if(e.key==='ep.customSounds')setCustom(read('customSounds')!=='0')
     if(e.key==='ep.volume'){const level=savedVolume();audio.setVolume(level);setVolume(level)}
     const store=preferences.current
     if(store&&e.key==='ep.'+store.key&&e.newValue)setPrefs(store.reload())
@@ -718,8 +720,6 @@ function Game(){
  },[statsView,r?.match,request,syncStats])
  useEffect(()=>{if(error&&roomCode){const t=setTimeout(()=>setError(''),4000);return()=>clearTimeout(t)}},[error,roomCode])
  useEffect(()=>{if(modal==='prefs')audio.effect('prefs')},[modal,audio])
- // The slider previews immediately. Dismissing without saving restores the device level.
- useLayoutEffect(()=>{if(modal!=='prefs')audio.setVolume(volume)},[audio,modal,volume])
  const report=useCallback((match:string,ctl:AbortController)=>request<Recent>({action:'report',match},ctl),[request])
  function backHome(){
   if(roomCode&&!revoked.current)void request({action:'disconnect',code:roomCode}).catch(()=>{})
@@ -751,8 +751,9 @@ function Game(){
   {error&&<p role="alert">{error}</p>}
  </section></main>
  const saveVolume=(level:number)=>{audio.setVolume(level);save('volume',String(level));setVolume(level)}
- const soundControls={sound:sound&&volume>0&&audioReady,toggle:()=>{
-  const audible=sound&&volume>0&&audio.ready
+ // Show the saved speaker choice even before Safari unlocks audio on the first tap.
+ const audible=sound&&volume>0
+ const soundControls={sound:audible,toggle:()=>{
   if(volume===0)saveVolume(1)
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
@@ -771,15 +772,17 @@ function Game(){
   {r&&r.phase!=='lobby'&&r.pausedAt==null&&<Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={historyReaction&&<ReactionTray r={r} send={send} busy={unavailable}/>}>
+   {!r&&modal==='settings'&&<SettingsPanel motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
+    setMotion={motion=>remember({...prefs,motion})}
+    setCustom={enabled=>{save('customSounds',enabled?'1':'0');setCustom(enabled)}}/>}
    {modal==='help'&&<Help r={r}/>}
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}
    {modal==='review'&&(stats?<Reviews history={stats.history||stats.recent||[]} report={report} list={stats.recent||[]} match={r?.phase==='end'?r.match:undefined} rate={async (match,rating)=>{
      const data=await request<Stats>({action:'rate',match,rating})
      syncStats(data)
    }}/>:<p>{fail?'Round stats are unavailable. Please try again.':'Loading rounds…'}</p>)}
-   {modal==='prefs'&&<Preferences initial={prefs} volume={volume} muted={!sound} busy={unavailable}
-    previewVolume={level=>audio.setVolume(level)} onSave={async (o,level)=>{
-     if(await send({action:'preferences',prefs:o.reactions})){saveVolume(level);remember(o);close()}
+   {modal==='prefs'&&<Preferences initial={prefs} busy={unavailable} onSave={async o=>{
+     if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
    }}/>}
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
    {r&&modal==='cards'&&<DeckList r={r}/>}

@@ -45,8 +45,8 @@ main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;disp
 .row,.nav,.modalHead,.picker,.turnline{justify-content:space-between;gap:12px}
 .nav{padding:clamp(16px,3.4vh,36px) 0 12px;color:var(--paper);width:100%;max-width:1680px}
 .navgroup{gap:11px}.glass{height:44px;padding:0 16px;color:#fff7df;border-radius:14px;background:#0926398a;border:2px solid #acdada47;box-shadow:0 3px 0 #061c3050;white-space:nowrap}
-.glass svg{width:20px;height:20px;color:#ffcf51}.glass.sound,.glass[aria-label="How to play"]{padding:0;width:45px}
-.glass.sound svg,.roomid svg{color:var(--cream)}
+.glass svg{width:20px;height:20px;color:#ffcf51}.glass.sound,.glass.settings,.glass[aria-label="How to play"]{padding:0;width:45px}
+.glass.sound svg,.glass.settings svg,.roomid svg{color:var(--cream)}
 .sorted{background:#12616b;border-color:#8acfc5}
 .roomid{letter-spacing:1.5px;font-size:1.1rem}
 .landing,section.lobby{width:100%;max-width:1040px;margin:auto;display:grid;align-items:center;justify-content:center;grid-template-columns:1.25fr 1fr;gap:clamp(45px,6vw,104px);padding:18px 0 clamp(35px,6vh,86px)}
@@ -77,7 +77,13 @@ section.lobby .wins svg{color:var(--gold)}
 .pup>svg{display:block;width:75%;height:75%;margin:12.5%;color:#80a99c}
 .portrait .pup>svg{color:var(--ink)}
 .logoFallback{display:grid;place-items:center;aspect-ratio:1;font:clamp(1.5rem,6vw,3.6rem)/.98 var(--display);text-align:center;color:var(--gold);text-shadow:0 3px var(--ink);overflow-wrap:anywhere}
-.portrait{width:clamp(124px,17vh,158px);aspect-ratio:1;background:repeating-conic-gradient(#fff3 0 10deg,transparent 10deg 20deg),var(--tone);border:var(--stroke);border-radius:50%;display:grid;place-items:center;animation:pop .26s}
+@keyframes pupIn{
+ from{transform:scale(.9,.96) rotate(-4deg)}
+ 58%{transform:scale(1.04,.98) rotate(1deg)}
+ 80%{transform:scale(.99,1.015)}
+ to{transform:none}
+}
+.portrait{width:clamp(124px,17vh,158px);aspect-ratio:1;background:repeating-conic-gradient(#fff3 0 10deg,transparent 10deg 20deg),var(--tone);border:var(--stroke);border-radius:50%;display:grid;place-items:center;animation:pupIn .3s ease-out}
 .breedName{text-align:center;font:1.15rem/1.1 var(--display);color:var(--teal)}
 .portrait .pup{width:105%;filter:drop-shadow(0 4px 0 #00101e66);transform:rotate(-5deg)}
 .circle{width:46px;height:46px;flex:none;background:#fffaf0;border:var(--stroke);box-shadow:0 3px 0 var(--ink);border-radius:50%}.circle svg{stroke-width:3.3}.circle.little{width:35px;height:35px;border-width:2px;box-shadow:0 2px var(--ink)}.little svg{width:19px}
@@ -89,7 +95,7 @@ label,.tag{display:block}.tag,label{color:#36505a;font:950 .85rem/1.2 Nunito,san
 .rules .switch[aria-disabled=true],.setupSelect select[aria-disabled=true]{cursor:default}
 .rules .switch:not(:disabled):active{transform:none}
 .setupSelect select{text-overflow:ellipsis}
-.prefs #volume{width:100%;margin:0;min-height:36px;accent-color:var(--teal)}
+.effectSettings #volume{width:100%;margin:0;min-height:44px;accent-color:var(--teal);cursor:pointer}
 .inbox input,.manual,select{flex:auto;min-width:0;width:100px;font-size:1.06rem;font-weight:850;padding:12px 14px}
 .inbox input{border:none;background:none;outline:none}
 input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:100%}
@@ -99,6 +105,10 @@ input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:
 .big{width:100%;font-size:1.42rem;min-height:56px;border:var(--stroke);border-radius:15px;box-shadow:inset 0 3px 0 #ffffff75,inset 0 -4px 0 #00000018,0 4px 0 var(--ink);padding:10px 16px;margin-top:15px;gap:10px}
 .big svg{stroke-width:3;width:22px;height:22px}.entry .gold{margin-top:21px}.big:disabled{opacity:.58}
 .start:disabled[data-saving-setup]{opacity:1}
+[data-ripple]{position:relative;overflow:hidden;transition:transform .22s var(--spring)}
+[data-ripple]>i{pointer-events:none;position:absolute;left:-1px;top:-1px;width:2px;height:2px;border-radius:50%;background:white;opacity:0}
+.start[data-ready]::after{content:"";pointer-events:none;position:absolute;inset:0;border-radius:12px;box-shadow:inset 0 0 14px #fff9;opacity:0;animation:readyGlow 1.8s ease-in-out 2}
+@keyframes readyGlow{50%{opacity:.9}}
 .gold{background:#ffca35!important;color:var(--ink)}.mint{background:#56dcc9!important;color:var(--ink)}.plain{background:#fffaf0;color:var(--ink)}
 /* Touch browsers can keep :hover long after the tap ends. */
 @media(hover:hover) and (pointer:fine){
@@ -126,9 +136,22 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .waiting{font-size:.96rem;text-align:center;margin:16px auto 6px;color:#3c5665}
 .rules h2{font-size:1.95rem}.rules .tag{margin:19px 0 4px;color:var(--teal)}
 .switch{gap:12px;width:100%;text-align:left;padding:12px 0;border-bottom:1.5px solid #9679533b;display:flex;justify-content:flex-start}.switch span:nth-last-child(2){flex:1}.switch strong{display:block;font-size:1.07rem}.switch small{line-height:1.24;color:#405567;margin-top:3px}
-.switch i{flex:none;background:#b8b5a5;border:2px solid var(--ink);border-radius:99px;width:46px;padding:2px;display:flex;align-items:center;box-shadow:inset 0 3px #0002;transition:background-color .11s ease-out}
-.switch i:before{content:'';width:18px;height:18px;display:block;border-radius:50%;border:2px solid var(--ink);background:white;transition:transform .12s var(--motion-ease)}
-.switch i.on{background:#46d6af}.switch .on:before{transform:translateX(16px)}
+.effectSettings .switch:not(:disabled):active{transform:none}
+.effectSettings .switch>span{min-width:0}
+/* Only the thumb travels. A single reversible transition stretches it in
+   transit and compresses it as the spring crosses either end stop. */
+@property --slide{syntax:"<number>";inherits:false;initial-value:0}
+.switch i,.checkline input{-webkit-appearance:none;appearance:none;margin:0;flex:none;height:30px;background:#b8b5a5;border:2px solid var(--ink);border-radius:99px;width:46px;padding:2px;display:flex;align-items:center;box-shadow:inset 0 3px #0002;transition:background-color .11s ease-out}
+.switch i::before,.checkline input::before{
+ content:"";display:block;width:22px;height:22px;box-sizing:border-box;
+ border-radius:50%;border:2px solid var(--ink);background:white;
+ --slide:0;--edge:min(var(--slide),1 - var(--slide));
+ --stretch:clamp(-.12,calc(var(--edge) * 1.7),.22);
+ transform:translateX(calc(16px * var(--slide))) scale(calc(1 + var(--stretch)),calc(1 - var(--stretch) * .6));
+ transition:--slide .32s var(--spring)
+}
+.switch[aria-checked=true] i,.checkline input:checked{background:#46d6af}
+.switch[aria-checked=true] i::before,.checkline input:checked::before{--slide:1}
 .switch[aria-busy=true] i:before{background:radial-gradient(circle,var(--ink) 2px,white 3px)}
 .more{margin:14px 0 0}.more summary,.decklist summary{font-weight:900;cursor:pointer;padding:7px 0}.more p{margin:8px 0}.more select{min-height:42px;font-size:1rem;padding:8px}
 .rules label:is([for="reaction"],[for="first"]){color:#e2fff6}
@@ -147,6 +170,11 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .extraList .extraBadge{display:grid;place-items:center;width:30px;aspect-ratio:5/7;background:var(--aqua);color:var(--ink);border:2px solid var(--ink);border-radius:6px;box-shadow:inset 0 0 0 2px var(--cream)}
 .extraList svg{width:17px}
 .extraList .switch:last-child{border:0}
+.extraSetup[open] .cardArt{animation:fanIn .17s var(--motion-ease) backwards}
+.extraList .switch:nth-child(2) .cardArt{animation-delay:35ms}
+.extraList .switch:nth-child(3) .cardArt{animation-delay:70ms}
+.extraList .switch:nth-child(n+4) .cardArt{animation-delay:105ms}
+@keyframes fanIn{from{opacity:.6;transform:translateY(3px) rotate(-5deg)}}
 .rules .extraList .switch:focus-visible{outline-offset:-3px}
 @media(max-width:365px){.extraTools>span{flex-basis:100%}.extraTools .pill{width:100%}}
 .setupSelect{display:block;position:relative}
@@ -378,6 +406,26 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .modal .decision .botPreview:has(>:nth-child(5)) .cardArt{width:clamp(22px,3.7dvh,38px)}
 .orderline:has(.move){flex-wrap:wrap}
 .orderline b{margin:0 2px}.move{margin-left:auto;gap:4px}.move button{width:35px;height:37px;background:var(--paper);border-radius:8px;border:2px solid}.move svg{width:19px}.move button:disabled{opacity:.4}.order+.options{margin-top:16px}
+/* Keep the native range in charge of touch tracking, steps and keyboard input. */
+@media(forced-colors:none){
+ #depth{
+  -webkit-appearance:none;appearance:none;background:linear-gradient(to right,#007b7e var(--fill),#879595 var(--fill)) center / calc(100% - 22px) 6px no-repeat;
+  --grip:scale(1);--thumb-ease:transform .24s var(--spring)
+ }
+ @media(prefers-reduced-motion:no-preference){
+  main:not(.calm) #depth:enabled:active{--grip:scale(1.16);--thumb-ease:transform .09s ease-out}
+ }
+ #depth:disabled{opacity:.68;cursor:default}
+ #depth::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:26px;height:26px;box-sizing:border-box;border:3px solid var(--ink);border-radius:50%;
+  background:var(--aqua);box-shadow:0 2px var(--ink);transform:var(--grip);transition:var(--thumb-ease)
+ }
+ #depth::-moz-range-thumb{
+  width:26px;height:26px;box-sizing:border-box;border:3px solid var(--ink);border-radius:50%;
+  background:var(--aqua);box-shadow:0 2px var(--ink);transform:var(--grip);transition:var(--thumb-ease)
+ }
+ #depth::-moz-range-track{background:none}
+}
 .insertion input{width:100%;margin:5px 0 14px;height:36px;accent-color:#007b7e;cursor:pointer}.focuscard{display:grid;grid-template-columns:116px 1fr;align-items:center;gap:18px;margin-bottom:20px}
 .focuscard p{margin-bottom:5px}.focuscard small,.match small{color:#385669}.match .pill{margin:0 5px 6px 0;white-space:normal}
 @media(max-width:960px){
@@ -388,7 +436,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 }
 @media(max-width:735px){
  main{padding:0 14px 22px}.nav{padding:14px 0 7px}.glass{font-size:.91rem;height:39px;padding:0 12px;border-radius:12px;gap:6px}
- .glass svg{width:18px;height:18px}.navgroup{gap:6px}.glass.sound,.glass[aria-label="How to play"]{width:39px}
+ .glass svg{width:18px;height:18px}.navgroup{gap:6px}.glass.sound,.glass.settings,.glass[aria-label="How to play"]{width:39px}
  .landing{display:flex;flex-direction:column;gap:10px;padding:4px 0 14px}
  .hero{z-index:2}.hero img{transform:rotate(-2deg);filter:drop-shadow(0 4px 0 #061c3080)}
  .playerRange{font-size:.98rem;margin-top:12px;gap:7px}.playerRange svg{width:17px;height:17px}
@@ -430,7 +478,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .lobbyPrefs:hover{text-decoration:underline}
 .prefs small{margin-top:7px;color:#425869}
 .prefs .checkline{display:flex;align-items:center;gap:10px;margin:0 0 7px;font-weight:850;font-size:1rem;text-transform:none;letter-spacing:0;color:var(--ink);cursor:pointer;min-height:32px}
-.checkline input{width:21px;height:21px;accent-color:var(--teal)}
+.checkline input{cursor:pointer}
 .prefline{padding:6px 0;font-size:.95rem;line-height:1.1;border-top:1px solid #7f664342;display:flex;align-items:center;gap:8px}
 .prefline .cardArt,.prefline svg{width:33px}
 .prefline select{width:43%;margin-left:auto;flex:none;border:2px solid;border-radius:10px;min-height:39px;padding:5px;font-size:.95rem}
@@ -455,6 +503,11 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .actrow .big:only-child{max-width:none}
 .actrow .big svg{width:17px}
 .inhand.chosen{transform:translateY(-6px);filter:none}
+/* Keep drag geometry, reordering and deal transforms on the button. */
+.rack:not([data-arranging],[data-settling]) .inhand .face{transition:transform .22s var(--spring)}
+@media(prefers-reduced-motion:no-preference){
+ main:not(.calm) .rack:not([data-arranging],[data-settling]) .inhand.chosen .face{transform:scale(1.035)}
+}
 .inhand.chosen .face{outline:3px solid var(--aqua);outline-offset:1px;box-shadow:0 5px 0 var(--ink),0 0 20px #5ce9cc98}
 .chosen .pairflag{background:var(--aqua)}
 .inhand.chosen .pairflag svg{stroke-width:4}
@@ -646,7 +699,12 @@ main:is(.play:has(.board),.lobby) .nav::before{
 .botSpeed strong{justify-self:center;pointer-events:none;text-transform:uppercase;font:1rem/1 var(--display)}
 .speedCount{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .speedBar{grid-column:1/-1;display:flex;gap:6px;margin-inline:6px}
-.speedBar i{flex:1;background:#73361f;border-radius:4px;overflow:hidden}
+.speedBar i{flex:1;background:#73361f;border-radius:4px;overflow:hidden;transition:transform .24s var(--spring)}
+.speedBar i[data-level]{transform:scaleY(1.25)}
+.botSpeed button span{transition:transform .2s var(--spring)}
+@media(prefers-reduced-motion:no-preference){
+ main:not(.calm) .botSpeed button:enabled[aria-disabled=false]:active span{transform:scale(.87,.94);transition-duration:60ms}
+}
 .speedBar b{display:block;height:6px;background:#ffaf78;transform-origin:left;transition:transform 140ms ease-out}
 .play .actionDock,.play .stealNotice{top:calc(4px + var(--hud-height))}
 .play .reactionBar{scroll-margin-top:calc(76px + var(--safe-top))}
@@ -1239,8 +1297,30 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
  .turnStrip small{font-size:.8rem}
 }
 
+/* Keep the home actions in one row without shrinking touch targets. */
+@media(max-width:410px){
+ main.home .nav{gap:4px}
+ main.home .navgroup{gap:5px}
+ main.home .nav .glass{padding-inline:7px;gap:4px}
+}
+@media(max-width:357px){
+ main.home .nav [aria-label="My stats"]{width:44px}
+ main.home .nav [aria-label="My stats"] span{display:none}
+}
 /* Reserve the same header clearance throughout a dialog's lifetime. */
-:root{--motion-ease:cubic-bezier(.2,.7,.3,1)}
+:root{--motion-ease:cubic-bezier(.2,.7,.3,1);--spring:cubic-bezier(.24,.9,.29,1.28)}
+/* Preserve the solid text color as the fallback and limit the sweep to waiting labels. */
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ @supports (background-clip:text) or (-webkit-background-clip:text){
+  main:not(.calm) :is(.shimmer,.connecting p){
+   --shine:white;background-image:linear-gradient(105deg,currentColor 40%,var(--shine) 50%,currentColor 60%);
+   background-size:250% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+   animation:sweep 2.4s linear infinite
+  }
+  main:not(.calm) :is(.respond,.finish) .shimmer{--shine:var(--ink)}
+ }
+}
+@keyframes sweep{from{background-position:100% 0}75%,to{background-position:0 0}}
 /* Keep text at its final size. Timed sheets and focused inputs never slide. */
 @keyframes shadeIn{from{opacity:.6}to{opacity:1}}
 @keyframes enterModal{from{transform:translate3d(0,5px,0)}to{transform:none}}
@@ -1407,6 +1487,8 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
  .marked,.faceLabel{background:#071d30;color:#fff;border-color:#fff}
 }
 @media(forced-colors:active){
+ .switch i,.checkline input{border-color:ButtonText}
+ .switch i::before,.checkline input::before{forced-color-adjust:none;background:ButtonText;border-color:ButtonFace}
  .marked,.faceLabel{background:Canvas;color:CanvasText;border:2px solid CanvasText}
  button:disabled,.decision button:disabled,.draw:disabled{color:GrayText;border:2px dashed GrayText;opacity:1}
 }

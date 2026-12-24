@@ -98,14 +98,32 @@ export function soundChange(audio:GameAudio,prev:View|null,v:View){
  if(v.pausedAt!=null||document.hidden)return
  const continued=prev?.phase==='play'&&prev.match===v.match&&prev.pausedAt==null
  const fresh=continued?v.cues?.filter(c=>c.seq>(prev.cues?.at(-1)?.seq??0)).reverse()??[]:[]
- const prompt=v.prompt&&continued&&(prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
- const event=fresh.find(c=>c.kind==='out')??fresh.find(c=>c.kind!=='play'&&c.kind!=='move')??fresh[0]
- const clips=continued?eventSounds(prev,v,event,fresh,prompt):[]
+ const classic=audio.customSounds===false
+ const prompt=v.prompt&&(continued||classic)&&(!continued||prev.prompt?.kind!==v.prompt.kind||prev.prompt.until!==v.prompt.until)?v.prompt:null
+ const priority=fresh.find(c=>c.kind!=='play'&&c.kind!=='move')
+ const event=(!classic&&fresh.find(c=>c.kind==='out'))||priority||fresh[0]
+ const clips=!classic&&continued?eventSounds(prev,v,event,fresh,prompt):[]
  if(v.phase==='end'&&continued){
   const win=!v.spectator&&won(v,v.me)
   const result=!v.winner||v.spectator?[392,523,392]:win?[392,523,659,784]:[349,262,196]
-  if(win)clips.push('victory')
-  audio.chime(event?.kind==='out'?[147,98,...result]:result,false,{sounds:clips})
+  if(!classic&&win)clips.push('victory')
+  audio.chime(event?.kind==='out'?[147,98,...result]:result,false,classic?undefined:{sounds:clips})
+  return
+ }
+ if(classic){
+  if(prompt?.kind==='danger')audio.chime([240,170,110])
+  else if(prompt?.kind==='block'||prompt?.kind==='watch'){
+   if(event?.kind==='nope')audio.chime([...cueSound(event),740])
+   else audio.effect('react')
+  }else if(!event&&prompt?.kind==='peek')audio.chime(sounds.see!)
+  else if(!event&&prompt?.kind==='order')audio.chime(sounds.alter!)
+  else if(event){
+   const bot=v.players.some(p=>p.bot&&(p.id===event.from||event.from==='pile'&&p.id===event.to))
+   const mine=v.active===v.me&&v.turn!==prev?.turn
+   const notes=cueSound(event)
+   audio.chime(mine?[...notes,784]:notes,bot&&v.botTier===3&&!mine&&!prompt&&event.kind!=='out'&&event.kind!=='revive')
+  }else if(prompt||v.phase==='play'&&v.active===v.me&&(!continued||v.turn!==prev.turn))audio.chime([523,784])
+  else return ambientChange(audio,prev,v,continued)
   return
  }
  const mine=!v.spectator&&v.phase==='play'&&v.active===v.me&&
@@ -127,10 +145,14 @@ export function soundChange(audio:GameAudio,prev:View|null,v:View){
  }
  if(reaction)audio.effect('react')
  if(clips.length||reaction)return
- if(prompt)audio.chime([523,784])
- else if(!prev||prev.players.length<v.players.length)audio.effect('join')
+ if(prompt)return audio.chime([523,784])
+ ambientChange(audio,prev,v,continued)
+}
+
+function ambientChange(audio:GameAudio,prev:View|null,v:View,continued:boolean){
+ if(!prev||prev.players.length<v.players.length)audio.effect('join')
  else if(prev.players.length>v.players.length||v.players.some(p=>p.away&&!prev.players.find(q=>q.id===p.id)?.away))audio.effect('leave')
- else if(continued&&v.phase==='play'&&prev.turn!==v.turn)audio.chime([392],v.botTier===3)
+ else if((continued||audio.customSounds===false)&&v.phase==='play'&&prev.turn!==v.turn)audio.chime([392],v.botTier===3)
 }
 
 // The animation layer never takes focus, changes layout or gates an action.

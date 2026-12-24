@@ -15,9 +15,20 @@ export function showPress(e:PointerEvent){
  const button=(e.target as Element).closest<HTMLElement>('button,summary')
  if(!button||button.matches(':disabled,[aria-disabled=true],.inhand')||
     button.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
- // A switch already animates its thumb. Keep the label and artwork steady.
- const feedback=button.matches('[role=switch]')?button.querySelector('i'):button
- feedback?.animate?.([{opacity:.84},{opacity:1}],{duration:100,easing:'ease-out'})
+ // Clip the wave to the button. Never delay a click until it finishes.
+ const ripple=button.matches('[data-ripple]')&&button.querySelector('i')
+ if(ripple){
+  const rect=button.getBoundingClientRect()
+  const x=e.clientX-rect.left,y=e.clientY-rect.top
+  const radius=Math.hypot(Math.max(x,rect.width-x),Math.max(y,rect.height-y))
+  const origin='translate('+(x-button.clientLeft)+'px,'+(y-button.clientTop)+'px) '
+  ripple.animate?.([{transform:origin+'scale(0)',opacity:.64},{transform:origin+'scale('+radius+')',opacity:0}],
+   {duration:360,easing:'ease-out'})
+  return
+ }
+ // The switches and speed controls have their own feedback.
+ if(button.matches('[role=switch]')||button.closest('.botSpeed'))return
+ button.animate?.([{opacity:.84},{opacity:1}],{duration:100,easing:'ease-out'})
 }
 export function guardClicks(){
  let last:HTMLButtonElement|undefined,at=-Infinity,x=0,y=0,pointer=false

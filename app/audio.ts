@@ -19,6 +19,7 @@ export class GameAudio{
  private ctx?:AudioContext
  private master?:GainNode
  private voices=new Map<AudioScheduledSourceNode,{release:()=>void;gain:AudioParam;start:number;end:number;ending:boolean;sound?:Sound}>()
+ private custom=true
  private recording?:AudioBuffer
  private loading=false
  private idle:GainNode[]=[]
@@ -124,7 +125,7 @@ export class GameAudio{
  // Start one same-origin download on unlock. Never replay an event when
  // decoding finishes late. The original tones cover slow or offline loads.
  private async loadSounds(ctx:AudioContext){
-  if(this.recording||this.loading||!ctx.decodeAudioData||!ctx.createBufferSource)return
+  if(!this.custom||this.recording||this.loading||!ctx.decodeAudioData||!ctx.createBufferSource)return
   this.loading=true
   try{
    const file=await fetch(soundFile)
@@ -248,6 +249,14 @@ export class GameAudio{
   }
   if(!this.volume)this.cancel()
   this.onReady?.(this.ready)
+ }
+ get customSounds(){return this.custom}
+ setCustomSounds(enabled:boolean){
+  if(this.custom===enabled)return
+  this.custom=enabled
+  // Drop queued clips as well as active ones without changing mute or volume.
+  this.cancel()
+  if(enabled&&this.ctx&&this.ready)void this.loadSounds(this.ctx)
  }
  toggle(enabled:boolean,gesture=true){
   this.enabled=enabled
@@ -395,7 +404,7 @@ export class GameAudio{
    }
    this.prune(ctx.currentTime)
    const short=options&&'length' in options?options:undefined
-   const sounds=options&&'sounds' in options?options.sounds:undefined
+   const sounds=this.custom&&options&&'sounds' in options?options.sounds:undefined
    if(!short){
     const key='cue:'+(sounds?.length?sounds:notes.slice(0,12)).join(',')
     const now=performance.now()/1000

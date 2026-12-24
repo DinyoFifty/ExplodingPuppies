@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
-import {containDialogScroll,guardClicks,stopRepeat} from '../app/input.ts'
+import {containDialogScroll,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
 import {bindHomeKeyboard} from '../app/home-keyboard.ts'
 import {bindPlayerScroll,preserveRoomScroll} from '../app/room-scroll.ts'
@@ -276,6 +276,7 @@ test('Recorded clips share one decode, respect turn boundaries, mute and Ultra, 
  }
  const audio=new GameAudio(),unmount=audio.mount(true)
  t.after(unmount)
+ assert.equal(audio.customSounds,true)
  const cue=(sounds,fast=false)=>audio.chime([440],fast,{sounds})
  assert.equal(downloads,0)
  await gesture('pointerdown')
@@ -317,6 +318,21 @@ test('Recorded clips share one decode, respect turn boundaries, mute and Ultra, 
  await gesture('touchend')
  cue(['turn'])
  assert.equal(live.size,1)
+ assert.equal(downloads,1)
+ const recorded=starts.length,original=tones
+ audio.setCustomSounds(false)
+ assert.equal(live.size,0)
+ cue(['turn'])
+ assert.equal(starts.length,recorded)
+ assert.equal(tones,original+1)
+ audio.toggle(false)
+ audio.setCustomSounds(true)
+ cue(['draw'])
+ assert.equal(starts.length,recorded)
+ audio.toggle(true)
+ await gesture('touchend')
+ cue(['draw'])
+ assert.equal(starts.length,recorded+1)
  assert.equal(downloads,1)
  await gesture('pagehide')
  assert.equal(live.size,0)
@@ -744,6 +760,22 @@ test('Unconfirmed, canceled and stale lobby saves cannot replay queued switches'
   assert.equal(calls,1)
   assert.deepEqual(drafts,[])
  }
+})
+test('A ripple starts at the press and respects disabled controls and both motion preferences',t=>{
+ const waves=[]
+ let reduced=false,calm=false,disabled=false
+ globalThis.matchMedia=()=>({matches:reduced})
+ t.after(()=>{delete globalThis.matchMedia})
+ const button={clientLeft:3,clientTop:3,closest:()=>calm,matches:s=>s==='[data-ripple]'||disabled,
+  getBoundingClientRect:()=>({left:10,top:14,width:200,height:50}),
+  querySelector:()=>({animate:frames=>waves.push(frames)})}
+ const press=()=>showPress({target:{closest:()=>button},isPrimary:true,button:0,clientX:33,clientY:34})
+ press()
+ assert.match(waves[0][0].transform,/translate\(20px,17px\)/)
+ reduced=true;press()
+ reduced=false;calm=true;press()
+ calm=false;disabled=true;press()
+ assert.equal(waves.length,1)
 })
 test('Repeat guards stop held keys and double clicks, leaving other buttons available',()=>{
  const guard=guardClicks()

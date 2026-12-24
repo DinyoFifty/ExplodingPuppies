@@ -270,7 +270,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   })}</div>}
   {insert&&!awaitingPlacement&&<div className="insertion">
     <label htmlFor="depth">Position {pos+1} of {r.pile+1}{pos===0?' · Next draw':pos===r.pile?' · Bottom':''}</label>
-    <input id="depth" type="range" min={0} max={r.pile} value={pos} disabled={locked}
+    <input id="depth" type="range" style={css({'--fill':(r.pile?pos/r.pile*100:0)+'%'})} min={0} max={r.pile} value={pos} disabled={locked}
      aria-valuetext={(pos+1)+' of '+(r.pile+1)} onChange={e=>setPos(e.target.valueAsNumber)}/>
     {!m.readOnly&&<div className="row"><button className="pill" disabled={busy} onClick={()=>setPos(0)}>Top</button>
     <button className="pill" disabled={busy} onClick={()=>setPos(Math.floor(Math.random()*(r.pile+1)))}><Dices/> Random</button>
@@ -539,7 +539,7 @@ const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boo
     <div className="playedCards">{pending.cards.map((k,i)=><CardArt key={i} k={k}/>)}</div>
     <div className="declared" aria-live="polite"><h3 title={declaration}>{declaration}</h3>
      <p>{pending.name}</p>
-     <small>{pending.last?playerName(r,pending.last)+' played '+(r.top==='clone'?'Clone as ':'')+'Nope. '+(blocked?'Blocked.':'Back in play.'):'Waiting for Nopes…'}</small>
+     <small className={pending.last?undefined:'shimmer'}>{pending.last?playerName(r,pending.last)+' played '+(r.top==='clone'?'Clone as ':'')+'Nope. '+(blocked?'Blocked.':'Back in play.'):'Waiting for Nopes…'}</small>
     </div>
     <Clock r={r} until={end}/>
    </div>
@@ -673,7 +673,7 @@ export function HistoryPanel({r,section='history'}:{r:View;section?:string}){
   const el=viewport.current!
   const top=latestTop()
   if(Math.abs(el.scrollTop-top)<=1)follow()
-  else el.scrollTo({top,behavior:'smooth'})
+  else el.scrollTo({top,behavior:el.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
  }
  function onScroll(){
   const y=viewport.current!.scrollTop,top=latestTop()
@@ -717,7 +717,7 @@ export function Winner({r,send,busy,show}:Props&{show:(s:string)=>void}){
    <span role="cell">{p.played}</span><span role="cell">{p.saves}</span><span role="cell">{p.wins}</span>
   </div>})}
  </div>
- {r.me===r.host?<button className="big gold" disabled={busy} onClick={()=>send({action:'lobby'})}><RotateCcw/>Back to lobby</button>:<div className="waiting">Waiting for the host to reopen the lobby.</div>}
+ {r.me===r.host?<button className="big gold" disabled={busy} onClick={()=>send({action:'lobby'})}><RotateCcw/>Back to lobby</button>:<div className="waiting shimmer">Waiting for the host to reopen the lobby.</div>}
  <button className="big plain" onClick={()=>show('review')}><Trophy/>Round stats &amp; feedback</button>
  <button className="big plain" onClick={()=>show('history')}><History/>Game history</button></section>
 }
@@ -799,7 +799,7 @@ function BotSpeed({r,send,busy}:Props){
    <strong aria-live="polite" aria-atomic="true">{name}<span className="speedCount"> {index+1} of 3</span></strong>
    {button('+','Increase')}
    <div className="speedBar" aria-hidden="true">
-    {[0,1,2].map(i=><i key={i}><b style={{transform:'scaleX('+(i<=index?1:0)+')'}}/></i>)}
+    {[0,1,2].map(i=><i key={i} data-level={i===index||undefined}><b style={{transform:'scaleX('+(i<=index?1:0)+')'}}/></i>)}
    </div>
  </div>
 }

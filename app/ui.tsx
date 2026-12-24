@@ -7,7 +7,7 @@ import {deckPreview,pendingToggle,switchQueue,type Toggle,type SwitchDraft} from
 import {bindHomeKeyboard} from './home-keyboard'
 import {diagnostic} from './transport'
 import {inks,cardPrint,backArt,faceArt,explosionEdition,explosions,type BackKind} from './artwork'
-import {SlidersHorizontal,Pause,Save,House} from 'lucide-react'
+import {Settings,SlidersHorizontal,Pause,Save,House} from 'lucide-react'
 import {deckVersion,extraCards,extraPreview,plusAmount,plusEffects,teamOf,twinsEnabled,type ExtraId} from '../game/model'
 import {normalizeCode,validRoomCode,roomHours,type SavedRoom} from '../game/model'
 import {limitName,type ProfileFields} from '../game/profile'
@@ -89,6 +89,7 @@ export function Header({room,sound,toggle,show,children}:{children?:ReactNode;ro
  {room&&<button className="glass" onClick={()=>show('help')} aria-label="How to play"><BookOpen/></button>}
  <button className="glass" onClick={()=>show('stats')} aria-label="My stats"><Trophy/><span className={room?'hideSm':''}> My stats</span></button>
  <button className="glass sound" onClick={toggle} title={sound?'Mute sounds':'Enable sounds'} aria-label={sound?'Mute sounds':'Enable sounds'}>{sound?<Volume2/>:<VolumeX/>}</button>
+ {!room&&<button className="glass settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={()=>show('settings')}><Settings/></button>}
  </div>
  {children}</header>
 }
@@ -188,7 +189,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    </div></>}
    {warning&&<div id="entryWarning" role="alert" className="warning">{warning}</div>}
    {watchOnly?<p>This browser has no seat here. Reopen the original tab or watch until the next round.</p>:
-    <button className="big gold" disabled={busy||full&&!playing} type="submit">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':playing?'Resume game':join?'Join room':'Create room'}</button>}
+    <button className="big gold" data-ripple="" disabled={busy||full&&!playing} type="submit"><i aria-hidden="true"/>{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':playing?'Resume game':join?'Join room':'Create room'}</button>}
    {playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
    {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><KeyRound/> Join room</button>}
   </form>
@@ -256,7 +257,7 @@ function Switch({name,hint,on,setup,command,children,eligible=true}:{name:string
  }
  return <button className="switch" role="switch" aria-label={name} aria-checked={checked} aria-disabled={disabled}
   aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}>
- {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i className={checked?'on':''}></i></button>
+ {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/></button>
 }
 function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;setup:Setup}){
  const enabled=!!r.extraPuppies?.enabled
@@ -352,7 +353,7 @@ export function Lobby({r,send,show,busy,savingSetup,readRoom}:{r:View;send:Act;s
    </div>)}
    </div>
    {n<2&&<p className="waiting">Invite a friend or add a bot to start.</p>}
-   {host?<button className="big gold start" data-saving-setup={n>=2&&savingSetup?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting">Waiting for the host to start…</div>}
+   {host?<button className="big gold start" data-ripple="" data-ready={n>=2||undefined} data-saving-setup={n>=2&&savingSetup?true:undefined} onClick={()=>send({action:'start'})} disabled={n<2||busy}><i aria-hidden="true"/><Play fill="currentColor"/>{r.round?'Start next round':'Start game'}</button>:<div className="waiting"><span className="shimmer">Waiting for the host to start…</span></div>}
    <button className="lobbyPrefs" onClick={()=>show('prefs')}><SlidersHorizontal size={17}/> Match preferences</button>
   </div>
   <div className="paper rules" aria-busy={savingSetup}>

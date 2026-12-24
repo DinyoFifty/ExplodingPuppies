@@ -6,7 +6,7 @@ import {tsImport} from 'tsx/esm/api'
 import {cards,label,packList,pups,colors,botPaces,extraCards,tableCounts} from '../game/model.ts'
 
 const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await tsImport('../app/play.tsx',import.meta.url)
-const {Avatar,DeckList,Help,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Header,Avatar,DeckList,Help,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 const human={id:'me',name:'Luna',dog:0,bot:false,dead:true,marks:[],count:0}
 const bots=[{...human,id:'a',name:'Scout',dog:1,bot:true,dead:false,count:4},
@@ -295,6 +295,7 @@ test('Host sees three speed steps, including both saved Fast tiers, while alive,
    assert.doesNotMatch(control,/ disabled/)
    assert(control.includes('aria-label="Decrease bot speed" aria-disabled="'+(level===1)+'"'))
    assert(control.includes('aria-label="Increase bot speed" aria-disabled="'+(level===3)+'"'))
+   assert.equal(control.match(/data-level="true"/g).length,1)
    assert.equal(control.match(/scaleX\(/g).length,3)
    assert.equal(control.match(/scaleX\(1\)/g).length,level)
   }
@@ -524,10 +525,55 @@ test('Ultra coalesces public notices and preserves independent private placement
  assert(!html.includes('Older event'))
 })
 
+test('Only Home offers Settings with independent sound and motion switches and the saved volume',async()=>{
+ const {SettingsPanel}=await tsImport('../app/preferences.tsx',import.meta.url)
+ const {options}=await import('../game/preferences.ts')
+ const home=render(Header,{room:null,sound:true})
+ assert.match(home,/My stats.*Mute sounds.*aria-label="Settings"/s)
+ for(const phase of ['lobby','play','end'])assert.doesNotMatch(render(Header,{room:{...table,phase}}),/aria-label="Settings"/)
+ assert.equal(options().motion,true)
+ for(const custom of [true,false]){
+  const motion=!custom
+  const panel=render(SettingsPanel,{custom,motion,volume:.65,muted:!custom})
+  assert.match(panel,/id="volume"[^>]*step="5"[^>]*value="65"/)
+  assert.equal(panel.includes('65% (muted)'),!custom)
+  for(const [name,on] of [['Visual effects',motion],['Custom sounds',custom]]){
+   const tag=panel.split('aria-label="'+name+'"')[1].split('>')[0]
+   assert(tag.includes('aria-checked="'+on+'"'))
+  }
+ }
+})
+
+test('Original sounds keep prompt priority, turns and fast bot cues without any recorded clips',async t=>{
+ const {soundChange,cueSound}=await tsImport('../app/effects.tsx',import.meta.url)
+ globalThis.document={hidden:false}
+ t.after(()=>{delete globalThis.document})
+ const cues=[]
+ const audio={customSounds:false,effect:k=>cues.push(k),chime:(notes,fast=false,options)=>{
+  assert.equal(options,undefined)
+  cues.push({notes,fast})
+ }}
+ const draw={seq:1,kind:'move',from:'pile',to:'a'}
+ const play={seq:2,kind:'play',from:'a',to:'discard',k:'attack'}
+ const before={...table,cues:[]}
+ const after={...before,cues:[draw],botTier:3}
+ soundChange(audio,before,after)
+ soundChange(audio,before,{...after,active:'me',turn:before.turn+1})
+ soundChange(audio,before,{...after,prompt:{kind:'danger'}})
+ soundChange(audio,before,{...after,cues:[play],prompt:{kind:'block'}})
+ soundChange(audio,before,{...after,cues:[{...play,kind:'save'},play]})
+ soundChange(audio,before,{...after,pausedAt:123})
+ assert.deepEqual(cues,[
+  {notes:cueSound(draw),fast:true},{notes:[...cueSound(draw),784],fast:false},
+  {notes:[240,170,110],fast:false},'react',{notes:cueSound({kind:'save'}),fast:true}
+ ])
+})
+
 test('Match preferences default to manual order, and disabled controls cover the active turn',async()=>{
  const {Preferences}=await tsImport('../app/preferences.tsx',import.meta.url)
  const {options}=await import('../game/preferences.ts')
  const html=render(Preferences,{initial:options(),busy:false})
+ assert.doesNotMatch(html,/Sound volume|id="volume"/)
  assert.match(html,/type="checkbox"\/>Sort my hand automatically/)
  assert.match(html,/Auto-pass skips the prompt without playing anything/)
  assert.match(html,/Show card tips on tap\/hover/)

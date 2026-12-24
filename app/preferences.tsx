@@ -1,15 +1,35 @@
 'use client'
-import {useState} from 'react'
+import {useId,useState} from 'react'
 import {Check,Layers3} from 'lucide-react'
 import {label,reactionTypes,type ReactionType} from '../game/model'
 import type {Options} from '../game/preferences'
 import {CardArt} from './ui'
 
+function Setting({name,hint,on,change}:{name:string;hint:string;on:boolean;change:(on:boolean)=>void}){
+ const description=useId()
+ return <button type="button" className="switch" role="switch" aria-label={name} aria-describedby={description}
+  aria-checked={on} onClick={()=>change(!on)}>
+  <span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/>
+ </button>
+}
+
+export function SettingsPanel({motion,custom,setMotion,setCustom,volume,muted,setVolume}:{
+ motion:boolean;custom:boolean;setMotion:(on:boolean)=>void;setCustom:(on:boolean)=>void
+ volume:number;muted:boolean;setVolume:(level:number)=>void
+}){
+ const percent=Math.round(volume*100)
+ return <div className="effectSettings">
+  <Setting name="Visual effects" hint="Animate buttons, switches and cards throughout the game." on={motion} change={setMotion}/>
+  <Setting name="Custom sounds" hint="Turn off to use the original game sounds." on={custom} change={setCustom}/>
+  <label htmlFor="volume">Sound volume · {percent}%{muted?' (muted)':''}</label>
+  <input id="volume" type="range" min="0" max="100" step="5" value={percent}
+   aria-valuetext={percent+' percent'} onChange={e=>setVolume(e.target.valueAsNumber/100)}/>
+ </div>
+}
+
 const name=(k:ReactionType)=>k==='two'?'Two of a Kind':k==='three'?'Three of a Kind':k==='nope'?'Counter a Nope':label(k,true)
-export function Preferences({initial,busy,onSave,volume=1,muted=false,previewVolume}:{initial:Options;busy:boolean;volume?:number;muted?:boolean;previewVolume:(level:number)=>void;onSave:(p:Options,volume:number)=>void}){
+export function Preferences({initial,busy,onSave}:{initial:Options;busy:boolean;onSave:(p:Options)=>void}){
  const [draft,setDraft]=useState(initial)
- const [draftLevel,setLevel]=useState<number>()
- const level=draftLevel??volume
  const {rules,delay}=draft.reactions
  function change(keys:readonly ReactionType[],mode:string){
   const next={...rules}
@@ -43,16 +63,10 @@ export function Preferences({initial,busy,onSave,volume=1,muted=false,previewVol
     <small>Always ask lets you pause even without a Nope. The room timer still applies.</small>
   </>}
   <div className="tag">My table</div>
-  <label htmlFor="volume">Sound volume · {Math.round(level*100)}%{muted?' (muted)':''}</label>
-  <input id="volume" type="range" min="0" max="100" step="5" value={Math.round(level*100)}
-   aria-valuetext={Math.round(level*100)+' percent'} disabled={busy} onChange={e=>{
-    const next=e.target.valueAsNumber/100
-    setLevel(next);previewVolume(next)
-   }}/>
   {(['sorted','tips','motion'] as const).map(k=><label className="checkline" key={k}>
    <input type="checkbox" checked={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.checked})}/>
-   {{sorted:'Sort my hand automatically',tips:'Show card tips on tap/hover',motion:'Animate card movements'}[k]}
+   {{sorted:'Sort my hand automatically',tips:'Show card tips on tap/hover',motion:'Visual effects and card movement'}[k]}
   </label>)}
-  <div className="prefsave"><button className="big gold" disabled={busy} onClick={()=>onSave(draft,level)}><Check/>Save preferences</button></div>
+  <div className="prefsave"><button className="big gold" disabled={busy} onClick={()=>onSave(draft)}><Check/>Save preferences</button></div>
  </div>
 }
