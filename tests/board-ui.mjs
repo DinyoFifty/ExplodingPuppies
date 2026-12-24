@@ -5,7 +5,8 @@ import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 import {apply,createRoom,view} from '../game/engine.ts'
 import {botQueue,previewBots} from '../app/lobby-bots.ts'
-import {cards,label,packList,pups,colors,botPaces,extraCards,tableCounts} from '../game/model.ts'
+import {deckPreview,previewSetup,switchQueue} from '../app/setup.ts'
+import {cards,label,packList,pups,colors,botPaces,extraCards,presetFor,tableCounts} from '../game/model.ts'
 
 const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner}=await tsImport('../app/play.tsx',import.meta.url)
 const {Header,Avatar,DeckList,Help,Modal,Lobby,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
@@ -439,6 +440,88 @@ test('Quick game changes the setup total and draw pile for everyone without chan
  assert(render(DeckList,{r:base}).includes('3 players · 34 cards · 10 in the draw pile'))
  const two={...base,players:[human],extraPuppies:{enabled:true,excluded:[]}}
  assert(render(DeckList,{r:two}).includes('2 players · 27–31 cards · 11–15 in the draw pile'))
+})
+
+test('Host setup previews match the actual deal settings and preserve excluded, ineligible Twins',()=>{
+ const game=createRoom('ABCDEFG','host',{name:'Host',dog:0},100)
+ apply(game,'host',{action:'bot'},101)
+ game.extraPuppies={enabled:false,excluded:['twins']}
+ const original=view(game,'host',101),snapshot=structuredClone(original)
+ const pending=[]
+ for(const c of [{action:'pack',pack:'bark',checked:false},{action:'quick',checked:true},
+  {action:'revive',checked:false},{action:'extraPuppies',v:'on',checked:true},
+  {action:'extraPuppies',target:'all',v:'off'},{action:'extraPuppies',target:'all',v:'on'},
+  {action:'extraPuppies',target:'flip4',v:'off',checked:false}]){
+  pending.push(c)
+  const shown=previewSetup(original,pending)
+  const command={...c,step:game.step}
+  delete command.checked
+  apply(game,'host',command,102+pending.length)
+  const confirmed=view(game,'host',102+pending.length)
+  assert.deepEqual(presetFor(shown),presetFor(confirmed))
+  assert.deepEqual(deckPreview(shown),deckPreview(confirmed))
+  assert.deepEqual(deckPreview(previewSetup(confirmed,[c])),deckPreview(confirmed))
+  assert(shown.extraPuppies.excluded.includes('twins'))
+  assert.deepEqual(original,snapshot)
+ }
+ for(const r of [{...original,me:'guest'},{...original,spectator:true},{...original,phase:'play'}])
+  assert.equal(previewSetup(r,pending),r)
+})
+
+test('Timer and first-player changes coalesce during a save and skip a departed player',async()=>{
+ for(const leave of [false,true]){
+  const game=createRoom('ABCDEFG','host',{name:'Host',dog:0},100)
+  apply(game,'guest',{action:'join',name:'Visitor',dog:1},101)
+  const room=()=>view(game,'host',110)
+  const guest=game.players[1].id
+  const first=Promise.withResolvers(),sent=[]
+  let drafts
+  const queue=switchQueue(next=>{drafts=next})
+  const change=c=>queue.add(c,room,async command=>{
+   assert.equal(command.step,game.step)
+   sent.push(command)
+   if(sent.length===1)await first.promise
+   apply(game,'host',command,102+sent.length)
+   return true
+  })
+  const run=change({action:'reaction',v:'6'})
+  for(const v of ['120','15'])await change({action:'reaction',v})
+  for(const target of [guest,game.host,guest])await change({action:'first',target})
+  assert.equal(sent.length,1)
+  assert.equal(previewSetup(room(),drafts).reaction,15)
+  assert.equal(previewSetup(room(),drafts).first,guest)
+  if(leave)apply(game,'guest',{action:'leave'},102)
+  first.resolve()
+  await run
+  assert.deepEqual(sent.map(c=>c.v??c.target),leave?['6','15']:['6','15',guest])
+  assert.equal(room().first,leave?game.host:guest)
+  assert.equal(room().reaction,15)
+  assert.deepEqual(drafts,[])
+ }
+})
+
+test('Applying a saved setup previews one atomic change and rolls back on rejection',async()=>{
+ for(const ok of [true,false]){
+  const game=createRoom('ABCDEFG','host',{name:'Host',dog:0},100)
+  const room=()=>view(game,'host',110),original=room()
+  const preset={...presetFor(original),quick:true,revive:false,reaction:6,packs:['zombie']}
+  const gate=Promise.withResolvers()
+  let drafts
+  const queue=switchQueue(next=>{drafts=next})
+  const run=queue.add({action:'preset',preset},room,async command=>{
+   if(await gate.promise)apply(game,'host',command,105)
+   return ok
+  })
+  await queue.add({action:'quick',checked:false},room,assert.fail)
+  const shown=previewSetup(room(),drafts)
+  assert.deepEqual(presetFor(shown),preset)
+  assert.equal(shown.first,original.first)
+  assert.notEqual(deckPreview(shown).size,deckPreview(original).size)
+  gate.resolve(ok)
+  assert.equal(await run,ok)
+  assert.deepEqual(drafts,[])
+  assert.deepEqual(presetFor(room()),ok?preset:presetFor(original))
+ }
 })
 
 test('Multiple placements stay readable together at every speed without replaying expired log entries',()=>{
@@ -972,4 +1055,26 @@ test('Invite QR encodes the canonical room URL without private query or seat dat
 test('Round awards credit all tied leaders by visible seat name',()=>{
  const html=render(Winner,{r:{...table,phase:'end',awards:[{kind:'nopes',ids:['me','a'],score:3}]}})
  assert.match(html,/Professional Hater.*Nopes played · 3.*Luna \+ Scout/s)
+})
+
+test('Submission feedback follows only the chosen action, option and physical NOW card',async()=>{
+ const {Pending,ActionButton}=await tsImport('../app/pending.tsx',import.meta.url)
+ const button=props=>createElement(ActionButton,{disabled:true,...props},'Ready')
+ const controls=[
+  button({action:'draw',pendingLabel:'Drawing…'}),
+  button({action:'choose',choice:'pass'}),
+  button({action:'choose',choice:'nope'}),
+  button({action:'shuffleNow',cardId:'a'}),
+  button({action:'shuffleNow',cardId:'b'}),
+ ]
+ const active=value=>[...renderToStaticMarkup(createElement(Pending.Provider,{value},...controls))
+  .matchAll(/<button([^>]*)>([^<]*)<\/button>/g)].flatMap(([html,attrs,copy],i)=>{
+   assert.doesNotMatch(html,/cardId|choice=|action=|slots=/)
+   return attrs.includes('aria-busy="true"')?[[i,copy]]:[]
+  })
+ assert.deepEqual(active(null),[])
+ assert.deepEqual(active({action:'draw'}),[[0,'Drawing…']])
+ assert.deepEqual(active({action:'choose',v:'nope'}),[[2,'Ready']])
+ assert.deepEqual(active({action:'shuffleNow',cardId:'a'}),[[3,'Ready']])
+ assert.deepEqual(active({action:'play',slots:[1]}),[])
 })

@@ -50,7 +50,10 @@ export function guardClicks(){
   // that slot instead becomes a human's X, Start, or another action.
   const bot=button.dataset?.botAction
   const repeatBot=(bot==='add'||bot==='remove')&&bot===last?.dataset?.botAction
-  const intentionalRepeat=repeatBot||button===last&&(scroll!==undefined?!scrolled:button.dataset?.confirmRemove==='true')
+  // Allow deliberate repeats of the same local control, never of a
+  // different control that moved under the finger between taps.
+  const local=button.dataset?.repeat!==undefined||button.dataset?.confirmRemove==='true'
+  const intentionalRepeat=repeatBot||button===last&&(scroll!==undefined?!scrolled:local)
   if(!intentionalRepeat&&(button===last||sameSpot&&!scrolled)&&now-at<280&&!button.closest?.('.botSpeed')){
    // A continuous run of X taps must pause before it can kick a human.
    if(sameSpot&&last?.dataset?.botAction==='remove')at=now

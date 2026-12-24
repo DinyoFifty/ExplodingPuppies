@@ -43,6 +43,22 @@ export function faceArt(k:Key,revive=true,edition=0){
  return 'cards/'+k+'.webp'
 }
 
+// One public sheet for every room. Its contents never depend on a hand,
+// the deck order or a player's choices. The builder and renderer share the
+// exact same grid, with duplicated edges for fractional Safari zoom levels.
+export function printGrid(){
+ const files=[...new Set([...(Object.keys(inks) as Key[]).map(k=>faceArt(k)),
+  ...explosions,...Object.values(backArt),'setup/extra-puppies.webp'])]
+ const w=130,h=182,pad=2,cols=8
+ const cellW=w+2*pad,cellH=h+2*pad,width=cols*cellW,height=Math.ceil(files.length/cols)*cellH
+ const cells=files.map((file,i)=>{
+  const left=i%cols*cellW,top=Math.floor(i/cols)*cellH
+  const position=100*(left+pad)/(width-w)+'% '+100*(top+pad)/(height-h)+'%'
+  return {file,left,top,position}
+ })
+ return {w,h,pad,width,height,cells,size:100*width/w+'% '+100*height/h+'%'}
+}
+
 export function cardPrint(k:Key,revive:boolean){
   const name=label(k,revive)
   const badge=k==='alterNow'?'NOW 3×':name.match(/ \(([235]×)\)$/)?.[1] ?? (name.endsWith(' NOW')?'NOW':k==='up'?'FACE UP':'')

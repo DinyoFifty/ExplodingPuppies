@@ -3,7 +3,6 @@ import {Trash2} from 'lucide-react'
 import {parsePreset,presetFor,type SetupPreset,type View} from '../game/model'
 import {read,save} from './identity'
 import {decodeLocal,encodeLocal} from './storage'
-import type {Act} from './ui'
 
 type Entry={name:string;setup:SetupPreset}
 const limit=10
@@ -19,7 +18,9 @@ function load(key:string){
  }catch{/* Leave malformed storage alone until the host saves. */}
  return rows
 }
-export function Presets({r,send,locked}:{r:View;send:Act;locked:boolean}){
+export function Presets({r,apply,locked,applying}:{
+ r:View;apply:(preset:SetupPreset)=>Promise<boolean|undefined>;locked:boolean;applying:boolean
+}){
  const [key]=useState(()=>'presets.'+read('guest'))
  const [rows,setRows]=useState(()=>load(key))
  const [input,type]=useState(''),[message,notify]=useState(''),[confirm,ask]=useState('')
@@ -48,8 +49,8 @@ export function Presets({r,send,locked}:{r:View;send:Act;locked:boolean}){
    return <div key={name} className="row">
     <strong>{name}</strong>
     <button className="pill" aria-label={'Apply '+name} disabled={locked||active}
-     onClick={async()=>{ask('');notify('');if(await send({action:'preset',step:r.step,preset:setup}))notify('Applied '+name+'.')}}>
-     {active?'Current':'Apply'}</button>
+     onClick={async()=>{ask('');notify('');if(await apply(setup))notify('Applied '+name+'.')}}>
+     {active?(applying?'Applying…':'Current'):'Apply'}</button>
     <button aria-label={(confirm===name?'Confirm delete ':'Delete ')+name} disabled={locked}
      onClick={()=>confirm===name?write(rows.filter(p=>p.name!==name),'Deleted '+name+'.'):ask(name)}>
      {confirm===name?'Delete?':<Trash2 size={18}/>}</button>

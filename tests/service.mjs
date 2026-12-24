@@ -842,6 +842,67 @@ test('Extra Puppies keeps host choices through saving, eligibility changes and h
  assert.deepEqual((await edit('on','twins',1)).extraPuppies.excluded,['hipBat'])
 })
 
+test('Non-team moves wake only other live leases with a version hint, never hand data or poll echoes',async t=>{
+ const wait=freshClock(t),code=roomCode(),updates=[]
+ const sync={publish:(update,readers)=>updates.push({update,readers})}
+ const people=tokens.slice(0,3).map(token=>({token,tabId:crypto.randomUUID()}))
+ const guests=await Promise.all(people.map(identity))
+ async function call(i,action,fields={},status=200){
+  const c={...people[i],action,code:action==='create'?undefined:code,...fields}
+  const res=await dispatch(db,c,guests[i],Date.now(),code,sync)
+  assert.equal(res.status,status,action)
+  const view=await res.json()
+  if(action==='create'||action==='join')people[i].leaseEpoch=view.leaseEpoch
+  return view
+ }
+ function expect(view,...seats){
+  assert.deepEqual(updates.splice(0),[{
+   update:{match:view.match,step:view.step,base:view.version-1,version:view.version},
+   readers:new Map(seats.map(i=>[guests[i],{tab:people[i].tabId,epoch:people[i].leaseEpoch}]))
+  }])
+ }
+ await call(0,'create',{name:'Host'})
+ expect(await call(1,'join',{name:'Guest'}),0)
+ expect(await call(2,'join',{name:'Hidden'}),0,1)
+ await call(2,'disconnect')
+ await call(1,'bot',{},400)
+ await call(0,'view')
+ assert.deepEqual(updates,[])
+ expect(await call(0,'bot'),1)
+ expect(await call(0,'quick'),1)
+ const game=await call(0,'start')
+ expect(game,1)
+ const {match,step}=game
+ const fast=await call(0,'botSpeed',{match,v:'+',botTier:0,actionSeq:1})
+ assert.equal(fast.step,step)
+ expect(fast,1)
+ await call(0,'botSpeed',{match,v:'+',botTier:0,actionSeq:1})
+ await call(0,'arrange',{match,layout:[],actionSeq:2})
+ await call(1,'view',{step})
+ wait(2600)
+ await call(1,'view')
+ assert.deepEqual(updates,[])
+ expect(await call(0,'draw',{match,step,actionSeq:3}),1)
+})
+
+test('A non-team poll advancing a bot cannot start another round of reads',async t=>{
+ const wait=freshClock(t),tabId=crypto.randomUUID()
+ const host=await api(0,'create',{name:'Host',tabId})
+ code=host.code
+ const lease={tabId,leaseEpoch:host.leaseEpoch}
+ await api(1,'join',{name:'Guest',tabId:crypto.randomUUID()})
+ const bot=(await api(0,'bot',lease)).players.find(p=>p.bot)
+ await api(0,'first',{...lease,target:bot.id})
+ const game=await api(0,'start',lease)
+ wait(2600)
+ const c={action:'view',token:tokens[0],code,...lease}
+ const updates=[]
+ const response=await dispatch(db,c,await identity(c),Date.now(),code,{publish:u=>updates.push(u)})
+ assert.equal(response.status,200)
+ assert((await response.json()).step>game.step)
+ assert.deepEqual(updates,[])
+})
+
 test('Speed taps are shared across polls, cannot skip a human and do not restart the Nope window',async t=>{
  const wait=freshClock(t)
  const lobby=await api(0,'create',{name:'Host'})

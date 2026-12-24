@@ -1555,6 +1555,10 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);max-height:45dv
 .move button:disabled,.draw:disabled,.option:disabled,.decision button:disabled,.pill:disabled{
  opacity:1;background:#dae0e4;color:#394856;border-color:#65737e;box-shadow:none
 }
+button[aria-busy=true]:is(.big,.option,.pill,.pauseDecision,.topdeck){
+ opacity:1;outline:3px solid var(--gold);outline-offset:-4px
+}
+button[aria-busy=true]:is(.big,.option,.pill,.pauseDecision){background:var(--ink)!important;color:var(--gold)}
 @media(max-width:735px){
  .board{--banner:max(86px,5.8rem)}
  .tableplayers{height:max(79px,5.35rem)}

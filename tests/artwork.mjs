@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
-import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition} from '../app/artwork.ts'
+import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
  for(const k of Object.keys(cards)){
@@ -72,6 +72,23 @@ test('53 different fronts and two backs, with three stable Exploding Puppy scene
  assert.deepEqual(explosions,['cards/boom.webp','cards/boom-house.webp','cards/boom-car.webp'])
  assert.deepEqual(new Set(['a','b','c'].map(id=>faceArt('boom',true,explosionEdition(id)))),new Set(explosions))
  for(let i=0;i<3;i++)assert.equal(faceArt('boom',false,i+3),explosions[i])
+})
+
+test('Preview crops cover every public print exactly once, including the shared blind back',()=>{
+ const {w,h,width,height,pad,cells,size}=printGrid()
+ const files=globSync('public/{cards,backs,setup}/*.webp').map(file=>file.slice('public/'.length))
+ assert.deepEqual(cells.map(c=>c.file).sort(),files.sort())
+ assert.equal(cells.filter(c=>c.file===backArt.duel).length,1)
+ assert.equal(new Set(cells.map(c=>c.position)).size,cells.length)
+ const [sx,sy]=size.split(' ').map(parseFloat)
+ assert.equal(Math.round(w*sx/100),width)
+ assert.equal(Math.round(h*sy/100),height)
+ for(const {file,left,top,position} of cells){
+  const [x,y]=position.split(' ').map(parseFloat)
+  assert.equal(Math.round(x*(width-w)/100),left+pad,file)
+  assert.equal(Math.round(y*(height-h)/100),top+pad,file)
+  assert(left>=0&&top>=0&&left+w+2*pad<=width&&top+h+2*pad<=height,file)
+ }
 })
 
 test('Published text and asset names stay free of external marks and affiliation claims',()=>{

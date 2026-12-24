@@ -1,10 +1,11 @@
 'use client'
 import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Pending} from './pending'
 import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
 import {botPace,normalizeCode,twinsEnabled,type View,type Command,type Stats,type Recent,type SavedRoom} from '../game/model'
-import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,DeckList,CardSet,Share,Paused,ExitOptions} from './ui'
+import {Header,Scene,Logo,Landing,Lobby,Modal,Help,StatsPanel,CardSet,Share,Paused,ExitOptions} from './ui'
 import {soundChange} from './effects'
 import type {ReceivedView} from './play'
 import {Preferences,SettingsPanel} from './preferences'
@@ -45,7 +46,7 @@ class InvalidSnapshot extends Error{
 class ProtocolMismatch extends RequestError{}
 const Reviews=lazy(()=>import('./reviews').then(({Reviews})=>({default:Reviews}),
  ()=>({default:()=><p>Round stats couldn’t load. Reload to try again.</p>})))
-const titles:Record<string,string>={settings:'Settings',help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',cards:'Deck breakdown',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
+const titles:Record<string,string>={settings:'Settings',help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
 export default function Home(){
  if(!configured)return <main className="home"><Scene home/><section className="paper finish">
   <h2>Exploding Puppies</h2>
@@ -75,7 +76,8 @@ function Game(){
  const [volume,setVolume]=useState(savedVolume)
  const [speedPending,setSpeedPending]=useState(false)
  const speedLock=useRef<symbol|null>(null)
- const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[pendingAction,setPendingAction]=useState('')
+ const [r,setRoom]=useState<ReceivedView|null>(null),[error,setError]=useState(''),[modal,show]=useState(''),[sending,setSending]=useState<Command|null>(null)
+ const pendingAction=sending?.action??''
  const [celebrate,setCelebrate]=useState(false)
  const [awake,setAwake]=useState(()=>read('awake')!=='0')
  const busy=!!pendingAction
@@ -85,6 +87,7 @@ function Game(){
  const [home,setHome]=useState<(ProfileFields&{initial:string})|null>(null)
  const identity=useRef<ProfileSession|null>(null),rooms=useRef<SavedRooms|null>(null)
  const playerId=useRef(''),current=useRef<ReceivedView|null>(null),lock=useRef<symbol|null>(null),actions=useRef(0)
+ const readRoom=useCallback(()=>current.current,[])
  const totals=useRef<Stats|null>(null)
  const syncStats=useCallback((incoming:Stats)=>{
   totals.current=mergeStats(playerId.current,totals.current,incoming)
@@ -97,6 +100,7 @@ function Game(){
  const [tableFailed,setTableFailed]=useState(false)
  const onHome=!!home&&!resume&&!r
  const needsTable=!!r||resume
+ const needsArt=needsTable||['create','join','rejoin','spectate'].includes(pendingAction)
  useEffect(()=>{
   if(table||(!onHome&&!needsTable))return
   let active=true
@@ -118,6 +122,7 @@ function Game(){
  const [exhausted,setExhausted]=useState(false)
  const blocked=offline||disconnected||waking||exhausted
  const broadcasts=useRef<BroadcastChannel|null>(null)
+ const checkUpdates=useRef<(()=>void)|null>(null)
  const tab=useRef(''),sequence=useRef(0),socket=useRef<RoomSocket|null>(null),revoked=useRef(false)
  const reads=useRef(new Set<AbortController>())
  const stopReads=useCallback(()=>{
@@ -141,7 +146,7 @@ function Game(){
  },[])
  useEffect(()=>cancelPaint,[cancelPaint])
  const supersede=useCallback(()=>{
-  audio.exit();cancelPaint();stopReads();lock.current=speedLock.current=null;setSpeedPending(false);setPendingAction('')
+  audio.exit();cancelPaint();stopReads();lock.current=speedLock.current=null;setSpeedPending(false);setSending(null)
   revoked.current=true;setMirror(true);setWaking(false);show('');socket.current?.stop()
  },[audio,cancelPaint,stopReads])
  // Speed and board share a snapshot so stepping down drops Ultra sampling immediately.
@@ -190,7 +195,7 @@ function Game(){
     // The server has fenced the old visibility sequence. An abandoned
     // request must neither hold the controls nor unlock a later action.
     lock.current=speedLock.current=null
-    setPendingAction('');setSpeedPending(false)
+    setSending(null);setSpeedPending(false)
     // Same-tab recovery can reuse both the lease and the room step. Only
     // the server's shared layout and draft survive this boundary.
     if(v.layoutVersion!==undefined||v.prompt?.draft)setTeamSession(n=>n+1)
@@ -233,7 +238,7 @@ function Game(){
  const reset=useCallback(()=>{
    if(current.current&&!current.current.spectator&&!revoked.current)rooms.current?.home(current.current.code)
    socket.current?.stop()
-   lock.current=speedLock.current=null;setSpeedPending(false);setPendingAction('')
+   lock.current=speedLock.current=null;setSpeedPending(false);setSending(null)
    stopReads()
    sequence.current++
    audio.cancel()
@@ -331,7 +336,7 @@ function Game(){
   const ticket=Symbol(),sentAt=sequence.current
   owner.current=ticket
   if(speed)setSpeedPending(true)
-  else if(c.action!=='preview'){setPendingAction(c.action);setError('')}
+  else if(c.action!=='preview'){setSending(c);setError('')}
   const prev=current.current
   const expired=()=>owner.current!==ticket||prev&&(sentAt!==sequence.current||
    current.current?.code!==prev.code||current.current.leaseEpoch!==prev.leaseEpoch)
@@ -395,7 +400,7 @@ function Game(){
    if(owner.current===ticket){
     owner.current=null
     if(speed)setSpeedPending(false)
-    else setPendingAction('')
+    else{setSending(null);checkUpdates.current?.()}
    }
   }
  },[blocked,disconnected,waking,lost,supersede,audio,request,step,reset,shownext,leaseKey])
@@ -634,7 +639,15 @@ function Game(){
   if(!roomCode||mirror||outdated)return
   const channel=socket.current=new RoomSocket(roomCode)
   let stop=false,timer:ReturnType<typeof setTimeout>,inFlight:AbortController|undefined,failures=0,hidden=false,full=true,recover=false
-  let refresh=false
+  let requestedVersion=0
+  // A hint can land while a local write owns the room. If the reply
+  // already includes that version, no additional read is necessary.
+  checkUpdates.current=()=>{
+   const room=current.current
+   if(!room||stop||hidden||recover||inFlight||failures||lock.current||requestedVersion<=(room.version??0))return
+   clearTimeout(timer)
+   timer=setTimeout(poll,0)
+  }
   channel.onSync=(update,build)=>{
    const room=current.current
    if(!room||stop||hidden||revoked.current||recover||room.code!==roomCode||room.spectator||
@@ -643,8 +656,8 @@ function Game(){
    if(next){paint(next,true);return}
    // Coalesce public changes and version gaps behind a single read. Never
    // abort an outstanding socket read to process a notification.
-   refresh=true
-   if(!inFlight&&!failures&&!lock.current){clearTimeout(timer);timer=setTimeout(poll,0)}
+   requestedVersion=Math.max(requestedVersion,update.version)
+   checkUpdates.current?.()
   }
   const poll=async()=>{
    if(stop||hidden||inFlight||revoked.current)return
@@ -656,7 +669,7 @@ function Game(){
    const read=inFlight=new AbortController()
    try{
     if((recover||!lock.current)&&!document.hidden){
-     refresh=false
+     requestedVersion=0
      // All fast-forward tiers use the same recovery budget for a stalled read.
      const fastPoll=!old.spectator&&old.phase==='play'&&old.pausedAt==null&&old.botTier
      const pollTimeout=fastPoll?(failures?4500:fastReadMs):undefined
@@ -705,7 +718,7 @@ function Game(){
       const playing=!room.spectator&&room.phase==='play'&&room.pausedAt==null
       const pace=room.spectator?1500:playing?botPace(room).poll:1250
       const elapsed=playing&&room.botTier?performance.now()-started:0
-      const interval=failures?retryDelay(failures-1):refresh&&!lock.current?0:pace
+      const interval=failures?retryDelay(failures-1):requestedVersion>(room.version??0)&&!lock.current?0:pace
       timer=setTimeout(poll,Math.max(0,interval-elapsed))
      }
     }
@@ -752,7 +765,7 @@ function Game(){
   window.addEventListener('offline',drop)
   window.addEventListener('ep-pace',paceChanged)
   return()=>{
-   stop=true;cancelPoll();channel.stop()
+   stop=true;checkUpdates.current=null;cancelPoll();channel.stop()
    if(socket.current===channel)socket.current=null
    document.removeEventListener('visibilitychange',visible)
    document.removeEventListener('freeze',hide)
@@ -822,22 +835,22 @@ function Game(){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <CardSet match={r?.match} revive={r?.revive} futureArt={table?.futureArt}>
+ return <CardSet active={needsArt} match={r?.match} revive={r?.revive} futureArt={table?.futureArt}>
   {!r&&!resume&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
   data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
-  <Recovery room={r}>
+  <Pending.Provider value={blocked?null:sending}><Recovery room={r}>
   {r&&home&&!resume&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
   {!r?home&&!resume?<Landing preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     !r.spectator&&r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
-    !r.spectator&&r.phase==='lobby'?<Lobby r={r} readRoom={()=>current.current} send={send} busy={unavailable}
+    !r.spectator&&r.phase==='lobby'?<Lobby r={r} readRoom={readRoom} send={send} busy={unavailable}
       savingBots={!blocked&&(pendingAction==='bot'||pendingAction==='kick')} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:
     !table?<div className="connecting" role="status">{tableFailed?
      <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>location.reload()}>Reload room</button></>:
      <p>Loading table…</p>}</div>:
     r.spectator?<table.Spectator r={r} home={reset}/>:
-    r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>
@@ -854,7 +867,6 @@ function Game(){
      if(await send({action:'preferences',prefs:o.reactions})){remember(o);close()}
    }}/>}
    {r&&modal==='exit'&&<ExitOptions r={r} busy={unavailable} send={send} home={backHome} close={close}/>}
-   {r&&modal==='cards'&&<DeckList r={r}/>}
    {r&&modal==='share'&&<><Share r={r} expanded/><p>{r.phase==='lobby'?'Anyone with the link or code can join while the lobby is open.':'New players can join once the host returns to the lobby.'}</p></>}
    {table&&r&&historyOpen&&<table.HistoryPanel away={away} r={r} section={modal} key={r.match}/>}
    {table&&r&&modal==='players'&&<table.TeamRoster r={r}/>}
@@ -863,6 +875,6 @@ function Game(){
   {(disconnected||r&&!exhausted&&(error||offline||waking||serverNotice))&&<div className="toast" role="status">
    {disconnected?'Offline. Waiting for a connection…':offline||waking?'Reconnecting…':error||serverNotice}
   </div>}
-  </Recovery>
+  </Recovery></Pending.Provider>
  </main></CardSet>
 }

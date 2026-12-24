@@ -1,4 +1,5 @@
 'use client'
+import {ActionButton} from './pending'
 import {useId,useState} from 'react'
 import {Check,Layers3} from 'lucide-react'
 import {label,reactionTypes,type ReactionType} from '../game/model'
@@ -7,7 +8,7 @@ import {CardArt} from './ui'
 
 function Setting({name,hint,on,change}:{name:string;hint:string;on:boolean;change:(on:boolean)=>void}){
  const description=useId()
- return <button type="button" className="switch" role="switch" aria-label={name} aria-describedby={description}
+ return <button type="button" data-repeat="" className="switch" role="switch" aria-label={name} aria-describedby={description}
   aria-checked={on} onClick={()=>change(!on)}>
   <span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/>
  </button>
@@ -69,6 +70,6 @@ export function Preferences({initial,busy,onSave}:{initial:Options;busy:boolean;
    <input type="checkbox" checked={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.checked})}/>
    {{sorted:'Sort my hand automatically',tips:'Show card tips on tap/hover',motion:'Visual effects and card movement'}[k]}
   </label>)}
-  <div className="prefsave"><button className="big gold" disabled={busy} onClick={()=>onSave(draft)}><Check/>Save preferences</button></div>
+  <div className="prefsave"><ActionButton action="preferences" pendingLabel="Saving…" className="big gold" disabled={busy} onClick={()=>onSave(draft)}><Check/>Save preferences</ActionButton></div>
  </div>
 }

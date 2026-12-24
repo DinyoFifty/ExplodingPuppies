@@ -64,7 +64,7 @@ export function revealExtraCards(panel:HTMLDetailsElement,pending?:AbortControll
 export function bindPlayerScroll(strip:HTMLElement,center:()=>void){
  const listeners=new AbortController()
  const options={passive:true,capture:true,signal:listeners.signal}
- let browsing=false,touching=false,pointer:number|undefined
+ let browsing=false,touching=false,mine=false,pointer:number|undefined
  let timer:ReturnType<typeof setTimeout>|undefined
  function begin(){
   clearTimeout(timer)
@@ -79,14 +79,24 @@ export function bindPlayerScroll(strip:HTMLElement,center:()=>void){
   browsing=false
   center()
  }
- // A flick can keep moving after touchend. Wait for the strip to settle
- // so momentum cannot carry it away again. Ignore our own centering scrolls.
+ // Measure from release. Native momentum fires more scroll events, but
+ // only a new gesture should restart the delay.
  function settle(){
-  if(!browsing||touching||pointer!==undefined)return
+  if(!browsing||mine||touching||pointer!==undefined)return
   clearTimeout(timer)
-  timer=setTimeout(finish,100)
+  timer=setTimeout(finish,1500)
  }
- strip.addEventListener('scroll',settle,options)
+ function follow(ownTurn=false){
+  const changed=mine!==ownTurn
+  mine=ownTurn
+  if(!browsing){center();return}
+  // Keep the row where the player left it for their whole turn. At a
+  // handoff center the current seat unless a finger is still down.
+  if(changed){
+   clearTimeout(timer)
+   if(!touching&&pointer===undefined)finish()
+  }
+ }
  // Safari can send pointercancel when it takes over a native pan. The
  // touch is still down, even if the user holds still for several turns.
  strip.addEventListener('touchstart',()=>{touching=true;begin()},options)
@@ -115,12 +125,12 @@ export function bindPlayerScroll(strip:HTMLElement,center:()=>void){
  function reset(){
   touching=false
   pointer=undefined
-  finish()
+  if(!mine)finish()
  }
  window.addEventListener('blur',reset,{signal:listeners.signal})
  window.addEventListener('pagehide',reset,options)
  document.addEventListener('visibilitychange',reset,options)
- return {follow(){if(!browsing)center()},dispose(){listeners.abort();clearTimeout(timer)}}
+ return {follow,dispose(){listeners.abort();clearTimeout(timer)}}
 }
 
 // A temporary viewport expansion can clamp the hand or lobby all the way

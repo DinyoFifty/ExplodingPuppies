@@ -1,5 +1,5 @@
-import {extraPreview,protectedCards,quickCutSize,tableCounts,towerSize} from '../game/model.ts'
-import type {Command,ExtraId,Pack,View} from '../game/model.ts'
+import {extraPreview,presetFor,protectedCards,quickCutSize,tableCounts,towerSize} from '../game/model.ts'
+import type {Command,ExtraId,Pack,SetupPreset,View} from '../game/model.ts'
 
 export function deckPreview(r:View){
  const n=Math.max(2,r.players.length)
@@ -22,9 +22,42 @@ export type Toggle=
  | {action:'revive'|'curse'|'meter'|'combos'|'quick'|'untimed'|'full'}
  | {action:'pack';pack:Pack}
  | {action:'extraPuppies';v:'on'|'off';target?:ExtraId|'all'}
+type SetupCommand=Toggle|{action:'first';target:string}|{action:'reaction';v:string}|{action:'preset';preset:SetupPreset}
+export type SwitchDraft=SetupCommand & {checked?:boolean}
+
+// Only the host's lobby sees this projection. Apply absolute choices so a
+// confirmed change still in the queue for one render cannot invert twice.
+export function previewSetup(room:View,drafts:SwitchDraft[]):View{
+ if(!drafts.length||room.phase!=='lobby'||room.spectator||room.me!==room.host)return room
+ const r={...room}
+ for(const c of drafts){
+  if(c.action==='preset')Object.assign(r,presetFor(c.preset))
+  else if(c.action==='reaction')r.reaction=Number(c.v)
+  else if(c.action==='first'){
+   if(r.players.some(p=>p.id===c.target))r.first=c.target
+  }else if(c.action==='extraPuppies'){
+   const enabled=c.v==='on',current=r.extraPuppies??{enabled:false,excluded:[]}
+   if(!c.target)r.extraPuppies={...current,enabled}
+   else if(current.enabled){
+    const excluded=new Set(current.excluded)
+    for(const {id,eligible} of extraPreview(current,r.players.length)){
+     if(!eligible||c.target!=='all'&&c.target!==id)continue
+     if(enabled)excluded.delete(id)
+     else excluded.add(id)
+    }
+    r.extraPuppies={enabled:true,excluded:[...excluded]}
+   }
+  }else if(c.checked!==undefined){
+   if(c.action==='pack'){
+    if(c.checked!==r.packs.includes(c.pack))r.packs=c.checked?[...r.packs,c.pack]:r.packs.filter(k=>k!==c.pack)
+   }else if(c.action!=='full'||r.players.length<=3)r[c.action]=c.checked
+  }
+ }
+ return r
+}
 
 // A bulk selection or turning the expansion off affects every card in it.
-export function pendingToggle<T extends Toggle>(pending:T[],next:Toggle){
+export function pendingToggle(pending:SwitchDraft[],next:SetupCommand){
  return pending.find(c=>{
   if(c.action!==next.action)return false
   if(c.action==='pack'&&next.action==='pack')return c.pack===next.pack
@@ -36,13 +69,25 @@ export function pendingToggle<T extends Toggle>(pending:T[],next:Toggle){
 
 // Keep the intended state local. Most server commands invert the setting,
 // so never replay a click without checking the last confirmed room.
-export type SwitchDraft=Toggle & {checked?:boolean}
-function confirmed(r:View,c:Toggle){
+function desired(c:SwitchDraft){
+ if(c.action==='first')return c.target
+ if(c.action==='reaction')return c.v
+ return c.checked
+}
+function confirmed(r:View,c:SetupCommand){
+ if(c.action==='first')return r.players.some(p=>p.id===c.target)?r.first:undefined
+ if(c.action==='reaction')return String(r.reaction)
+ if(c.action==='preset')return
  if(c.action==='pack')return r.packs.includes(c.pack)
  if(c.action!=='extraPuppies')return !!r[c.action]
  if(!c.target)return !!r.extraPuppies?.enabled
  if(!r.extraPuppies?.enabled)return
  return extraPreview(r.extraPuppies,r.players.length).find(row=>row.id===c.target&&row.eligible)?.selected
+}
+
+function sameLobby(r:View|null,origin:View):r is View{
+ return !!r&&r.phase==='lobby'&&r.code===origin.code&&r.leaseEpoch===origin.leaseEpoch&&
+  r.me===origin.me&&r.host===r.me&&!r.spectator&&r.round===origin.round
 }
 
 export function switchQueue(display:(pending:SwitchDraft[])=>void){
@@ -54,13 +99,15 @@ export function switchQueue(display:(pending:SwitchDraft[])=>void){
  }
  async function add(c:SwitchDraft,room:()=>View|null,send:(command:Command)=>Promise<boolean|undefined>){
   const origin=room()
-  if(!origin||origin.phase!=='lobby'||origin.host!==origin.me||origin.spectator)return
+  if(!origin||!sameLobby(origin,origin))return
   const batch=queue
+  if(batch.length&&(c.action==='preset'||batch[0].action==='preset'))return
   const previous=pendingToggle(batch,c)
   if(previous){
    // Bulk edits and the expansion master lock their dependents. Only a
    // second choice for this exact control can replace its pending value.
-   if(c.checked===undefined||previous.checked===undefined||previous.checked===c.checked||
+   const next=desired(c),last=desired(previous)
+   if(next===undefined||last===undefined||last===next||
       c.action==='extraPuppies'&&previous.action==='extraPuppies'&&previous.target!==c.target)return
    batch[batch.indexOf(previous)]=c
    display([...batch])
@@ -72,14 +119,14 @@ export function switchQueue(display:(pending:SwitchDraft[])=>void){
   try{
    while(batch.length){
     const r=room()
-    if(!r||r.phase!=='lobby'||r.code!==origin.code||r.leaseEpoch!==origin.leaseEpoch||
-       r.me!==origin.me||r.host!==r.me||r.spectator||r.round!==origin.round)break
+    if(!sameLobby(r,origin))break
     const current=batch[0],{checked,...command}=current
+    const choice=checked??desired(command)
     if(command.action==='full'&&r.players.length>3)break
-    if(checked!==undefined){
+    if(choice!==undefined){
      const on=confirmed(r,command)
      if(on===undefined)break
-     if(on===checked){
+     if(on===choice){
       batch.shift()
       display([...batch])
       continue
@@ -88,12 +135,13 @@ export function switchQueue(display:(pending:SwitchDraft[])=>void){
     const step=r.step
     if(!await send({...command,step})||batch!==queue)break
     const saved=room()
-    if(!saved||saved.step<=step||checked!==undefined&&confirmed(saved,command)!==checked)break
+    if(!sameLobby(saved,origin)||saved.step<=step||choice!==undefined&&confirmed(saved,command)!==choice)break
     if(batch[0]===current){
      batch.shift()
      display([...batch])
     }
    }
+   return batch===queue&&!batch.length
   }finally{
    if(batch===queue)cancel()
   }

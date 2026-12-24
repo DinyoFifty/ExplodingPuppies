@@ -3,6 +3,60 @@ import assert from 'node:assert/strict'
 import {tick} from '../game/engine.ts'
 import {botPaces} from '../game/model.ts'
 import {game} from './team-fixture.mjs'
+import {speedQueue} from '../app/speed.ts'
+
+test('Speed taps preview immediately and send only the remaining steps from the confirmed tier',async()=>{
+ for(const [initial,taps,expected,posted] of [
+  [0,'+++',[1,3],[0,1]],
+  [3,'---',[1,0],[3,1]],
+  [0,'++-',[1,3,1],[0]],
+  [2,'-+',[0,1],[2,0]],
+  [1,'+--',[3,1,0],[1,3,1]]
+ ]){
+  const {r,show,act}=game(2)
+  r.botTier=initial
+  const first=Promise.withResolvers(),sent=[],display=[]
+  const queue=speedQueue(tier=>display.push(tier))
+  const read=()=>show(0)
+  const tap=by=>queue.change(by,read(),read,async command=>{
+   sent.push(command.botTier)
+   if(sent.length===1)await first.promise
+   act(0,command.action,command)
+   return true
+  })
+  const step=r.step,run=tap(taps[0])
+  for(const by of taps.slice(1))await tap(by)
+  assert.deepEqual(display,expected)
+  assert.deepEqual(sent,[initial])
+  assert.equal(r.botTier,initial)
+  first.resolve()
+  await run
+  assert.deepEqual(sent,posted)
+  assert.deepEqual(display,[...expected,undefined])
+  assert.equal(r.botTier,expected.at(-1))
+  assert.equal(r.step,step)
+ }
+})
+
+test('Failed or stale speed changes drop the preview and never replay another tap',async()=>{
+ const {show}=game(2)
+ for(const reason of ['reject','cancel','mismatch','host','match','leaseEpoch','pausedAt','me','spectator']){
+  let room=show(0),sent=0
+  const display=[],first=Promise.withResolvers()
+  const queue=speedQueue(tier=>display.push(tier))
+  const tap=()=>queue.change('+',room,()=>room,()=>{sent++;return first.promise})
+  const run=tap()
+  await tap()
+  assert.deepEqual(display,[1,3])
+  if(reason==='cancel')queue.cancel()
+  room={...room,botTier:reason==='mismatch'?0:1}
+  if(!['reject','cancel','mismatch'].includes(reason))room={...room,[reason]:'changed'}
+  first.resolve(reason!=='reject')
+  await run
+  assert.deepEqual(display,[1,3,undefined],reason)
+  assert.equal(sent,1,reason)
+ }
+})
 
 test('Eight bot passes leave the ninth seat time to Nope at every speed and window',()=>{
  for(const [tier,pace] of botPaces.entries())for(const seconds of [6,10,15,120]){

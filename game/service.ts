@@ -296,7 +296,11 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const staleMove=controllerChanged&&(decision||preview)&&deciding()===member?.id&&
     !(c.action==='choose'&&['block','watch','claim'].includes(r.queue[0]?.type))
    const advanced=staleMove||!controllerChanged&&['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
+   // Only a player's public move should wake ordinary readers. Isolate
+   // apply from polls that advance bots, presence changes and private edits.
+   const commandStep=r.step
    if(!advanced&&!disconnect&&c.action!=='view')apply(r,guest,c,now)
+   const publicMove=r.step!==commandStep||r.botTier!==priorSpeed
    const seat=r.players.find(q=>q.guest===guest)
    if(seat){
     touch(r,state,seat,c,now)
@@ -369,7 +373,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    // Send only committed changes. Ordinary moves invalidate the snapshot.
    // Shared-hand edits stay inside the current team's live seat leases.
-   if(sync&&r.teams){
+   if(sync&&(r.teams||publicMove)){
     const update:TeamUpdate={match:r.match,step:r.step,base:row.version,version:row.version+1}
     if(privateOnly){
      const tail=sync.privateTail?.version===row.version?sync.privateTail:
