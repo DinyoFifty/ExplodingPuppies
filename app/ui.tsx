@@ -101,17 +101,33 @@ export function Scene({home}:{home:boolean}){
   return <I key={i} className="doodle" size={size} style={{left:left+'%',top:top+'%',transform:'rotate('+a+'deg)'}}/>})}</>}
  </div>
 }
+const iconMotion={
+ trophy:['translateY(-3px) rotate(-9deg)','translateY(1px) rotate(5deg)'],
+ sound:['scale(1.18)','scale(.94)'],
+ settings:['rotate(38deg)','rotate(25deg)'],
+ help:['perspective(60px) rotateY(-28deg)','perspective(60px) rotateY(10deg)'],
+}
+function animateHeaderIcon(target:EventTarget){
+ const button=(target as Element).closest<HTMLElement>('[data-nav-icon]')
+ const icon=button?.firstElementChild
+ if(!button||!icon?.animate||button.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ const steps=iconMotion[button.dataset.navIcon as keyof typeof iconMotion]
+ for(const motion of icon.getAnimations())motion.cancel()
+ icon.animate({transform:['none',...steps,'none']},{duration:280,easing:'ease-out'})
+}
 export function Header({room,sound,toggle,show,children}:{children?:ReactNode;room:View|null;sound:boolean;toggle:()=>void;show:(s:string)=>void}){
  const canSave=room&&!room.spectator&&room.pausedAt==null&&(room.phase!=='play'||room.me===room.host)
- return <header className="nav"><div className="navgroup">{room?<><button className="glass exitButton" onClick={()=>show('exit')} aria-label={canSave?'Save or leave room':'Leave room'}>{canSave?<Save size={19}/>:<LogOut size={19}/>}<span>{canSave?'Save':'Leave'}</span></button>
+ return <header className="nav"
+  onPointerDown={e=>{if(e.isPrimary&&e.button===0)animateHeaderIcon(e.target)}}
+  onClick={e=>{if(!e.detail)animateHeaderIcon(e.target)}}><div className="navgroup">{room?<><button className="glass exitButton" onClick={()=>show('exit')} aria-label={canSave?'Save or leave room':'Leave room'}>{canSave?<Save size={19}/>:<LogOut size={19}/>}<span>{canSave?'Save':'Leave'}</span></button>
  <button className="glass roomid" onClick={()=>show('share')} aria-label={room.code+' · Invite friends'} title="Room details"><Link2 size={17}/>{room.code}</button></>:
- <button className="glass" onClick={()=>show('help')}><BookOpen/> How to play</button>}</div>
+ <button className="glass" data-nav-icon="help" onClick={()=>show('help')}><BookOpen/> How to play</button>}</div>
  <div className="navgroup">
- {room&&<button className="glass" onClick={()=>show('help')} aria-label="How to play"><BookOpen/></button>}
- <button className="glass" onClick={()=>show('stats')} aria-label="My stats"><Trophy/><span className={room?'hideSm':''}> My stats</span></button>
- <button className="glass sound" onClick={toggle} title={sound?'Mute sounds':'Enable sounds'} aria-label={sound?'Mute sounds':'Enable sounds'}>{sound?<Volume2/>:<VolumeX/>}</button>
+ {room&&<button className="glass" data-nav-icon="help" onClick={()=>show('help')} aria-label="How to play"><BookOpen/></button>}
+ <button className="glass" data-nav-icon="trophy" onClick={()=>show('stats')} aria-label="My stats"><Trophy/><span className={room?'hideSm':''}> My stats</span></button>
+ <button className="glass sound" data-nav-icon="sound" onClick={toggle} title={sound?'Mute sounds':'Enable sounds'} aria-label={sound?'Mute sounds':'Enable sounds'}><span>{sound?<Volume2/>:<VolumeX/>}</span></button>
  {!room&&<button className="glass about" aria-label="About &amp; Legal" title="About &amp; Legal" aria-haspopup="dialog" onClick={()=>show('about')}><Info/></button>}
- {!room&&<button className="glass settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={()=>show('settings')}><Settings/></button>}
+ {!room&&<button className="glass settings" data-nav-icon="settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={()=>show('settings')}><Settings/></button>}
  </div>
  {children}</header>
 }

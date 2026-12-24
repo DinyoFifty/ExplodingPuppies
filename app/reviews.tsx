@@ -1,5 +1,5 @@
 'use client'
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {ChartNoAxesColumn,Check,ChevronRight,MessageSquarePlus} from 'lucide-react'
 import {tags,label,type Rating,type RoundSummary,type Recent,type Key} from '../game/model'
 import {CardArt} from './ui'
@@ -123,17 +123,54 @@ function RoundDetails({summary,list,report,rate}:{summary:RoundSummary;list:Rece
   <Feedback g={g} rate={rate}/>
  </>
 }
+// A vertical read, pinch or Safari edge gesture must never switch views.
+export function reviewSwipe(dx:number,dy:number){
+ return Math.abs(dx)>=44&&Math.abs(dx)>1.6*Math.abs(dy)?(dx<0?'trends':'round'):null
+}
 export function Reviews({list,history,match,rate,report}:{list:Recent[];history:RoundSummary[];match?:string;rate:Rate;report:Report}){
  const [id,select]=useState(match||history[0]?.match)
- const [trends,show]=useState(!match)
+ const [{trends,switched},setView]=useState({trends:!match,switched:false})
+ const root=useRef<HTMLDivElement>(null)
+ const swipe=useRef<{x:number;y:number;id:number}|null>(null)
+ function show(next:boolean){
+  if(next===trends)return
+  const box=root.current?.closest('.modal')
+  if(box)box.scrollTop=0
+  setView({trends:next,switched:true})
+ }
  const g=history.find(v=>v.match===id)||history[0]
  if(!g)return <p className="fine">No timestamped rounds for this browser profile. Earlier scores are still in My stats.</p>
- return <div className="roundReview">
-  <div className="reviewTabs">
+ return <div className="roundReview" ref={root}
+  onTouchStart={e=>{
+   const point=e.touches[0]
+   swipe.current=e.touches.length===1&&point.clientX>28&&point.clientX<window.innerWidth-28&&
+    !(e.target as Element).closest('input,select,textarea,a,.rate,button:not(.reviewTabs button)')
+    ?{x:point.clientX,y:point.clientY,id:point.identifier}:null
+  }}
+  onTouchMove={e=>{
+   const start=swipe.current,point=e.touches[0]
+   if(!start)return
+   if(e.touches.length!==1){swipe.current=null;return}
+   const dy=Math.abs(point.clientY-start.y)
+   if(dy>10&&dy>=Math.abs(point.clientX-start.x))swipe.current=null
+  }}
+  onTouchCancel={()=>{swipe.current=null}}
+  onTouchEnd={e=>{
+   const start=swipe.current,point=e.changedTouches[0]
+   swipe.current=null
+   if(!start||e.touches.length||point.identifier!==start.id)return
+   const next=reviewSwipe(point.clientX-start.x,point.clientY-start.y)
+   if(next)show(next==='trends')
+  }}>
+  <div className="reviewTabs" role="group" aria-label="Round stats view" data-trends={trends}>
    <button aria-pressed={!trends} onClick={()=>show(false)}><MessageSquarePlus size={18}/>By round</button>
    <button aria-pressed={trends} onClick={()=>show(true)}><ChartNoAxesColumn size={18}/>Trends</button>
   </div>
-  {trends?<Trends list={list} history={history}/>:<>
+  {/* Keep filters and unfinished feedback when revisiting either view. */}
+  {(trends||switched)&&<div className="reviewPane" hidden={!trends}>
+   <Trends list={list} history={history}/>
+  </div>}
+  {(!trends||switched)&&<div className="reviewPane byRound" hidden={trends}>
    <select aria-label="Completed round" value={g.match} onChange={e=>select(e.target.value)}>
     {history.map((v,i)=><option key={v.match} value={v.match}>{i===0?'Latest · ':''}{new Date(v.finished).toLocaleString(undefined,{year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})} · {v.size}P</option>)}
    </select>
@@ -141,6 +178,6 @@ export function Reviews({list,history,match,rate,report}:{list:Recent[];history:
    {g.won!=null&&<p><b>{g.won?'Win':'Loss'}</b>{g.placement!=null&&' · Place '+g.placement}</p>}
    <RoundDetails key={g.match} summary={g} list={list} report={report} rate={rate}/>
    <button className="pill" onClick={()=>show(true)}>Compare rounds <ChevronRight/></button>
-  </>}
+  </div>}
  </div>
 }

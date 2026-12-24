@@ -903,7 +903,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
   {!r&&modal==='about'&&<About close={close} erase={erase}/>}
-  {modal&&modal!=='about'&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
+  {modal&&modal!=='about'&&<Modal title={titles[modal]} close={close} wide={modal==='help'} collapseTitle={modal==='help'}
    dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>
    {!r&&modal==='settings'&&<SettingsPanel awake={awake} setAwake={on=>{save('awake',on?'1':'0');setAwake(on)}} motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
     setMotion={motion=>remember({...prefs,motion})}

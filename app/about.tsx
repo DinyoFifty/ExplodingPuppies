@@ -90,7 +90,7 @@ export function About({close,erase}:{close:()=>void;erase:()=>Promise<boolean>})
   }catch{report('failed')}
   finally{lock.current=false}
  }
- return <Modal title={topic??'About & Legal'} close={busy?undefined:close}>
+ return <Modal title={topic??'About & Legal'} collapseTitle={topic!=='Delete My Data'} close={busy?undefined:close}>
   <div ref={body} className="aboutPanel">
    {!topic?<div className="aboutList">{topics.map(({name,hint,Icon})=>
     <button key={name} aria-label={name} className={Icon===Trash2?'eraseRow':''} onClick={()=>select(name)}>

@@ -5,8 +5,8 @@ import {createElement} from 'react'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {tsImport} from 'tsx/esm/api'
 
-const {Reviews}=await tsImport('../app/reviews.tsx',import.meta.url)
-const {Landing,StatsPanel,pupSwipe}=await tsImport('../app/ui.tsx',import.meta.url)
+const {Reviews,reviewSwipe}=await tsImport('../app/reviews.tsx',import.meta.url)
+const {Landing,StatsPanel,pupSwipe,Header,Modal}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
 test('The first portrait shows the Corgi without waiting for the sprite and respects saved pups',()=>{
  const entry=dog0=>render(Landing,{saved:[],name0:'',dog0,initial:''})
@@ -41,6 +41,19 @@ test('Stats distinguish unavailable, saved and current totals without truncating
  assert.match(render(StatsPanel,{s:null,fail:true}),/Stats are unavailable/)
  assert.match(render(StatsPanel,{s:null,fail:false}),/Getting your stats/)
 })
+test('Only a deliberate horizontal swipe selects a Round stats view',()=>{
+ assert.equal(reviewSwipe(-44,5),'trends')
+ assert.equal(reviewSwipe(70,-22),'round')
+ for(const [dx,dy] of [[0,0],[43,1],[-43,0],[-55,40],[20,-120],[100,100]]){
+  assert.equal(reviewSwipe(dx,dy),null)
+ }
+})
+test('Only the four navigation icons opt into motion and reading titles are opt-in',()=>{
+ const home=render(Header,{room:null,sound:true})
+ assert.deepEqual(Array.from(home.matchAll(/data-nav-icon="([^"]+)"/g),m=>m[1]),['help','trophy','sound','settings'])
+ assert.match(render(Modal,{title:'How to play',collapseTitle:true}),/data-reading="true"/)
+ assert.doesNotMatch(render(Modal,{title:'Delete My Data'}),/data-reading/)
+})
 test('All six multiplayer reports appear at Eastern finish times and fill 30% progress',()=>{
  const tz=process.env.TZ
  try{
@@ -50,6 +63,8 @@ test('All six multiplayer reports appear at Eastern finish times and fill 30% pr
   history.push({...history[0],people:1,match:'practice'})
   const props={history,list:history}
   const trends=render(Reviews,props)
+  assert.match(trends,/aria-label="Round stats view" data-trends="true"/)
+  assert.doesNotMatch(trends,/aria-label="Completed round"/)
   assert.match(trends,/6 \/ 20 games/)
   assert.match(trends,/width:30%/)
   const rounds=render(Reviews,{...props,match:'11'})

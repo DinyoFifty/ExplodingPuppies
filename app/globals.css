@@ -47,6 +47,7 @@ main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;disp
 .nav{padding:clamp(16px,3.4vh,36px) 0 12px;color:var(--paper);width:100%;max-width:1680px}
 .navgroup{gap:11px}.glass{height:44px;padding:0 16px;color:#fff7df;border-radius:14px;background:#0926398a;border:2px solid #acdada47;box-shadow:0 3px 0 #061c3050;white-space:nowrap}
 .glass svg{width:20px;height:20px;color:#ffcf51}.glass.sound,.glass.about,.glass.settings,.glass[aria-label="How to play"]{padding:0;width:45px}
+.nav .sound>span{display:flex}
 .glass.sound svg,.glass.about svg,.glass.settings svg,.roomid svg{color:var(--cream)}
 .sorted{background:#12616b;border-color:#8acfc5}
 .roomid{letter-spacing:1.5px;font-size:1.1rem}
@@ -726,13 +727,26 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .option small{margin-left:auto;font-size:.8rem}
 
 /* Post-game summaries and opt-in card feedback. */
-.roundReview{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+/* Keep the tabs at the same height when the active report gets shorter. */
+.modal:has(>.roundReview){height:48rem}
+.roundReview,.reviewPane:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .roundReview h3{font-size:1.32rem;margin:5px 0 0}
 .roundReview small{color:#384f58;line-height:1.35}
 .roundReview select{width:100%;min-width:0;min-height:44px;border:2px solid var(--ink);border-radius:11px;font-weight:850;padding:7px;background:#fffaf0;font-size:1rem;text-overflow:ellipsis}
-.reviewTabs{display:flex;background:#e6d3ab;border:2px solid var(--ink);border-radius:14px;padding:3px}
-.reviewTabs button{flex:1;padding:9px 0;border-radius:9px;white-space:nowrap}
+.reviewTabs{position:relative;display:flex;background:#e6d3ab;border:2px solid var(--ink);border-radius:14px;padding:3px}
+.reviewTabs button{position:relative;flex:1;min-height:44px;padding:9px 0;border-radius:9px;white-space:nowrap}
 .roundReview [aria-pressed=true]{background:var(--teal);color:white;border-color:var(--ink)}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ main:not(.calm) .reviewTabs::before{
+  content:"";position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);
+  border-radius:9px;background:var(--teal);transition:transform .2s var(--motion-ease)
+ }
+ main:not(.calm) .reviewTabs[data-trends=true]::before{transform:translateX(100%)}
+ main:not(.calm) .reviewTabs button{background:transparent;transition:color .14s ease}
+ main:not(.calm) .reviewPane:not([hidden]){animation:reviewEnter .18s var(--motion-ease)}
+ .reviewPane.byRound{--review-offset:-10px}
+}
+@keyframes reviewEnter{from{opacity:.7;transform:translateX(var(--review-offset,10px))}}
 .reviewFilters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .reviewFilters select:first-child{grid-column:1/-1}
 .reviewProgress{background:#0d4854;border-radius:13px;padding:12px;color:#ffecbc}
@@ -1595,6 +1609,22 @@ dialog.shade[data-table-sheet] .modal{animation:none}
 dialog.shade[data-layer="4"]{z-index:60}
 dialog.shade .modal,.play dialog.shade .modal{
  min-height:0;max-height:100%;overscroll-behavior:contain;overflow-wrap:anywhere;scrollbar-gutter:stable
+}
+/* Reading sheets share one scroll surface. Keep the close target stationary. */
+.modal[data-reading]{scroll-padding-top:5rem}
+.modal[data-reading] [data-resume]:empty+.modalHead{
+ position:sticky;top:0;z-index:3;min-height:44px;background:var(--paper);
+ box-shadow:0 -26px var(--paper),0 5px var(--paper)
+}
+.modal[data-reading] [data-resume]:empty+.modalHead::after{
+ content:"";position:absolute;inset:calc(100% + 5px) 0 auto;height:8px;pointer-events:none;
+ background:linear-gradient(var(--paper),transparent);opacity:var(--collapse,0)
+}
+.modal[data-reading] .modalHead h2{font-size:clamp(1.55rem,7.2vw,2.15rem);transform-origin:left center}
+@media(prefers-reduced-motion:no-preference){
+ main:not(.calm) .modal[data-reading] .modalHead h2{
+  transform:scale(calc(1 - .24 * var(--collapse,0)))
+ }
 }
 /* A scrolled list must not take its title and close control off the top. */
 @media(min-height:480px){

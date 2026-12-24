@@ -93,8 +93,9 @@ function sync(){
   if(active===next&&previous?.isConnected&&!previous.matches(':disabled'))previous.focus({preventScroll:true})
  })
 }
-export function Modal({title,close,children,dock,wide=false,priority=1,tableSheet=false}:{title:string;close?:()=>void;children:ReactNode;dock?:ReactNode;wide?:boolean;priority?:number;tableSheet?:boolean}){
+export function Modal({title,close,children,dock,wide=false,collapseTitle=false,priority=1,tableSheet=false}:{title:string;close?:()=>void;children:ReactNode;dock?:ReactNode;wide?:boolean;collapseTitle?:boolean;priority?:number;tableSheet?:boolean}){
  const ref=useRef<HTMLDialogElement>(null)
+ const heading=useRef<HTMLDivElement>(null)
  const dismiss=useRef(close),outside=useRef(false)
  useLayoutEffect(()=>{dismiss.current=close})
  useLayoutEffect(()=>{
@@ -146,9 +147,17 @@ export function Modal({title,close,children,dock,wide=false,priority=1,tableShee
     next.focus()
    }
   }}>
-  <div className={'paper modal '+(wide?'wide':'')} tabIndex={-1}>
+  <div className={'paper modal '+(wide?'wide':'')} tabIndex={-1} data-reading={collapseTitle||undefined}
+   onScroll={collapseTitle?e=>{
+    const style=heading.current?.style
+    if(!style)return
+    // Scale the lettering only. Changing layout height here would feed back into scrollTop.
+    const progress=Math.min(1,Math.max(0,e.currentTarget.scrollTop/56))
+    if(progress===1&&style.getPropertyValue('--collapse')==='1')return
+    style.setProperty('--collapse',String(progress))
+   }:undefined}>
    <div data-resume=""/>
-   <div className="modalHead"><h2>{title}</h2>{close&&<button className="circle little" aria-label="Close" onClick={close}><X/></button>}</div>
+   <div className="modalHead" ref={heading} key={collapseTitle?title:undefined}><h2>{title}</h2>{close&&<button className="circle little" aria-label="Close" onClick={close}><X/></button>}</div>
    {children}
   </div>
   {dock}
