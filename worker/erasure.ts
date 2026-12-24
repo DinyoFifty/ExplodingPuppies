@@ -57,8 +57,9 @@ export function eraseSeat(storage:DurableObjectStorage,row:Row|undefined,guest:s
    // History contains rendered display names. Don't keep private messages
    // for the former seat, and scrub the name in both copies of the save.
    r.log=r.log.filter(note=>note.for!==member.id)
+   if(r.earlierLog)r.earlierLog=r.earlierLog.filter(note=>note.for!==member.id)
    // A one-letter nickname must not rewrite letters inside ordinary words.
-   if(name)for(const note of r.log){
+   if(name)for(const list of [r.log,r.earlierLog??[]])for(const note of list){
     const text=note.text
     note.text=text.replaceAll(name,(match,at:number)=>
      /[\p{L}\p{N}]/u.test((text[at-1]??'')+(text[at+match.length]??''))?match:alias)

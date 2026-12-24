@@ -264,6 +264,7 @@ export function validView(v:View){
     !v.revealed.every((x,i)=>x&&count(x.at)&&x.at<v.pile&&card(x.k)&&(!i||x.at>v.revealed![i-1].at))))return false
  if(![v.log,v.history,v.steals,v.packs,v.hand,v.legal,v.choices].every(Array.isArray)||
     !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||!validExtras(v.extraPuppies)||
+    v.revivalsOver!==undefined&&(v.revivalsOver!==true||!v.revive||!v.teams?.length)||
     ![v.revive,v.meter,v.combos,v.quick,v.full,v.curse??false,v.untimed??false].every(b=>typeof b==='boolean')||
     !validHand(v.hand)||
     me&&!me.cursed&&(me.count!==v.hand.length||me.god!==v.hand.some(c=>c.k==='god')||
@@ -346,6 +347,6 @@ export function acceptSnapshot(prev:View|null,next:View,claim=false){
  return true
 }
 export function boundedView<T extends View>(v:T){
- return {...v,log:v.log.slice(0,55),history:v.history.slice(0,40),
+ return {...v,log:v.phase==='end'?v.log:v.log.slice(0,55),history:v.phase==='end'?v.history:v.history.slice(0,40),
   cues:v.cues?.slice(-8),steals:v.steals.slice(0,128)}
 }

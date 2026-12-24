@@ -2,7 +2,7 @@
 import {bindEditor} from './home-keyboard'
 import {memo,useContext,useEffect,useEffectEvent,useLayoutEffect,useState,useRef} from 'react'
 import {ArrowDown,ArrowUp,ArrowDownToLine,ChevronRight,Clock3,Eye,X,SlidersHorizontal,History,Layers3,Play,Trophy,Skull,RotateCcw,RotateCw,Crown,Bone,PawPrint,Dices,TriangleAlert,Check,ChevronsUpDown} from 'lucide-react'
-import {teamOf,won,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
+import {teamOf,won,zombieFaces,plusEffects,revealMs,type Note,requestCards,botsRemaining,canChangeSpeed,botPaces,speedIndex,stepSpeed,type View,type Key,type Prompt,type Item,label,explain,tones,cards,turnMs,stackOrder,targetKind,validTarget,isDefuse} from '../game/model'
 import {boostBase,boostedText,canMatch,canQueue,deselect,expanded,matches,modifier,nowBoost,partnerFlags,teamSizes,turnPlayers} from './stack'
 import {createPortal} from 'react-dom'
 import {useCounter,Header,Avatar,Back,DuelBacks,Face,CardArt,Modal,css,type Act} from './ui'
@@ -144,7 +144,7 @@ function SharedPowers({r,p}:{r:View;p:Player}){
   {p.claim&&<small className="historyRow"><CardArt k="take"/>{(p.claim.remaining??1)>2?drawCount(p.claim.remaining)+' go':p.claim.remaining===2?'Next two draws go':'Next draw goes'} to {receiver(r,p.claim.by)}</small>}
   {p.barking&&<small className="historyRow"><CardArt k="bark"/>Barking Puppy face up{p.dead?' · Inactive':''}</small>}
   {p.barkVictim&&<small className="historyRow"><CardArt k="bark"/>Both puppies return on revival</small>}
-  {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,r.revive)}</small>)}
+  {p.marks.map((k,i)=><small className="historyRow" key={i}><CardArt k={k}/>Marked · {label(k,zombieFaces(r))}</small>)}
  </>
 }
 export function TeamRoster({r}:{r:View}){
@@ -319,10 +319,10 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
    teamOf(r,r.me)&&r.focus===r.me&&!reaction&&<strong role="status">You decide for your team</strong>}
   <div className="row intro"><p>{awaitingPlacement?'You’ll see the position once your teammate places the card.':m.desc}</p>{paused?<span className="clock" role="status">Paused</span>:!m.previewUntil&&(!r.untimed||reaction)&&<Clock r={r} until={m.until}/>}</div>
   {paused?<div className="timebar"/>:barUntil!=null&&<Timebar key={barUntil} end={deadline(r,barUntil)}/>}
-  {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={r.revive} offset={i}/>)}</div>}
+  {m.kind==='deal'?<DuelBacks/>:m.cards&&!sort&&m.kind!=='peek'&&<div className="facepair">{m.cards.map((k,i)=><Face key={i} k={k} revive={zombieFaces(r)} offset={i}/>)}</div>}
   {(sort||m.kind==='peek')&&<div ref={list} className={m.previewUntil?'order botPreview':'order'}>{order.map((o,i)=>{
    const k=m.cards![o]
-   return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,r.revive)}{r.revealed?.some(x=>x.at===o)&&<small> · Face up</small>}</strong>
+   return <div key={o} className="orderline" style={css({'--tone':tones[cards[k].tone]})}><b>{i+1}</b><CardArt k={k} offset={m.cards!.slice(0,o).filter(c=>c==='boom').length}/><strong>{label(k,zombieFaces(r))}{r.revealed?.some(x=>x.at===o)&&<small> · Face up</small>}</strong>
    {sort&&!m.readOnly&&<div className="move"><button data-repeat="" aria-label={'Move card '+(i+1)+' up'} disabled={!i||busy} onClick={()=>move(i,-1)}><ArrowUp/></button><button data-repeat="" aria-label={'Move card '+(i+1)+' down'} disabled={i===order.length-1||busy} onClick={()=>move(i,1)}><ArrowDown/></button></div>}</div>
   })}</div>}
   {insert&&!awaitingPlacement&&<div className="insertion">
@@ -363,15 +363,18 @@ function cloneHint(r:View){
  if(!top)return 'There’s no discard to copy yet.'
  if(top==='clone')return 'You can’t copy another Clone.'
  if(top==='take')return 'Every living rival’s next draw is already claimed.'
- if(top==='bark'||top==='tower'||top==='twins'||top==='plusPlus')return 'You can’t copy '+label(top,r.revive)+'.'
+ if(top==='bark'||top==='tower'||top==='twins'||top==='plusPlus')return 'You can’t copy '+label(top,zombieFaces(r))+'.'
  if(top==='arm'&&!r.godFree)return 'Armageddon needs God Dog back on the mat.'
- if(['haunt','feed','grave'].includes(top)&&!r.players.some(p=>p.dead))return label(top,r.revive)+' needs a dead player.'
+ if(['haunt','feed','grave'].includes(top)&&!r.players.some(p=>p.dead))return label(top,zombieFaces(r))+' needs a dead player.'
  if(!r.combos&&(top.startsWith('dog')||top==='feral'))return 'Clone needs Special combos to complete a match.'
- if(top.startsWith('dog')&&r.hand.some(c=>c.k===top))return 'Select a matching '+label(top,r.revive)+' to put it on top of Clone.'
+ if(top.startsWith('dog')&&r.hand.some(c=>c.k===top))return 'Select a matching '+label(top,zombieFaces(r))+' to put it on top of Clone.'
  if(top.startsWith('dog')||top==='feral')return 'You need a matching card in your hand.'
  if(isDefuse(top))return 'If you explode on your turn, you can copy this save while it’s on top.'
  if(top==='nope')return 'You can copy a Nope only when prompted on your turn.'
- return 'You can’t play '+label(top,r.revive)+' right now.'
+ return 'You can’t play '+label(top,zombieFaces(r))+' right now.'
+}
+function cardDescription(r:View,k:Key){
+ return explain(k,k==='now'?r.revive:zombieFaces(r),r.deckVersion??12)
 }
 function NowButton({r,send,busy,cardId,fixed,preset,done}:Props&{cardId:string;fixed?:string[];preset?:string;done:()=>void}){
  const [aim,setAim]=useState('')
@@ -398,7 +401,7 @@ function NowButton({r,send,busy,cardId,fixed,preset,done}:Props&{cardId:string;f
     const suffix=card.k==='plusPlus'&&sources.filter(s=>s.k===card.k).length>1?' '+sources.slice(0,i+1).filter(s=>s.k===card.k).length:''
     return <button data-repeat="" key={id} className="pill plusChoice" aria-pressed={on}
      disabled={busy||!!r.queuedShuffle||!on&&!nowBoost(r,slot,next)} onClick={()=>setPicked(next)}>
-     <CardArt k={card.k}/>{on?'Remove':'Add'} {label(card.k,r.revive)}{suffix}
+     <CardArt k={card.k}/>{on?'Remove':'Add'} {label(card.k,zombieFaces(r))}{suffix}
     </button>
   })}
   {!!boosts.length&&!queued&&(fields?!fixed&&<small>{boostedText(k,boosts.length)}</small>:<>
@@ -407,14 +410,14 @@ function NowButton({r,send,busy,cardId,fixed,preset,done}:Props&{cardId:string;f
   </>)}
   {k==='feed'&&!queued&&<TargetPicker r={r} title="Choose a dead player" players={recipients} chosen={target} pick={setAim}/>}
   <ActionButton action={action} cardId={cardId} pendingLabel={queued?"Cancelling…":"Submitting…"} className={'big '+(queued?'plain':'gold')} disabled={busy||!queued&&(!fields||!!r.queuedShuffle||k==='feed'&&!target)} onClick={confirm}>
-   {queued?<X/>:<Play fill="currentColor"/>}{queued?(k==='now'?'Cancel queued shuffle':'Cancel queued play'):r.queuedShuffle?'A NOW card is queued':'Play '+(boosts.length>1?boosts.length+1+' cards · ':boosts.length?'both · ':'')+label(k,r.revive)}
+   {queued?<X/>:<Play fill="currentColor"/>}{queued?(k==='now'?'Cancel queued shuffle':'Cancel queued play'):r.queuedShuffle?'A NOW card is queued':'Play '+(boosts.length>1?boosts.length+1+' cards · ':boosts.length?'both · ':'')+label(k,zombieFaces(r))}
   </ActionButton>
  </>
 }
 function LiveDiscard({r}:{r:View}){
  const remaining=useCounter(r.debt,r.botTier===3)
  return <div className="liveDiscard" aria-live="polite">
-  {r.top&&<CardArt k={r.top}/>}<span>Top now · {r.top?label(r.top,r.revive):'Empty'}</span>
+  {r.top&&<CardArt k={r.top}/>}<span>Top now · {r.top?label(r.top,zombieFaces(r)):'Empty'}</span>
   {r.attacked&&r.chain?.length?<strong>{remaining} left</strong>:null}
  </div>
 }
@@ -430,10 +433,10 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
   const sheet=response.current?.closest<HTMLElement>('.modal')
   if(sheet)sheet.scrollTop=sheet.scrollHeight
  },[m?.kind,m?.until])
- return <Modal title={label(k,r.revive)} close={close} tableSheet>
+ return <Modal title={label(k,zombieFaces(r))} close={close} tableSheet>
    <div className="readingCard">
-     <div className="facepair"><Face k={k} revive={r.revive}/></div>
-     <p>{explain(k,r.revive,r.deckVersion??12)}</p>
+     <div className="facepair"><Face k={k} revive={zombieFaces(r)}/></div>
+     <p>{cardDescription(r,k)}</p>
      {quickPlay&&id&&<>
        <NowButton r={r} send={send} busy={busy} cardId={id} done={close}/>
        <small>If a move is in progress, your card plays right after it. Others can still Nope it.</small>
@@ -504,14 +507,14 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
    ?partners.some(i=>boostBase(r,[slot,i]))?'Pick a match to steal or a card to boost.':'Pick a highlighted match to steal.'
    :partners.length?'Tap a highlighted card to enhance it.':'No compatible card available.'
  const hint=k==='twins'&&r.active===r.me?twinsReason(r,2,false):k==='archaeology'?'There are no eligible discards.':k==='plusPlus'?plusHint:k==='takeOver'?'You’ll get a prompt after another player defuses.':k==='clone'?cloneHint(r):isDefuse(k)?'Save only. You’ll be prompted if you explode. This card can’t be used in a match.':k==='watch'||k==='nope'?'You’ll get a prompt when you can react.':k==='streak'||k==='boom'?'Keep this card in your hand.':r.active!==r.me?'Wait for your turn.':k.startsWith('dog')||k==='feral'?partners.length?'Pick a highlighted match.':'No match in your hand right now.':k==='curse'?'No uncursed rival is available.':k==='arm'&&!r.godFree?'God Dog must return to the mat first.':k==='take'?'All living rivals already have a claim.':k==='grave'||k==='feed'||k==='haunt'?'At least one player must be dead.':'You can’t play this on its own right now.'
- const heading=incomplete?'Choose a card':boosted?(boosts===1&&!godBoost?'Plus Plus + '+label(boosted,r.revive):label(boosted,r.revive)+' +'+boosts):pairBark?'Barking Puppies':sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,r.revive)
- const action=discardTwins?'Discard Twins':boosted==='twins'?(teamSize<boosts+2?'Spend all '+sel.length+' cards':'Choose teammates'):boosts>1?'Play '+sel.length+' cards':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,r.revive):'Play card'
+ const heading=incomplete?'Choose a card':boosted?(boosts===1&&!godBoost?'Plus Plus + '+label(boosted,zombieFaces(r)):label(boosted,zombieFaces(r))+' +'+boosts):pairBark?'Barking Puppies':sel.length===2?'Two of a Kind':sel.length===3?'Three of a Kind':label(k,zombieFaces(r))
+ const action=discardTwins?'Discard Twins':boosted==='twins'?(teamSize<boosts+2?'Spend all '+sel.length+' cards':'Choose teammates'):boosts>1?'Play '+sel.length+' cards':boosted?'Play both':pairBark?'Play both puppies':sel.length===2?'Steal a card':sel.length===3?'Ask for a card':k==='clone'&&r.top?'Copy '+label(r.top,zombieFaces(r)):'Play card'
  const targetLabel=kind==='curse'?'Choose a rival to curse':kind==='feed'?'Choose a dead player':kind==='take'?'Whose next draw?':kind==='arm'?'Choose a rival':kind==='self'?'Who takes the attack?':'Choose a player'
  const description=incomplete?'Tap a highlighted card to boost it.':
    twinsPair?'Pick a slot from a rival’s hand. No team forms.':
    plusPair&&partners.length?'Steal a card or keep adding cards to boost a play.':
    boosted==='twins'?'Choose '+(teamSize-1)+(teamSize===2?' teammate. Remove 1 Exploding Puppy.':' teammates. Remove '+(teamSize-1)+' Exploding Puppies.')+' Keep up to one Defuse. Spend all '+sel.length+' cards, even if Noped.':
-   discardTwins?'Discard Twins and keep your turn.':boosted?boostedText(boosted,boosts):pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?explain(effect||k,r.revive,r.deckVersion??12):explain(k,r.revive,r.deckVersion??12)+' '+(r.waiting?'Wait for this move to finish.':hint)
+   discardTwins?'Discard Twins and keep your turn.':boosted?boostedText(boosted,boosts):pairBark?(me.barking?'This pairs with your face-up puppy. ':'')+'Choose a rival. They must defuse or explode. You keep your turn.':multi?(sel.length===3?'Ask for one card by name.':'Pick a slot from their hand.')+(stack.includes('arm')?' No duel.':''):playable?cardDescription(r,effect||k):cardDescription(r,k)+' '+(r.waiting?'Wait for this move to finish.':hint)
  const extra=boosted&&expanded(r)?boostSources(boosts,godBoost):k==='plusPlus'||boosted||incomplete?'':
    multi?(partners.some(i=>canMatch(r,[...sel,i]))?'Add a highlighted third card to ask by name.':''):
    k==='twins'&&r.twinsBoost===false&&!discardTwins?twinsReason(r,2,true):
@@ -521,12 +524,12 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
    partners.length?(k==='clone'?'Tap a highlighted card to match from your hand.':!playable&&k.startsWith('dog')?'':'Tap a gold card to make a pair.'):''
  return <div className={'actionDock'+(expanded(r)&&multi&&(!!boosted||incomplete||!!base)?' stackPreview':'')}>
   <div className="selectedInfo">
-   <div className="ordered" aria-label="Play order">{order.map((i,idx)=><button key={r.hand[i].id??i} title="Inspect card" aria-label={'Inspect '+label(r.hand[i].k,r.revive)} onClick={()=>peek(r.hand[i])}>
+   <div className="ordered" aria-label="Play order">{order.map((i,idx)=><button key={r.hand[i].id??i} title="Inspect card" aria-label={'Inspect '+label(r.hand[i].k,zombieFaces(r))} onClick={()=>peek(r.hand[i])}>
      <CardArt k={r.hand[i].k}/>
      {multi&&<b>{r.hand[i].k==='god'?'Mat':incomplete?'+1':idx===order.length-1?'Top':idx+1}</b>}
    </button>)}</div>
    <div className="explain" aria-live="polite"><h3>{heading}</h3>
-    <p>{copying&&copy&&playable&&<strong>{chaining?'Clone goes first as ':multi?'Clone goes on top as ':'Copy '}{label(copy,r.revive)}. </strong>}{tips||multi||pairBark?description:!playable?hint:null}</p>
+    <p>{copying&&copy&&playable&&<strong>{chaining?'Clone goes first as ':multi?'Clone goes on top as ':'Copy '}{label(copy,zombieFaces(r))}. </strong>}{tips||multi||pairBark?description:!playable?hint:null}</p>
     {extra&&<small>{extra}</small>}
     {unavailable&&<small>{unavailable}+ unavailable. {twinsReason(r,unavailable,true)}</small>}
     {dangerous&&<small className="dangerText">Your hidden Exploding Puppy will go off. You’ll need a save.</small>}
@@ -541,7 +544,7 @@ function PlaySelection({r,sel,send,busy,clear,peek,tips}:Props&{tips:boolean;sel
       {options.map(n=><option key={n} value={n} disabled={!sizes.includes(n)}>{n} total{!sizes.includes(n)&&' · '+twinsReason(r,n,true)}</option>)}
     </select>}
     {k==='god'&&!multi&&<select aria-label="Play God Dog as" disabled={busy} value={as} onChange={e=>{setAs(e.target.value as Key);setAim('')}}>
-      <option value="" disabled>Play God Dog as…</option>{r.choices.filter(c=>c!=='twins').map(c=><option value={c} key={c}>{label(c,r.revive)}</option>)}
+      <option value="" disabled>Play God Dog as…</option>{r.choices.filter(c=>c!=='twins').map(c=><option value={c} key={c}>{label(c,zombieFaces(r))}</option>)}
     </select>}
     {kind&&<TargetPicker r={r} title={targetLabel} players={targets} chosen={chosen} tower={['favor','two','three'].includes(kind)} pick={setAim}/>}
     {quickPlay?<NowButton r={r} send={send} busy={busy} cardId={nowCard.id!} fixed={boosted?order.slice(0,-1).map(i=>r.hand[i].id!):undefined} done={clear}/>:
@@ -622,7 +625,7 @@ function StealResult({r,s,history=false}:{r:View;s:Steal;history?:boolean}){
  const who=playerName(r,s.by)??'A teammate'
  const shared=!!teamOf(r,r.me)
  const other=r.players.find(p=>p.id===(mine?s.from:s.by))?.name??'a former player'
- const card=<strong>{label(s.card,r.revive)}</strong>
+ const card=<strong>{label(s.card,zombieFaces(r))}</strong>
  return <span className={'stealResult '+(miss?'miss':mine?'gain':'loss')}>
   <CardArt k={s.card}/>
   <span>
@@ -693,8 +696,8 @@ const HistoryContents=memo(function HistoryContents({r,discard}:{r:View;discard:
    {r.steals.slice(1).map(s=><StealResult key={s.seq} r={r} s={s} history/>)}
   </details>}
  </section>}
- <details className="more" open={discard||undefined}><summary>Discard pile · newest first</summary>{r.history.map((k,i)=><p className="historyRow" key={r.discard-i}><CardArt k={k}/>{label(k,r.revive)}</p>)}{!r.history.length&&<p>No cards yet.</p>}</details>
- <div className="tag" data-recent-moves>Recent moves</div>
+ <details className="more" open={discard||undefined}><summary>Discard pile · newest first</summary>{r.history.map((k,i)=><p className="historyRow" key={r.discard-i}><CardArt k={k}/>{label(k,zombieFaces(r))}</p>)}{!r.history.length&&<p>No cards yet.</p>}</details>
+ <div className="tag" data-recent-moves>{r.phase==='end'?'Round history · newest first':'Recent moves'}</div>
  <div className="events">{r.log.map(({seq:eventId,key,text})=>
   <div key={eventId} data-event-id={eventId}>{key?<CardArt k={key}/>:<PawPrint size={20}/>}<span>{text}</span></div>
  )}</div></>
@@ -706,7 +709,7 @@ export function HistoryPanel({r,away,section='history'}:{r:View;away?:string;sec
  // or change the height of the private history and attack chain above it.
  const [reading,setReading]=useState<View|null>(null)
  const [following,setFollowing]=useState(section==='history')
- const displayed=reading??(following?live:r)
+ const displayed=r.phase==='end'?r:reading??(following?live:r)
  const lastTop=useRef(0)
  const near=16
  function latestTop(){
@@ -729,9 +732,9 @@ export function HistoryPanel({r,away,section='history'}:{r:View;away?:string;sec
   setReading(null)
   setFollowing(true)
  }
- function jump(){
+ function jump(start=false){
   const el=viewport.current!
-  const top=latestTop()
+  const top=start?el.scrollHeight-el.clientHeight:latestTop()
   if(Math.abs(el.scrollTop-top)<=1)follow()
   else el.scrollTo({top,behavior:el.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
  }
@@ -753,7 +756,9 @@ export function HistoryPanel({r,away,section='history'}:{r:View;away?:string;sec
    {away&&<p><b>While you were away</b><br/>{away}</p>}
    <HistoryContents r={displayed} discard={section==='discard'}/>
   </div>
-  <div className="historyFooter">{!following&&<button className="pill" onClick={jump}>
+  <div className="historyFooter">{following&&r.phase==='end'&&r.log.length>8&&
+   <button className="pill" onClick={()=>jump(true)}><ArrowDown/>Jump to start</button>}
+   {!following&&<button className="pill" onClick={()=>jump()}>
    <ArrowUp/>Jump to latest
   </button>}</div>
  </div>
@@ -804,7 +809,7 @@ function BlindHand({r,send,busy}:Props){
   <div className="blindIntro">
     <CardArt k="curse"/>
     <div><h3>{p.dead?'Still cursed':'You’re cursed'}</h3>
-     <p>{p.dead?r.revive?'Your cards stay hidden through revival. Draw safely once you’re back.':'You’re out for the round.':p.curseUntilDraw?'You came back cursed. Only a safe draw will reveal your hand.':active?'A safe draw or a successful save breaks the curse.':'Your cards stay face down until a safe draw or save.'}</p></div>
+     <p>{p.dead?zombieFaces(r)?'Your cards stay hidden through revival. Draw safely once you’re back.':'You’re out for the round.':p.curseUntilDraw?'You came back cursed. Only a safe draw will reveal your hand.':active?'A safe draw or a successful save breaks the curse.':'Your cards stay face down until a safe draw or save.'}</p></div>
   </div>
   {canTry&&<div className="blindAction">
    <ActionButton action="blind" pendingLabel="Playing…" className="big plain" onClick={e=>{if(!blocked&&e.detail<2)void send({action:'blind',step:r.step})}} disabled={blocked}>
@@ -855,7 +860,7 @@ export const Reveals=memo(function Reveals({r}:{r:View}){
  const publicNotes=notices.filter(n=>!n.placement).slice(0,r.botTier===3?1:2)
  return <div className="reveals" role="status" aria-live="polite">
   {[...placements,...publicNotes].map(note=>
-   <Reveal key={note.seq+':'+note.revealUntil} note={note} now={r.now} revive={r.revive}/>)}
+   <Reveal key={note.seq+':'+note.revealUntil} note={note} now={r.now} revive={zombieFaces(r)}/>)}
  </div>
 })
 type SpeedProps={speedPending:boolean;readRoom:()=>View|null}
@@ -915,7 +920,7 @@ export function discardContent(r:View,cardMotion:boolean){
  if(!r.top)return <div className="empty"><PawPrint/><span>Empty</span></div>
  // The board is scoped to a match. Keep the same player through consecutive
  // copies of a print, including aliases. Flights still track each play.
- return <DiscardFace key={faceArt(r.top,r.revive)} card={r.top} revive={r.revive} animate={cardMotion&&r.botTier!==3}/>
+ return <DiscardFace key={faceArt(r.top,zombieFaces(r))} card={r.top} revive={zombieFaces(r)} animate={cardMotion&&r.botTier!==3}/>
 }
 
 // Hand selection and local drag feedback do not change the seats.
@@ -975,14 +980,14 @@ function visibleTop(r:View){
 }
 function DrawFace({r}:{r:View}){
  const k=visibleTop(r)
- return k?<Face k={k} revive={r.revive}/>:<Back/>
+ return k?<Face k={k} revive={zombieFaces(r)}/>:<Back/>
 }
 function RevealedCards({r}:{r:View}){
  if(!r.revealed?.length)return null
  return <div className="faceUpStrip" role="region" aria-label="Face-up cards in the draw pile" tabIndex={0}>
   <strong>Face up</strong>
-  {r.revealed.map(({at,k})=><span key={at} title={label(k,r.revive)}>
-    <CardArt k={k} revive={r.revive}/><b>#{at+1}</b><span className="handAssist">{label(k,r.revive)}</span>
+  {r.revealed.map(({at,k})=><span key={at} title={label(k,zombieFaces(r))}>
+    <CardArt k={k} revive={zombieFaces(r)}/><b>#{at+1}</b><span className="handAssist">{label(k,zombieFaces(r))}</span>
   </span>)}
  </div>
 }
@@ -1069,8 +1074,8 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
    (mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(r,claim.by)+', even if it explodes.'):''
  const winnerTurn=r.waiting|| (mine?'Your turn':active.name+'’s turn')
  const deadCards=Array.from(new Set(tiles.filter(t=>t.available).map(t=>t.k)))
- const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,r.revive)).join(', '):'You’re out. A Zombie Defuse can bring you back.'
- const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
+ const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,zombieFaces(r))).join(', '):r.revivalsOver?'You’re out for this round.':'You’re out. A Zombie Defuse can bring you back.'
+ const sub=me.cursed?(me.dead?(zombieFaces(r)?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
  return <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
   {cardMotion&&<Flights r={r} paused={dragging||covered||r.botTier===3&&!!r.prompt}/>}
   <PlayerStrip r={r} show={show} instant={instant}/>
@@ -1082,11 +1087,11 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
   <div className="felt">
     <div className="piles">
     <div className="stack">
-    <ActionButton action="draw" data-depth={pileDepth(r.pile)} data-spot="pile" disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,r.revive)+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></ActionButton>
+    <ActionButton action="draw" data-depth={pileDepth(r.pile)} data-spot="pile" disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,zombieFaces(r))+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></ActionButton>
     <div className="pilecount"><span>Draw pile</span><b>{pileCount}</b></div>
     </div>
     <div className="stack">
-    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{discardContent(r,cardMotion)}</button>
+    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,zombieFaces(r)):'Empty')+'. View discard pile'}>{discardContent(r,cardMotion)}</button>
     <div className="pilecount"><span>Discard</span><b>{discardCount}</b></div>
     </div>
     </div>
@@ -1123,7 +1128,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
    </button>}
    {r.canBark&&<ActionButton action="bark" pendingLabel="Playing…" className="big gold barkReady" disabled={busy} onClick={()=>send({action:'bark'})}><CardArt k="bark"/>Trigger both face-up puppies</ActionButton>}
    {queuedCard&&<div className="queuedShuffle row">
-    <span role="status">{label(queuedCard.k,r.revive)} queued for the next opening.</span>
+    <span role="status">{label(queuedCard.k,zombieFaces(r))} queued for the next opening.</span>
     <ActionButton action="cancelNow" pendingLabel="Cancelling…" className="pill" aria-label={queuedCard.k==='now'?'Cancel queued shuffle':'Cancel queued play'} disabled={busy} onClick={()=>send({action:'cancelNow',match:r.match,cardId:r.queuedShuffle})}>Cancel</ActionButton>
    </div>}
    {!!sel.length&&<PlaySelection key={selected.single||sel.join('-')} r={r} send={send} busy={busy} tips={tips} sel={sel} clear={()=>select([])} peek={setInspect}/>}
@@ -1138,7 +1143,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
       const pos=tileAt(e.target)
       if(pos!==-1&&!dragging)onKey(e,pos)
      }}>
-    <HandCards tiles={tiles} enabled={enabled} picking={!!sel.length} tips={tips} revive={r.revive} version={r.deckVersion??12} dragging={dragging}/>
+    <HandCards tiles={tiles} enabled={enabled} picking={!!sel.length} tips={tips} revive={zombieFaces(r)} version={r.deckVersion??12} dragging={dragging}/>
    {!r.hand.length&&<div className="nohand">No cards in hand.{!me.dead&&' Draw on your turn.'}</div>}
    </div>}
   </div>
@@ -1160,7 +1165,7 @@ export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){
   {r.phase==='play'&&!r.sleeping&&r.pausedAt==null&&!winner&&(r.reactionUntil!=null||!r.untimed)&&<Clock r={r} until={r.reactionUntil??r.time+turnMs}/>}
   <div className="row watchPiles">
    <span><DrawFace r={r}/>Draw pile · {r.pile}</span>
-   <span>{r.top&&<Face k={r.top} revive={r.revive}/>}Discard · {r.top?label(r.top,r.revive):'Empty'}</span>
+   <span>{r.top&&<Face k={r.top} revive={zombieFaces(r)}/>}Discard · {r.top?label(r.top,zombieFaces(r)):'Empty'}</span>
   </div>
   <RevealedCards r={r}/>
   <Chain r={r}/>

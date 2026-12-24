@@ -1,7 +1,7 @@
 'use client'
 import {useEffect,useLayoutEffect,useRef} from 'react'
 import {ChevronRight,Flame} from 'lucide-react'
-import {type Cue,type View,type Key,label,won,enhancedCard} from '../game/model'
+import {zombieFaces,type Cue,type View,type Key,label,won,enhancedCard} from '../game/model'
 import {Back,CardArt,Face,useCounter} from './ui'
 import type {GameAudio} from './audio'
 import type {Sound} from './sounds'
@@ -74,7 +74,7 @@ function eventSounds(prev:View,v:View,event:Cue|undefined,fresh:Cue[],prompt:Vie
  }
  if(event?.kind==='save'){
   const save=event.k==='clone'?prev.top:event.k
-  return [v.revive&&(save==='zombie'||save==='god')?'zombie':'defuse']
+  return [zombieFaces(v)&&(save==='zombie'||save==='god')?'zombie':'defuse']
  }
  if(event?.kind==='revive')return ['revive']
  if(event?.kind==='nope'){
@@ -210,7 +210,7 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
    })
  },[r,paused])
  return <div className="flights" ref={layer} aria-hidden="true">{r.cues?.map(c=>
-  <div className="flyingCard" data-event={c.seq} key={c.seq}>{c.k?<Face k={c.k} revive={r.revive}/>:<Back/>}</div>)}</div>
+  <div className="flyingCard" data-event={c.seq} key={c.seq}>{c.k?<Face k={c.k} revive={zombieFaces(r)}/>:<Back/>}</div>)}</div>
 }
 export function Chain({r,open}:{r:View;open?:()=>void}){
  const strip=useRef<HTMLSpanElement>(null)
@@ -225,7 +225,7 @@ export function Chain({r,open}:{r:View;open?:()=>void}){
   )}{!!paid&&<b>{paid} completed</b>}</span><strong>{remaining} left</strong><ChevronRight size={16}/>
  </button>
  return <div className="chainDetail"><h3>Attack chain</h3>
-  {r.chain.map((l,i)=><div key={i}>{l.k&&<CardArt k={l.k}/>}<span>{name(l.by)} → {name(l.to)}<small>{l.k?label(l.k,r.revive):'Already owed'}</small></span><b>+{l.added}</b></div>)}
+  {r.chain.map((l,i)=><div key={i}>{l.k&&<CardArt k={l.k}/>}<span>{name(l.by)} → {name(l.to)}<small>{l.k?label(l.k,zombieFaces(r)):'Already owed'}</small></span><b>+{l.added}</b></div>)}
   {!!paid&&<div>Turns completed <b>{paid}</b></div>}
   <div><strong>{name(r.active)} · Turns left</strong><b>{r.debt}</b></div></div>
 }

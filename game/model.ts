@@ -367,6 +367,7 @@ export type TeamUpdate={layoutSlots?:number[];match:string;step:number;base:numb
 export type Prompt={windowId?:number;readOnly?:boolean;previewUntil?:number;draft?:Draft;select?:number;kind:string;title:string;desc:string;options:Option[];cards?:Key[];until:number;passAt?:number}
 export type Note={text:string;key?:Key;seq:number;revealUntil?:number;placement?:{slot:number;total:number;watch:boolean}}
 export type Steal={mine?:boolean;actor?:string;victim?:string;seq:number;turn:number;by:string;from:string;kind:'two'|'three';card:Key;result:'hand'|'tower'|'miss'}
+export const zombieFaces=(r:Pick<View,'revive'|'revivalsOver'>)=>r.revive&&!r.revivalsOver
 export type TeamView={id:string;members:string[];activeMember:string;rotationIndex:number}
 export function teamOf(v:Pick<View,'teams'>,id:string){
  return v.teams?.find(t=>t.id===id||t.members.includes(id))
@@ -378,7 +379,7 @@ export const awardKeys=['attacks','nopes','steals','saves','future','skips','tar
 export type AwardKind=typeof awardKeys[number]
 export type Award={kind:AwardKind;ids:string[];score:number}
 export type Outcome='applied'|'advanced'|'conflict'|'duplicate'|'stale'|'ignored'
-export type View=Table&{outcome?:Outcome;actionSeq?:number;duplicate?:boolean;ignored?:boolean;awards?:Award[];teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
+export type View=Table&{revivalsOver?:boolean;outcome?:Outcome;actionSeq?:number;duplicate?:boolean;ignored?:boolean;awards?:Award[];teams?:TeamView[];godBoost?:boolean;twinsSizes?:number[];layoutVersion?:number;conflict?:boolean;resumeToken?:string;version?:number;reactionUntil?:number;leaseEpoch?:number;spectator?:boolean;sleeping?:boolean;players:(Player & {count:number; marks:Key[]; god:boolean;barkVictim?:boolean})[]; me:string; pending?:PendingPlay;canBark?:boolean;
   revealed?:{at:number;k:Key}[];hand:Item[];layout?:string[];queuedShuffle?:string;top:Key|null;pile:number;up:boolean;discard:number;godFree:boolean;now:number;log:Note[];steals:Steal[];prompt:Prompt|null;
   pausedWatch?:Prompt;risk:string;waiting:string;legal:boolean[];twinsBoost?:boolean;twinsDiscard?:boolean;turnSeats?:number[];choices:Key[];focus:string;history:Key[]}
 export type WaitStats={count:number;revived:number;ms:number;longest:number;turns:number;active:number;plays:number}

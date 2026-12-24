@@ -175,8 +175,9 @@ test('Boosted Twins survives a counter-Nope and preserves hidden bombs, orientat
   if(armed)r.deck[r.deck.indexOf('implode')]='up'
   const shown=r.deck.findIndex(k=>k==='see')
   r.exposed=[shown]
-  const remaining=r.deck.filter(k=>k!=='boom')
-  const position=r.deck.slice(0,shown).filter(k=>k!=='boom').length
+  const stays=k=>!['boom','feed','grave','haunt'].includes(k)
+  const remaining=r.deck.filter(stays)
+  const position=r.deck.slice(0,shown).filter(stays).length
   play(0,[0,1])
   reload()
   choose(0,id(2))
@@ -345,7 +346,7 @@ test('Bots use the same physical Twins, imitation and Archaeology checks as huma
   assert(!r.queue.length)
   if(mode==='merge'){
    assert.equal(r.teams[0].members.length,3)
-   assert.deepEqual(r.discard,['plusPlus','twins'])
+   assert.deepEqual(r.discard,['plusPlus','twins','feed','grave','haunt','haunt'])
   }else{
    assert.equal(r.teams,undefined)
    assert(!r.deck.includes('twins'))

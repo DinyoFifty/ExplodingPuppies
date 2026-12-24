@@ -339,6 +339,10 @@ test('Deleting a guest clears directory records, solo rooms, leases and both sna
   const started=await call(alice,'start',{code,leaseEpoch})
   const paused=await call(alice,'pause',{code,leaseEpoch,step:started.step})
   assert(paused.pausedAt)
+  const archived=JSON.parse((await (await mf.dispatchFetch('https://worker.test/stored?code='+code)).json()).data)
+  archived.earlierLog=[{seq:0,text:'QA Sun drew a card.'},{seq:1,text:'Private earlier draw',for:shared.me},
+   {seq:2,text:'Another player’s earlier draw',for:other.me}]
+  await mf.dispatchFetch('https://worker.test/deal?code='+code,{method:'POST',body:JSON.stringify(archived)})
   assert.deepEqual(await counts(true),[2,2,2,5,0,0])
   for(const fields of [{},{v:'no'},{v:'DELETE',target:bob.playerId},{v:'DELETE',code},{v:'DELETE',token:bob.playerId}])
    await call(guest,'deleteData',fields,400)
@@ -355,6 +359,7 @@ test('Deleting a guest clears directory records, solo rooms, leases and both sna
   assert.equal((await inspect(solo.code)).row,null)
   const stored=await (await mf.dispatchFetch('https://worker.test/stored?code='+code)).json()
   assert.equal(stored.data,stored.checkpoint)
+  assert.deepEqual(JSON.parse(stored.data).earlierLog.map(n=>n.text),['Former player drew a card.','Another player’s earlier draw'])
   for(const value of ['QA Sun',alice.playerId,alice.tabId,shared.resumeToken])assert(value&&!JSON.stringify(stored).includes(value))
   assert(stored.presence.includes(other.resumeToken))
   const view=await call(bob,'view',{code,leaseEpoch:other.leaseEpoch})

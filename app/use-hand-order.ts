@@ -1,7 +1,7 @@
 'use client'
 import type {Act} from './ui'
 import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react'
-import {label,type View} from '../game/model'
+import {label,zombieFaces,type View} from '../game/model'
 import {editOrder,finishOrder,handSlots,loadLayout,moveSlot,orderStatus,saveLayout,type OrderEdit} from './hand-order'
 import {bindHandDrag} from './hand-drag'
 import type {GameAudio} from './audio'
@@ -16,7 +16,7 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
    if(shared||cursed||r.layout||!r.hand.length)return
    const old=loadLayout(r.match,r.me)
    if(old.length&&r.hand.every(c=>c.id)&&r.hand.some(c=>old.includes(c.id!)))
-     return {layout:handSlots(r.hand,r.revive,false,old).map(i=>r.hand[i].id!)}
+     return {layout:handSlots(r.hand,zombieFaces(r),false,old).map(i=>r.hand[i].id!)}
  })
  const [session,setSession]=useState(teamSession)
  if(session!==teamSession){
@@ -42,7 +42,7 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
  },[cursed,pending,status,unchanged,busy,send,r.match,r.me,shared,version])
  const [announcement,announce]=useState('')
  const rack=useRef<HTMLDivElement>(null)
- const indices=handSlots(r.hand,r.revive,displaySorted,order)
+ const indices=handSlots(r.hand,zombieFaces(r),displaySorted,order)
  const ids=indices.map(i=>r.hand[i].id)
  const custom=shared?indices.some((slot,i)=>slot!==i):ids.some(id=>id&&order.includes(id))
  const enabled=!cursed&&ids.length>1&&ids.every(Boolean)
@@ -57,14 +57,14 @@ export function useHandOrder(r:View,sorted:boolean,toggleSort:()=>void,send:Act,
  function sortHand(){
   if(!shared)return toggleSort()
   if(!enabled)return
-  const layout=handSlots(r.hand,r.revive,true,[]).map(i=>r.hand[i].id!)
+  const layout=handSlots(r.hand,zombieFaces(r),true,[]).map(i=>r.hand[i].id!)
   if(layout.some((id,i)=>id!==ids[i]))change(layout)
   announce('Shared hand sorted.')
  }
  function move(from:number,to:number){
   if(!enabled||from===to||to<0||to>=ids.length)return
   change(moveSlot(ids as string[],from,to))
-  announce(label(r.hand[indices[from]].k,r.revive)+' moved to position '+(to+1)+' of '+ids.length+'.')
+  announce(label(r.hand[indices[from]].k,zombieFaces(r))+' moved to position '+(to+1)+' of '+ids.length+'.')
  }
  // Polls and other players' turns can update the table mid-drag. Only a
  // change to the visible hand itself or a private decision cancels a drag.

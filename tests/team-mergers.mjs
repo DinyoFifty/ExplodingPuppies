@@ -43,8 +43,10 @@ test('Every physical Twins stack spends all sources, even when selecting fewer t
    assert.deepEqual(r.teams[0].members,members)
    assert.equal(r.teams[0].hand.length,0)
    assert.equal(r.retiredBoom,teamSize-1)
-   assert.equal(r.deck.length,before.length-r.retiredBoom)
-   assert.deepEqual(r.deck.filter(k=>k!=='boom'),before.filter(k=>k!=='boom'))
+   const expected=teamSize===5?before.filter(k=>!['twins','feed','grave','haunt'].includes(k)):before
+   assert.equal(r.deck.length,expected.length-r.retiredBoom)
+   assert.deepEqual(r.deck.filter(k=>k!=='boom'),expected.filter(k=>k!=='boom'))
+   assert.equal(r.discard.filter(k=>k==='twins').length,teamSize===5?2:1)
    assert(hazardBalance(r)&&show(0).godFree)
    reload()
   }
@@ -236,6 +238,8 @@ for(const boost of [true,false])test('Ten players form 5 + 3 + 2, last merger '+
 // to circulation as Archaeology can, leaving spent Twins out of the pile.
 function previousTeams(n,groups){
  const g=game(n),{r,act,id,choose}=g
+ // Hold the test player's Twins before a prior merger can retire pile copies.
+ if(n>2)g.give(groups.reduce((sum,size)=>sum+size,0),'twins')
  let first=0
  for(const size of groups){
   r.active=id(first)
@@ -263,7 +267,7 @@ test('Picker and server agree across starting counts, previous teams, living sol
     assert.deepEqual(twinsSizes(r,id(0),1),[])
     continue
    }
-   give(first,'twins',plus)
+   give(first,plus)
    if(n>=6)give(first,plus)
    const godIndex=r.players[first].hand.push({k:god,id:crypto.randomUUID()})-1
    // Include bots among the eligible targets.
@@ -292,8 +296,13 @@ test('Picker and server agree across starting counts, previous teams, living sol
       }
       assert.equal(r.teams.at(-1).members.length,teamSize)
       assert.equal(r.retiredBoom,(saved.retiredBoom??0)+teamSize-1)
-      assert.equal(r.deck.length,saved.deck.length-teamSize+1)
-      assert.equal(r.discard.length,saved.discard.length+slots.length-Number(mods.includes(godIndex)))
+      const retiredKinds=solos===n-first?['twins','feed','grave','haunt']:['twins']
+      const expected=live-teamSize+1===2?saved.deck.filter(k=>!retiredKinds.includes(k)):saved.deck
+      const retired=saved.deck.length-expected.length
+      assert.equal(r.deck.length,expected.length-teamSize+1)
+      assert.deepEqual(r.deck.filter(k=>k!=='boom'),expected.filter(k=>k!=='boom'))
+      assert.equal(r.discard.length,saved.discard.length+slots.length-Number(mods.includes(godIndex))+retired)
+      assert.equal(r.discard.filter(k=>k==='twins').length,groups.length+1+(live-teamSize+1===2?saved.deck.filter(k=>k==='twins').length:0))
       assert.equal(show(first).godFree,mods.includes(godIndex))
       assert(hazardBalance(r))
       for(const key of Object.keys(r))if(!(key in saved))delete r[key]
@@ -440,4 +449,150 @@ test('Only deck bombs can be retired. Pending and armed hazards still count towa
   assert(hazardBalance(r,3))
   assert(!hazardBalance(r,4))
  }
+})
+
+test('The final Twins merger discards dead-player cards from both shared hands without spending a turn',()=>{
+ const {r,id,give,act,choose,reload,show}=game(6)
+ for(const i of [0,1]){
+  r.active=id(i)
+  give(i,'plusPlus','twins','feed','zombie')
+  if(!i)give(2,'grave','skip','haunt')
+  act(i,'play',{slots:[0,1],teamSize:3})
+  choose(i,id(i+2))
+  choose(i,id(i+4))
+  reload()
+  if(!i)assert.deepEqual(show(0).hand.map(c=>c.k),['feed','zombie','grave','skip','haunt'])
+ }
+ assert.equal(r.teams.length,2)
+ for(let i=0;i<6;i++)assert.deepEqual(show(i).hand.map(c=>c.k),i%2?['zombie']:['zombie','skip'])
+ assert.equal(r.discard.filter(k=>k==='feed').length,2)
+ assert.equal(r.discard.filter(k=>k==='grave').length,1)
+ assert.equal(r.discard.filter(k=>k==='haunt').length,2)
+ assert(!r.deck.some(k=>['feed','grave','haunt'].includes(k)))
+ assert.equal(r.active,r.teams[1].id)
+ assert.equal(r.turn,1)
+ assert.equal(r.debt,1)
+ assert.deepEqual(r.queue,[])
+})
+
+test('A death after Twins shuts down revivals, including queued Feed, draws and recovery',()=>{
+ const {r,id,give,play,act,choose,show,take,reload,reject}=game(5)
+ give(0,'twins','feed','zombie','archaeology')
+ give(1,'grave')
+ give(2,'haunt')
+ give(3,'feed')
+ give(4,'zombie')
+ play(0,[0],id(1))
+ r.active=id(2)
+ r.deck.unshift(take('boom'),take('boom'),take('boom'))
+ act(2,'draw')
+ assert.equal(show(0).revivalsOver,undefined)
+ assert.equal(show(0).legal[0],true)
+ const cardId=show(0).hand[0].id
+ give(3,'zombie')
+ act(3,'draw')
+ act(0,'feedNow',{match:r.match,cardId,target:id(2)})
+ assert.equal(show(0).queuedShuffle,cardId)
+ choose(3,'die')
+ assert.equal(show(0).revivalsOver,true)
+ assert.equal(show(0).queuedShuffle,undefined)
+ assert.equal(r.revive,true)
+ for(const p of entities(r))assert(!p.hand.some(c=>['feed','grave','haunt'].includes(c.k)))
+ assert.equal(show(0).hand[1].k,'archaeology')
+ assert(!show(0).legal[1])
+ reject(()=>act(0,'feedNow',{match:r.match,cardId,target:id(2)}))
+ reload()
+ act(4,'draw')
+ assert.equal(show(4).prompt.options[0].label,'Defuse')
+ choose(4,'0-zombie')
+ assert.equal(show(4).prompt.kind,'insert')
+ choose(4,'0')
+ assert(r.players[2].dead&&r.players[3].dead)
+ r.deck.unshift(take('haunt'))
+ const turn=r.turn
+ act(0,'draw')
+ assert.equal(r.turn,turn+1)
+ assert.deepEqual(show(0).hand.map(c=>c.k),['zombie','archaeology'])
+ assert.equal(r.discard.at(-1),'haunt')
+ reload()
+})
+
+test('Twins counts living sides when the merger itself closes revivals. Nope leaves them open',()=>{
+ for(const nope of [true,false]){
+  const {r,id,give,play,act,choose,take,show,reload}=game(4)
+  give(0,'twins','haunt')
+  give(1,'grave')
+  give(2,'feed','nope')
+  r.active=id(3)
+  r.deck.unshift(take('boom'))
+  act(3,'draw')
+  play(0,[0],id(1))
+  assert.equal(show(0).revivalsOver,undefined)
+  choose(2,nope?'nope':'pass')
+  assert.equal(!!show(0).revivalsOver,!nope)
+  assert.deepEqual(show(0).hand.map(c=>c.k),nope?['haunt']:[])
+  assert.deepEqual(show(2).hand.map(c=>c.k),nope?['feed']:['nope'])
+  reload()
+ }
+})
+
+test('With nobody dead, dead-only actions are disabled and Zombie saves go straight to placement',()=>{
+ for(const revive of [true,false])for(const merged of [true,false]){
+  const {r,id,give,play,act,choose,take,show,reload,reject}=game(5,revive)
+  if(merged){give(0,'twins');play(0,[0],id(1))}
+  const owner=entities(r)[0]
+  const keys=['feed','grave','haunt']
+  if(revive)for(const k of keys)owner.hand.push({k:take(k),id:crypto.randomUUID()})
+  owner.hand.push({k:take('zombie'),id:crypto.randomUUID()},{k:'god',id:crypto.randomUUID()})
+  r.deck.unshift(take('boom'))
+  for(const [i,k] of keys.entries()){
+   assert(!show(0).choices.includes(k))
+   if(revive){
+    assert.equal(show(0).legal[i],false)
+    reject(()=>play(0,[i]))
+   }else assert(!r.choices.includes(k))
+  }
+  if(revive)reject(()=>act(0,'feedNow',{match:r.match,cardId:owner.hand[0].id,target:id(2)}))
+  act(0,'draw')
+  choose(0,show(0).prompt.options.find(o=>o.card==='zombie').v)
+  assert.equal(show(0).prompt.kind,'insert')
+  choose(0,'0')
+  assert.equal(r.deck[0],'boom')
+  assert.equal(r.turn,2)
+  assert(entities(r).every(p=>!p.dead))
+  reload()
+ }
+})
+
+test('Two living sides immediately retire pile Twins without touching held cards or revealed faces',()=>{
+ for(const revive of [true,false]){
+  const {r,act,id,take,give,show,reload}=game(9,revive)
+  give(8,'twins')
+  const held=show(8).hand[0].id
+  const draws=Array.from({length:7},()=>take('boom'))
+  r.deck.unshift(...draws,take('twins'),take('see'),take('twins'),take('skip'))
+  r.exposed=[7,8,10]
+  for(let i=0;i<6;i++)act(i,'draw')
+  assert.equal(r.deck.filter(k=>k==='twins').length,2)
+  const remaining=r.deck.slice(1).filter(k=>k!=='twins')
+  act(6,'draw')
+  assert.equal(r.active,id(7))
+  assert.deepEqual(r.deck,remaining)
+  assert.deepEqual(r.exposed,[0,1])
+  assert.equal(r.discard.filter(k=>k==='twins').length,2)
+  assert.equal(show(8).hand[0].id,held)
+  assert.equal(show(8).revivalsOver,undefined)
+  reload()
+ }
+})
+
+test('A boosted merger retires the remaining pile Twins even outside Zombie mode',()=>{
+ const g=game(6,false),{r,act,id,choose,reload}=g
+ const play=deal(g,max)
+ act(0,'play',{...play,teamSize:5})
+ for(let i=1;i<=4;i++)choose(0,id(i))
+ assert.equal(entities(r).length,2)
+ assert(!r.deck.includes('twins'))
+ assert.equal(r.discard.filter(k=>k==='twins').length,2)
+ reload()
 })

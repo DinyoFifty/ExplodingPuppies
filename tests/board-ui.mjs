@@ -1267,3 +1267,12 @@ test('Lobby movement starts at the displayed position and drops stale motion on 
  assert.equal(list.getSnapshotBeforeUpdate(previous),null)
  list.componentWillUnmount()
 })
+
+test('Finished history renders the opening event and offers a shortcut to it',()=>{
+ const log=Array.from({length:120},(_,i)=>({seq:120-i,text:i===119?'Luna goes first.':'Move '+i}))
+ const html=render(HistoryPanel,{r:{...table,phase:'end',history:[],log}})
+ assert.match(html,/Round history · newest first/)
+ assert.match(html,/Jump to start/)
+ assert.match(html,/Luna goes first/)
+ assert.equal(html.match(/data-event-id=/g).length,120)
+})

@@ -1,4 +1,4 @@
-import {enhancedCard,isQueuedAction,match,plusAmount,plusEffects,stackOrder,twinsEnabled,type Key,type View} from '../game/model.ts'
+import {zombieFaces,enhancedCard,isQueuedAction,match,plusAmount,plusEffects,stackOrder,twinsEnabled,type Key,type View} from '../game/model.ts'
 
 export const turnPlayers=(r:View)=>r.turnSeats?.map(i=>r.players[i])??r.players
 export const expanded=(r:View)=>twinsEnabled&&(r.deckVersion??0)>=13
@@ -7,7 +7,7 @@ export const modifier=(r:View,k:Key)=>k==='plusPlus'||k==='god'&&expanded(r)&&!!
 export function canQueue(r:View,k:Key){
  const me=r.players.find(p=>p.id===r.me)!
  return r.prompt?.kind!=='batDiscard'&&isQueuedAction(k)&&!me.cursed&&(!me.dead||r.revive)&&r.pausedAt==null&&
-   (k!=='alterNow'||r.pile>0)&&(k!=='feed'||r.revive&&turnPlayers(r).some(p=>p.dead))
+   (k!=='alterNow'||r.pile>0)&&(k!=='feed'||zombieFaces(r)&&turnPlayers(r).some(p=>p.dead))
 }
 
 // The server knows the hidden hazard count and the eligible solo seats.

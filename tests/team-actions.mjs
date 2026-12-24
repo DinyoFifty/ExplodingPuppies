@@ -144,7 +144,7 @@ test('Both teammates keep one unanswered Clairvoyance through a saved Nope windo
  reload()
 })
 test('Feed the Dead NOW validates the recipient and allows a noncontroller to choose the target',()=>{
- const {r,id,play,give,act,show,reject,choose,reload}=pair(['feed','skip'])
+ const {r,id,play,give,act,show,reject,choose,reload}=pair(['feed','skip'],5)
  r.players[3].dead=true
  give(2,'dog5')
  const cardId=show(1).hand[0].id

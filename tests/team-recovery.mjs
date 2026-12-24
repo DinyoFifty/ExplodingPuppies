@@ -330,3 +330,40 @@ test('The dealt supply includes pending hazards, excludes references and survive
  }
  assert.deepEqual(events,[])
 })
+
+test('Finished history survives reload from the first move and keeps private draws private',async()=>{
+ const {boundedView,validView}=await import('../app/transport.ts')
+ const {r,show,act,take,reload}=game(6)
+ const opening=show(0).log[0]
+ const safe=Array.from({length:48},()=>take(r.deck.find(k=>!['boom','implode','streak','twins','zombie','god','nope','watch','takeOver'].includes(k))))
+ r.deck.unshift(...safe)
+ for(let i=0;i<48;i++){
+  act(i%6,'draw')
+  if(i===0)assert.match(show(0).log[0].text,/You drew/)
+  if(i===28)reload()
+ }
+ assert.equal(r.log.length,55)
+ assert(!show(0).log.some(e=>e.seq===opening.seq))
+ assert(!('earlierLog' in show(0)))
+ const firstDraw=r.earlierLog.find(e=>e.for===r.players[0].id)
+ assert(firstDraw)
+ reload()
+ for(let i=0;i<5;i++){
+  r.deck.unshift(take('boom'))
+  act(i,'draw')
+ }
+ assert.equal(r.phase,'end')
+ reload()
+ for(const i of [0,1,null]){
+  const v=boundedView({...view(r,i==null?null:'P'+i,r.time),version:1})
+  assert(validView(v))
+  assert.equal(v.log.at(-1).seq,opening.seq)
+  assert.equal(v.log.length,1+48+10+2+1+(i==null?0:8))
+  assert.equal(v.log.some(e=>e.seq===firstDraw.seq),i===0)
+  assert(v.log.every((e,j)=>!j||e.seq<v.log[j-1].seq))
+  assert(!JSON.stringify(v.log).includes('"for":'))
+ }
+ act(0,'lobby')
+ assert.equal(r.earlierLog,undefined)
+ assert.deepEqual(show(0).log,[])
+})

@@ -100,6 +100,12 @@ Teams cannot expand. After a team forms, it keeps any Twins it draws or receives
 
 ### Playing as a team
 
+As soon as two living sides remain, move every Twins in the draw pile to discard. This applies even if both sides are solo. Keep any Twins already in hand. If a player later puts a Twins back into the pile while two sides remain, discard it instead.
+
+In Zombie mode, once a Twins team has formed and only two sides are alive, revivals end for the round. Each team counts as one side. Zombie Defuses work as regular Defuses. Automatically discard Feed the Dead NOW, Grave Robber and Attack of the Dead from all hands, including eliminated players’ hands. If nobody is dead, also move every copy in the draw pile straight to discard. Discard later copies when drawn or received. They stay out of refills and Amateur Archaeology. Other NOW cards and Nopes still work.
+
+If no one is dead, those three actions have no legal play and a Zombie Defuse skips the revival step. Keep the cards for later unless the two-side Twins rule applies. Without a Twins merger, two living solo players can still revive a dead player.
+
 Each team shares a hand, one place in the turn order and the same fate. Teammates die, revive and win together. Everyone keeps their own name, avatar and card play history. Teams disband when the table returns to the lobby.
 
 Opponents target the whole team for Favor, pairs and triples. Keep matching Barking Puppies, including face-up copies, until the team chooses to play them. Claims between new teammates expire. Other I’ll Take That claims apply in the original order of play. Finish every draw owed to one claimant before starting the next. Tower cards protect the shared hand, a curse covers it, and Hip Bat durations add together with one discard per sequence.
@@ -129,6 +135,8 @@ With Zombie rules off, elimination discards the remaining hand. God Dog returns 
 The matching dog names are Pup-Kin, Franken Dog, Electro Dog and Vampire Dog. Their existing card keys stay stable for saved games. Feral Dog is unchanged.
 
 Run `npm run simulate -- --curse` for 704 additional simulations with the switch on.
+
+During play, Game history shows recent moves. When the round ends, it shows the round from the opening move through the result, newest first. Use Jump to start to reach the first move in a long round. Private draws, steals and placements keep their original audience. Returning to the lobby clears the history.
 
 Each elimination gets a short epitaph in the public game history. These use public events, even when eliminated players keep their cards.
 

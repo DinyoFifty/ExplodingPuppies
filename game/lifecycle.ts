@@ -350,7 +350,8 @@ function validStructure(r:Room,code:string){
  if(!r.players.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.guest==='string'&&typeof p.bot==='boolean'&&
    Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout)))||!r.packs.every(p=>packList.includes(p))||
    !r.deck.every(card)||!r.discard.every(card)||!r.choices.every(card)||(r.stash&&!r.stash.every(card))||
-   !r.log.every(n=>typeof n.text==='string'&&(!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil)))||
+   ![r.log,r.earlierLog??[]].every(list=>Array.isArray(list)&&list.every(n=>typeof n.text==='string'&&
+    (!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil))))||
    (r.chain&&!r.chain.every(l=>Number.isFinite(l.remaining)&&Number.isFinite(l.added)&&(!l.k||card(l.k))))||
    (r.cues&&!r.cues.every(c=>Number.isFinite(c.seq)&&(!c.k||card(c.k))))||
    (r.steals&&!r.steals.every(s=>card(s.card)))||
