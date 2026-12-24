@@ -938,6 +938,21 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const instant=!motion||covered||r.botTier===3
  const pileCount=useCounter(r.pile,instant),discardCount=useCounter(r.discard,instant)
  const turns=useCounter(r.debt,instant||!!r.pending)
+ // The turn chip unmounts during a Nope window. Compare with the last
+ // visible direction so a cancelled Reverse never spins the arrow.
+ const arrow=useRef<SVGSVGElement>(null)
+ const facing=useRef(r.direction)
+ const pending=!!r.pending
+ useLayoutEffect(()=>{
+  const icon=arrow.current
+  if(!icon||pending||facing.current===r.direction)return
+  facing.current=r.direction
+  if(instant||document.hidden||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  const spin=icon.animate?.([{transform:'rotate('+(-180*r.direction)+'deg) scale(.8)'},{transform:'rotate(0deg) scale(1)'}],
+   {duration:245,easing:'cubic-bezier(.2,.8,.3,1.2)'})
+  return ()=>spin?.cancel()
+ },[r.direction,pending,instant])
+ const Direction=r.direction===1?RotateCw:RotateCcw
  const [selected,setSelected]=useState<{slots:number[];step:number;single?:string}>({slots:[],step:-1})
  const [inspect,setInspect]=useState<Item|null>(null)
  // Keep a single card pinned to its identity. Only a multi-card play depends
@@ -997,7 +1012,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
   <PlayerStrip r={r} show={show}/>
   <div className="turnSlot">
    {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
-    <div className="chips"><span>{r.direction===1?<RotateCw size={16}/>:<RotateCcw size={16}/>} {turns} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
+    <div className="chips"><span><Direction ref={arrow} size={16} aria-label={r.direction===1?'Clockwise':'Counterclockwise'}/> {turns} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
    </div>}
   </div>
   <div className="felt">

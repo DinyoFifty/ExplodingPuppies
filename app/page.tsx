@@ -549,9 +549,16 @@ function Game(){
  const hasHome=!!home
  const roomCode=r?.code
  const screen=useRef<HTMLElement>(null)
+ const inLobby=useRef(false)
  useLayoutEffect(()=>{
   const main=screen.current
   if(!main||!roomCode||mirror||outdated)return
+  // A scrolled document can otherwise hide the turn banner on the first deal.
+  // Leave Safari's separately scrolling lobby and toolbar canvas alone.
+  if(inLobby.current&&r?.phase==='play'&&window.scrollY>0&&!CSS.supports('-webkit-touch-callout','none')){
+   window.scrollTo({top:0,behavior:'instant'})
+  }
+  inLobby.current=r?.phase==='lobby'
   const scroller=main.querySelector('.hand')?main:main.querySelector<HTMLElement>('.lobbyScroll')??main.closest<HTMLElement>('#game')
   if(scroller)return preserveRoomScroll(scroller)
  },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated])

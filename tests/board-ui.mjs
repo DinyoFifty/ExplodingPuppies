@@ -488,6 +488,7 @@ test('Turn context follows direction, skips eliminated seats and includes curren
   for(const kind of ['peek','order','steal','give','watch']){
    const prompt={kind,title:'Choose',desc:'Test',options:[],cards:['attack','skip','now']}
    const html=board({players,active:'me',direction,attacked:true,debt:4,prompt})
+   assert(html.includes('aria-label="'+(direction===1?'Clockwise':'Counterclockwise')+'"'))
    const strip=html.split('class="turnStrip"')[1].split('</div>')[0]
    assert(strip.includes('Now <strong>You</strong>'))
    assert(strip.includes('Next <strong>'+name+'</strong>'))
