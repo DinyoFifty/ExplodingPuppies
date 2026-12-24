@@ -431,6 +431,28 @@ test('Preference decoding accepts legacy and current schemas and rejects damaged
  }
  assert.equal(decodeOptions('{"sorted":'),undefined)
 })
+test('Local animation choices survive master sync and reload without changing legacy settings or another guest',async()=>{
+ const entries=browser(),{playerId}=sample(),writes=[]
+ const open=(id=playerId)=>new PreferenceStore(id,async cmd=>{
+  assert.equal(cmd.action,'savePreferences')
+  writes.push(cmd.settings)
+  return {playerId:id,settings:cmd.settings}
+ })
+ entries.set('ep.preferences.'+playerId,JSON.stringify(settings))
+ const store=open()
+ assert.equal(store.value.motion,false)
+ assert.deepEqual(store.animations,{cards:true,ui:true})
+ assert.ok(save(store.animationKeys.cards,'0'))
+ await store.update({...store.value,motion:true})
+ assert.deepEqual(open().animations,{cards:false,ui:true})
+ assert.ok(save(store.animationKeys.ui,'0'))
+ assert.ok(save(store.animationKeys.cards,'1'))
+ await store.update({...store.value,motion:false})
+ assert.deepEqual(open().animations,{cards:true,ui:false})
+ assert.deepEqual(open(sample().playerId).animations,{cards:true,ui:true})
+ assert.deepEqual(writes,[{...settings,motion:true},settings])
+})
+
 test('Corrupt pending markers and broken snapshots cannot turn a read into a write',async()=>{
  for(const marker of ['0','true','-1','{}',' 1','{','1']){
   const entries=browser(),{playerId}=sample(),calls=[]

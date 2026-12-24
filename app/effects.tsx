@@ -184,7 +184,7 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
     for(const animation of root.getAnimations?.({subtree:true})??[])animation.cancel()
     if(r.prompt)return
    }
-   if(paused||document.hidden||root.closest('[data-dragging]')||root.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
+   if(paused||document.hidden||root.closest('[data-dragging]')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
    const spot=(id:string)=>{
      const el=root.parentElement?.querySelector<HTMLElement>('[data-spot="'+(id===r.me?'hand':CSS.escape(id))+'"]')
      if(!el)return

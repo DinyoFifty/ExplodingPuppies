@@ -116,8 +116,14 @@ input to settle and for at least half the card to be visible. The touch
 board plays one scene at a time. Desktop and open dialogs can play two.
 The scheduler gives priority to inspected cards and cycles through the
 visible hand. Scrolling pauses playback. Badges, moving deal copies and
-drag copies use static art. Visual effects off or reduced motion keeps the
-original artwork. A missing clip or blocked playback cannot hide the print.
+drag copies use static art. A missing clip or blocked playback cannot hide the print.
+
+In Home Settings, Visual Effects is the synced master. Card Animation controls
+scenes, the deck reflection and card movement. UI Animation controls button
+effects, switches, counters and other interface motion. Each guest's browser
+remembers both choices separately, defaulting to on. Turning off the master
+or requesting reduced motion keeps the original artwork and suppresses both
+kinds of motion without changing the saved choices.
 
 To replace a scene, keep the print's filename stem, use MP4 fast start,
 and check the size budget in `tests/artwork.mjs`. Check the first paint,

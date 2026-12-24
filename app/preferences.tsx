@@ -4,24 +4,32 @@ import {useId,useState} from 'react'
 import {Check,Layers3} from 'lucide-react'
 import {label,reactionTypes,type ReactionType} from '../game/model'
 import type {Options} from '../game/preferences'
+import type {AnimationChoices} from './preference-store'
 import {CardArt} from './ui'
 
-function Setting({name,hint,on,change}:{name:string;hint:string;on:boolean;change:(on:boolean)=>void}){
+function Setting({name,hint,on,change,disabled=false}:{name:string;hint:string;on:boolean;disabled?:boolean;change:(on:boolean)=>void}){
  const description=useId()
  return <button type="button" data-repeat="" className="switch" role="switch" aria-label={name} aria-describedby={description}
-  aria-checked={on} onClick={()=>change(!on)}>
+  disabled={disabled} aria-checked={on&&!disabled} onClick={()=>change(!on)}>
   <span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/>
  </button>
 }
 
-export function SettingsPanel({awake,setAwake,motion,custom,setMotion,setCustom,volume,muted,setVolume}:{
+export function SettingsPanel({awake,setAwake,motion,animations,setAnimation,custom,setMotion,setCustom,volume,muted,setVolume}:{
  awake:boolean;setAwake:(on:boolean)=>void
+ animations:AnimationChoices;setAnimation:(kind:keyof AnimationChoices,on:boolean)=>void
  motion:boolean;custom:boolean;setMotion:(on:boolean)=>void;setCustom:(on:boolean)=>void
  volume:number;muted:boolean;setVolume:(level:number)=>void
 }){
  const percent=Math.round(volume*100)
  return <div className="effectSettings">
-  <Setting name="Visual effects" hint="Animate buttons, switches and cards throughout the game." on={motion} change={setMotion}/>
+  <Setting name="Visual Effects" hint="Turn all animations on or off." on={motion} change={setMotion}/>
+  <div className="animationChoices">
+   <Setting name="Card Animation" hint="Play card scenes and animate card movement."
+    disabled={!motion} on={animations.cards} change={on=>setAnimation('cards',on)}/>
+   <Setting name="UI Animation" hint="Show the Start Game shine, switch bounce and other interface effects."
+    disabled={!motion} on={animations.ui} change={on=>setAnimation('ui',on)}/>
+  </div>
   {typeof navigator!=='undefined'&&navigator.wakeLock&&<Setting name="Keep screen awake" hint="During active rounds, when your device allows it." on={awake} change={setAwake}/>}
   <Setting name="Custom sounds" hint="Turn off to use the original game sounds." on={custom} change={setCustom}/>
   <label htmlFor="volume">Sound volume · {percent}%{muted?' (muted)':''}</label>

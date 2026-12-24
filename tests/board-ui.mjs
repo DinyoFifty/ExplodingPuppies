@@ -674,13 +674,38 @@ test('Only Home offers Settings with independent sound and motion switches and t
  assert.equal(options().motion,true)
  for(const custom of [true,false]){
   const motion=!custom
-  const panel=render(SettingsPanel,{custom,motion,volume:.65,muted:!custom})
+  const panel=render(SettingsPanel,{custom,motion,animations:{cards:true,ui:true},volume:.65,muted:!custom})
   assert.match(panel,/id="volume"[^>]*step="5"[^>]*value="65"/)
   assert.equal(panel.includes('65% (muted)'),!custom)
-  for(const [name,on] of [['Visual effects',motion],['Custom sounds',custom]]){
+  for(const [name,on] of [['Visual Effects',motion],['Custom sounds',custom]]){
    const tag=panel.split('aria-label="'+name+'"')[1].split('>')[0]
    assert(tag.includes('aria-checked="'+on+'"'))
   }
+ }
+})
+
+test('Home keeps both animation choices in order and disables only the children with the master',async()=>{
+ const {SettingsPanel}=await tsImport('../app/preferences.tsx',import.meta.url)
+ for(const motion of [false,true])for(const cards of [false,true])for(const ui of [false,true]){
+  const html=render(SettingsPanel,{motion,animations:{cards,ui},custom:true,volume:1})
+  const buttons=html.match(/<button[^>]+>/g)
+  for(const [index,name,checked] of [[0,'Visual Effects',motion],[1,'Card Animation',cards],[2,'UI Animation',ui],[3,'Custom sounds',true]]){
+   const button=buttons[index]
+   assert(button.includes('role="switch"')&&button.includes('aria-label="'+name+'"'))
+   const disabled=!motion&&(index===1||index===2)
+   assert.equal(button.includes('disabled='),disabled)
+   assert(button.includes('aria-checked="'+(checked&&!disabled)+'"'))
+  }
+ }
+})
+
+test('Turning off card movement omits flights but keeps the public discard and hidden deck',()=>{
+ const r={...table,top:'zombie',cues:[{seq:1,from:'pile',to:'me'}]}
+ for(const cardMotion of [false,true])for(const uiMotion of [false,true]){
+  const html=render(Board,{r,cardMotion,uiMotion})
+  assert.equal(html.includes('class="flights"'),cardMotion)
+  assert.equal(html.includes('class="arrive"'),cardMotion)
+  assert(html.includes('cards/zombie.webp')&&html.includes('backs/deck.webp'))
  }
 })
 

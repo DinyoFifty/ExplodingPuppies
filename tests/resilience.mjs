@@ -978,6 +978,17 @@ test('A ripple starts at the press and respects disabled controls and both motio
  calm=false;disabled=true;press()
  assert.equal(waves.length,1)
 })
+test('Card press feedback and interface press feedback use independent switches',t=>{
+ globalThis.matchMedia=()=>({matches:false})
+ t.after(()=>{delete globalThis.matchMedia})
+ for(const cards of [false,true])for(const ui of [false,true])for(const pile of [false,true]){
+  let pressed=false
+  const button={closest:s=>s==='.calm'?!ui:s==='.stillCards'&&!cards,
+   matches:s=>s==='.pile,.pickerSlot'&&pile,animate:()=>{pressed=true}}
+  showPress({target:{closest:()=>button},isPrimary:true,button:0})
+  assert.equal(pressed,pile?cards:ui)
+ }
+})
 test('Repeat guards stop held keys and double clicks, leaving other buttons available',()=>{
  const guard=guardClicks()
  const button={},other={}
@@ -1175,9 +1186,12 @@ test('Visual effects keep existing entrance animations attached and the logo sha
  const {readFileSync}=await import('node:fs')
  const css=readFileSync('app/globals.css','utf8')
  const calm=css.match(/\.calm \*[^{}]*\{([^}]*)\}/)?.[1]
- assert.match(calm,/animation-duration:\s*0s!important/)
- assert.match(calm,/animation-delay:\s*0s!important/)
- assert.doesNotMatch(calm,/\banimation(?:-name)?:/)
+ const reduced=css.match(/@media\(prefers-reduced-motion:reduce\)\s*\{[^{}]*\{([^}]*)\}/)?.[1]
+ for(const rule of [calm,reduced]){
+  assert.match(rule,/animation-duration:\s*0s!important/)
+  assert.match(rule,/animation-delay:\s*0s!important/)
+  assert.doesNotMatch(rule,/\banimation(?:-name)?:/)
+ }
  assert.match(css,/\.hero \.logoArt::before\s*\{[^}]*mask:url\(\/puppies\.webp\)/)
  assert.doesNotMatch(css,/\.hero[^{]*\{[^}]*filter:\s*drop-shadow/)
 })

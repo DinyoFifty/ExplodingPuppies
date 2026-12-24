@@ -19,7 +19,8 @@ input[type=range]:enabled{touch-action:pinch-zoom}
 button{background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;font-weight:900;transition:transform .11s var(--motion-ease);user-select:none}
 button:disabled{cursor:default}
 button:focus-visible,summary:focus-visible{outline:3px solid #ff7744;outline-offset:3px}
-button:not(:disabled,[aria-disabled=true]):active{transform:translateY(2px) scale(.98);transition-duration:55ms}
+:where(main:not(.calm)) button:where(:not(.inhand,.pile,.pickerSlot)):not(:disabled,[aria-disabled=true]):active,
+:where(main:not(.stillCards)) button:where(.inhand,.pile,.pickerSlot):not(:disabled,[aria-disabled=true]):active{transform:translateY(2px) scale(.98);transition-duration:55ms}
 h1,h2,h3,p{margin:0}h1,h2,h3,.tag,.big,.roomid,.playerRange,.clock,.subtitle{font-family:var(--display);font-weight:400;line-height:1.05}
 h2{font-size:clamp(1.85rem,3vw,2.4rem);letter-spacing:-.02em}h3{font-size:1.55rem}p{font-weight:750;line-height:1.45}
 strong,b{font-weight:950}small{font-size:.88rem;font-weight:750;display:block}
@@ -141,12 +142,15 @@ input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:
 @media(hover:hover) and (pointer:fine){
  .glass:hover{background:#12616b;border-color:#8acfc5}
  .circle:hover{background:var(--gold)}
- .roll:hover{transform:rotate(15deg);color:var(--ink)}
+ .roll:hover{color:var(--ink)}
+ :where(main:not(.calm)) .roll:hover{transform:rotate(15deg)}
  section.lobby .switch[aria-disabled=false]:hover strong{color:var(--gold)}
  section.lobby .remove:hover{color:var(--ink);background:#ffc597}
- :is(.big,.circle,.pill,.option):not(:disabled,[aria-disabled=true]):hover:not(:active){transform:translateY(-2px);filter:brightness(1.04)}
+ :is(.big,.circle,.pill,.option):not(:disabled,[aria-disabled=true]):hover:not(:active){filter:brightness(1.04)}
+ :where(main:not(.calm)) :is(.big,.circle,.pill,.option):where(:not(.pickerSlot)):not(:disabled,[aria-disabled=true]):hover:not(:active),
+ :where(main:not(.stillCards)) .pickerSlot:not(:disabled,[aria-disabled=true]):hover:not(:active){transform:translateY(-2px)}
 }
-.big:active:not(:disabled),.circle:active:not(:disabled){transform:translateY(2px)}
+:where(main:not(.calm)) :is(.big,.circle):active:not(:disabled){transform:translateY(2px)}
 .warning{color:#a32822;margin-top:8px}.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:var(--cream);box-shadow:0 4px 0 var(--ink);border:var(--stroke);padding:12px 22px;border-radius:14px;z-index:30;min-width:260px;text-align:center}
 .connecting{margin:auto;width:min(78vw,350px);color:var(--cream);text-align:center}.connecting p{margin:28px auto}
 @keyframes pop{0%{opacity:.22;transform:translateY(4px) scale(.955)}72%{transform:scale(1.015)}100%{transform:none}}
@@ -171,6 +175,9 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .switch{gap:12px;width:100%;text-align:left;padding:12px 0;border-bottom:1.5px solid #9679533b;display:flex;justify-content:flex-start}.switch span:nth-last-child(2){flex:1}.switch strong{display:block;font-size:1.07rem}.switch small{line-height:1.24;color:#405567;margin-top:3px}
 .effectSettings .switch:not(:disabled):active{transform:none}
 .effectSettings .switch>span{min-width:0}
+.animationChoices{margin-inline-start:clamp(12px,4vw,22px);padding-inline-start:12px;border-inline-start:2px solid #9679533b}
+.animationChoices .switch:disabled{color:#53616a;-webkit-text-fill-color:currentColor;opacity:1}
+.animationChoices .switch:disabled i{opacity:.6}
 /* Only the thumb travels. A single reversible transition stretches it in
    transit and compresses it as the spring crosses either end stop. */
 @property --slide{syntax:"<number>";inherits:false;initial-value:0}
@@ -282,7 +289,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
  86%,100%{transform:translate3d(36%,36%,0)}
 }
 @media(prefers-reduced-motion:no-preference) and (forced-colors:none){
- :root:not([data-card-rest]) main:not(.calm) .back[data-back=deck] .backArt:not(.artFallback)::after{
+ :root:not([data-card-rest]) main:not(.stillCards) .back[data-back=deck] .backArt:not(.artFallback)::after{
   content:"";position:absolute;inset:-50%;pointer-events:none;
   background:linear-gradient(145deg,transparent 42%,#84cdff32 47%,#ecffffa3 50%,#87dcff40 52%,transparent 58%);
   animation:deckGlint 3s cubic-bezier(.32,.1,.68,.9) infinite
@@ -340,7 +347,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .pile[data-depth="2"]{box-shadow:var(--edge),var(--middle)}
 .pile[data-depth="3"]{box-shadow:var(--edge),var(--middle),-3px 10px #fbefdb,-4px 12px var(--ink)}
 .pile:not([data-depth="0"]) :is(.back,.face){box-shadow:0 2px var(--ink)}
-@media(hover:hover) and (pointer:fine){.topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}}
+@media(hover:hover) and (pointer:fine){:where(main:not(.stillCards)) .topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}}
 .discarded{transform:translateZ(0) rotate(4deg);transition:none}
 .empty{align-items:center;justify-content:center;flex-direction:column;gap:10px;border:2px dashed #ffffff57;background:#07263940;color:#c2e2df9e;box-shadow:none}
 .empty svg{width:37%;height:auto;transform:rotate(-15deg)}
@@ -419,7 +426,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .inhand.can .face{outline:3px solid #64ffe3;outline-offset:1px;box-shadow:inset 0 0 0 3px #fff2d4,0 4px 0 var(--ink),0 0 18px #7affeb44}
 .inhand.comboOnly .face{outline:3px solid #ffc541;outline-offset:1px}.inhand:not(.can,.comboOnly){filter:saturate(.87) brightness(.95)}
 .pairflag{position:absolute;top:-9px;right:-5px;border-radius:50%;background:var(--gold);color:var(--ink);border:2px solid;padding:3px}
-@media(hover:hover){.inhand:hover{transform:translateY(-10px) rotate(2deg);z-index:1;filter:none}}
+@media(hover:hover){.inhand:hover{z-index:1;filter:none}:where(main:not(.stillCards)) .inhand:hover{transform:translateY(-10px) rotate(2deg)}}
 .nohand{padding:25px}
 .arrive{animation:deal .18s var(--motion-ease)}
 @keyframes deal{from{opacity:.3;transform:translate(18px,-12px) rotate(12deg)}to{opacity:1;transform:none}}
@@ -551,7 +558,14 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 @media(max-width:370px){.navgroup{gap:4px}.glass{font-size:.82rem;padding:0 8px}.picker{margin:6px auto}.entry{padding:15px 16px 21px}.rack{gap:12px 8px}.inhand{width:calc((100% - 18px)/3)}.tableactions{width:102px}.playerRange{display:none}}
 @media(max-height:750px) and (max-width:735px){.playerRange{display:none}.entry{padding-top:15px}.picker{margin:5px auto}.nav{padding-top:9px}.portrait{width:82px}}
 @media(min-width:736px) and (max-height:770px){.nav{padding-top:14px}.turnline{padding:10px 14px}.hero{max-width:60vh}.entry{padding:22px 28px 28px}.picker{margin:11px auto}.tableplayers{padding-top:0}.felt{padding:20px 0}.landing{padding-bottom:16px}section.lobby{padding:8px 0}.switch{padding:9px 0}.stack{width:102px}.inhand{max-width:112px}.handtitle{margin-top:10px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* Leave entrance names attached across a live change in the OS preference. */
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{
+  animation-duration:0s!important;animation-delay:0s!important;
+  animation-iteration-count:1!important;animation-fill-mode:none!important;
+  transition:none!important;scroll-behavior:auto!important
+ }
+}
 
 /* The action and its target stay visible while the hand is being edited. */
 .position{position:relative;line-height:0}
@@ -584,11 +598,12 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .actrow .big{font-size:1.22rem;max-width:350px}
 .actrow .big:only-child{max-width:none}
 .actrow .big svg{width:17px}
-.inhand.chosen{transform:translateY(-6px);filter:none}
+.inhand.chosen{filter:none}
+:where(main:not(.stillCards)) .inhand.chosen{transform:translateY(-6px)}
 /* Keep drag geometry, reordering and deal transforms on the button. */
 .rack:not([data-arranging],[data-settling]) .inhand .face{transition:transform .34s var(--spring)}
 @media(prefers-reduced-motion:no-preference){
- main:not(.calm) .rack:not([data-arranging],[data-settling]) .inhand.chosen .face{transform:translateY(-2px) scale(1.06)}
+ main:not(.stillCards) .rack:not([data-arranging],[data-settling]) .inhand.chosen .face{transform:translateY(-2px) scale(1.06)}
 }
 .inhand.chosen .face{outline:3px solid var(--aqua);outline-offset:1px;box-shadow:0 5px 0 var(--ink),0 0 20px #5ce9cc98}
 .chosen .pairflag{background:var(--aqua)}
@@ -619,9 +634,12 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .reactChoices{justify-content:center;flex-wrap:wrap;margin-top:10px}
 .reactChoices .pill{font-size:1.05rem;min-height:44px;flex:1 0 auto;box-shadow:0 2px var(--ink)}
 .reactChoices .cardArt{width:29px}
-/* Keep each animation's start time. Removing its name would replay entrances
-   on already visible screens when Visual effects is turned back on. */
-.calm *,.calm *::before,.calm *::after{
+/* .calm covers the interface only. Card transitions, deal entrances and
+   the deck reflection follow the card choice, including inside dialogs.
+   Keep animation names attached so skipped entrances don't start again. */
+.calm *:not(.inhand,.inhand .face,.pile,.pickerSlot,.handFloat,.arrive,.cardMotion),
+.calm *::before,.calm *:not(.backArt)::after,
+.stillCards :is(.inhand,.inhand .face,.pile,.pickerSlot,.handFloat,.arrive){
  animation-duration:0s!important;animation-delay:0s!important;
  animation-iteration-count:1!important;animation-fill-mode:none!important;
  transition:none!important;scroll-behavior:auto!important

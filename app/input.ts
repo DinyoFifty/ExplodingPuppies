@@ -14,7 +14,7 @@ export function showPress(e:PointerEvent){
  if(!e.isPrimary||e.button!==0)return
  const button=(e.target as Element).closest<HTMLElement>('button,summary')
  if(!button||button.matches(':disabled,[aria-disabled=true],.inhand')||
-    button.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    button.closest(button.matches('.pile,.pickerSlot')?'.stillCards':'.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
  // Clip the wave to the button. Never delay a click until it finishes.
  const ripple=button.matches('[data-ripple]')&&button.querySelector('i')
  if(ripple){

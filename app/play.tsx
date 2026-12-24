@@ -234,7 +234,7 @@ function Watching({r,m}:{r:View;m:Prompt}){
  const id=m.kind==='claim'?teamOf(r,r.me)?.activeMember:r.focus
  return <strong role="status">Watching {id&&playerName(r,id)||'your teammate'} decide</strong>
 }
-function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
+function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];cardMotion:boolean}){
  const [minimized,minimize]=useState(false)
  const {order,depth,picked,setOrder,setPos,setPicked,syncing}=useDecisionEdit(r,m,send,busy)
  const pos=Number.isSafeInteger(depth)?Math.min(r.pile,Math.max(0,depth)):0
@@ -273,7 +273,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
   const root=list.current
   const before=positions.current
   const after=positions.current=new Map<Element,number>()
-  if(!root||!sequence||minimized||document.hidden||!root.animate||root.closest('.calm')||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+  if(!cardMotion||!root||!sequence||minimized||document.hidden||!root.animate)return
   for(const row of root.children)after.set(row,(row as HTMLElement).offsetTop)
   const swaps:Animation[]=[]
   for(const [row,top] of after){
@@ -282,7 +282,7 @@ function Decision({r,send,busy,m,hand}:Props&{m:Prompt;hand:number[]}){
     {duration:145,easing:'cubic-bezier(.2,.7,.3,1)'}))
   }
   return ()=>swaps.forEach(a=>a.cancel())
- },[sequence,minimized])
+ },[sequence,minimized,cardMotion])
  const targets=m.kind==='revive'||m.kind==='target'
  if(minimized){
   if(nope)return nope
@@ -889,8 +889,8 @@ const PlayerSeat=memo(function PlayerSeat({dog,seat,ultra}:{dog:number;seat:numb
  const [enter]=useState(!ultra)
  return <span className={enter?'position enter':'position'}><Avatar dog={dog}/><b>{seat}</b></span>
 })
-const DiscardFace=memo(function DiscardFace({card,revive,ultra}:{card:Key;revive:boolean;ultra:boolean}){
- const [enter]=useState(!ultra)
+const DiscardFace=memo(function DiscardFace({card,revive,animate}:{card:Key;revive:boolean;animate:boolean}){
+ const [enter]=useState(animate)
  return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
 })
 
@@ -927,7 +927,7 @@ const PlayerStrip=memo(function PlayerStrip({r,show}:{r:View;show:(v:string)=>vo
   </div>
 })
 
-type TableProps=Props&{away?:string;teamSession?:number;effect:GameAudio['effect'];motion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
+type TableProps=Props&{away?:string;teamSession?:number;effect:GameAudio['effect'];cardMotion?:boolean;uiMotion?:boolean;covered?:boolean;historyReaction?:boolean;show:(v:string)=>void;sorted:boolean;tips:boolean;sort:()=>void}
 type BoardProps=TableProps&SpeedProps&{sound:boolean;toggle:()=>void}
 export function Board({sound,toggle,speedPending,readRoom,...table}:BoardProps){
  const {r,show,send,busy}=table
@@ -958,8 +958,8 @@ function RevealedCards({r}:{r:View}){
  </div>
 }
 // Speed acknowledgements update the HUD without rendering the table again.
-const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips,sort,covered=false,historyReaction=false,motion=true,effect}:TableProps){
- const instant=!motion||covered||r.botTier===3
+const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips,sort,covered=false,historyReaction=false,cardMotion=true,uiMotion=true,effect}:TableProps){
+ const instant=!uiMotion||covered||r.botTier===3
  const pileCount=useCounter(r.pile,instant),discardCount=useCounter(r.discard,instant)
  const turns=useCounter(r.debt,instant||!!r.pending)
  // The turn chip unmounts during a Nope window. Compare with the last
@@ -1003,7 +1003,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const draw=()=>{if(drawReady)void send({action:'draw'})}
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
- const {rack,indices,enabled,dragging,custom,onKey,announcement,reset,displaySorted,sortHand}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,motion,effect,teamSession)
+ const {rack,indices,enabled,dragging,custom,onKey,announcement,reset,displaySorted,sortHand}=useHandOrder(r,sorted,sort,send,busy,covered||!!inspect||tip,cardMotion,effect,teamSession)
  const response=r.pausedWatch??r.prompt
  const reaction=response?.kind==='block'||response?.kind==='watch'||response?.kind==='claim'
  const flags=!sel.length||me.dead?partnerFlags(r):[]
@@ -1035,7 +1035,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,r.revive)).join(', '):'You’re out. A Zombie Defuse can bring you back.'
  const sub=me.cursed?(me.dead?(r.revive?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
  return <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
-  <Flights r={r} paused={!motion||dragging||covered||r.botTier===3&&!!r.prompt}/>
+  {cardMotion&&<Flights r={r} paused={dragging||covered||r.botTier===3&&!!r.prompt}/>}
   <PlayerStrip r={r} show={show}/>
   <div className="turnSlot">
    {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
@@ -1049,7 +1049,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
     <div className="pilecount"><span>Draw pile</span><b>{pileCount}</b></div>
     </div>
     <div className="stack">
-    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} ultra={r.botTier===3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
+    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,r.revive):'Empty')+'. View discard pile'}>{r.top?<DiscardFace key={r.discard+':'+r.top} card={r.top} revive={r.revive} animate={cardMotion&&r.botTier!==3}/>:<div className="empty"><PawPrint/><span>Empty</span></div>}</button>
     <div className="pilecount"><span>Discard</span><b>{discardCount}</b></div>
     </div>
     </div>
@@ -1106,8 +1106,8 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
    </div>}
   </div>
   {inspect&&<CardPreview r={r} send={send} busy={busy} card={inspect} close={()=>setInspect(null)}/>}
-  {decision&&<Decision r={r} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until+(decision.draft?':'+r.step+':'+r.focus+':'+teamSession:'')}/>}
-  {showReaction&&<Decision r={r} send={send} busy={busy} m={response} hand={indices} key={'reaction:'+(response.kind==='watch'?'watch':response.until)}/>}
+  {decision&&<Decision r={r} cardMotion={cardMotion} send={send} busy={busy||reaction} m={decision} hand={indices} key={decision.kind+':'+decision.until+(decision.draft?':'+r.step+':'+r.focus+':'+teamSession:'')}/>}
+  {showReaction&&<Decision r={r} cardMotion={cardMotion} send={send} busy={busy} m={response} hand={indices} key={'reaction:'+(response.kind==='watch'?'watch':response.until)}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. When the top card is visible, risk reflects that card. A face-up Exploding or Imploding Puppy counts as a hazard.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
 })

@@ -1,5 +1,5 @@
 'use client'
-import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {Pending} from './pending'
 import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
@@ -23,6 +23,12 @@ import {SavedRooms} from './saved-rooms'
 import {supportedSchema} from './storage'
 import {acceptSnapshot,validView,boundedView,teamUpdate,diagnostic,handshake,onRoomWake,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
+const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)')
+function watchReducedMotion(update:()=>void){
+ if(!reduced)return()=>{}
+ reduced.addEventListener('change',update)
+ return()=>reduced.removeEventListener('change',update)
+}
 const fastReadMs=1200
 function savedVolume(){
  const raw=read('volume')
@@ -66,6 +72,10 @@ function Game(){
   return ()=>clearTimeout(timer)
  },[serverNotice])
  const [prefs,setPrefs]=useState<Options>(()=>options())
+ const [animations,setAnimations]=useState({cards:true,ui:true})
+ const reduce=useSyncExternalStore(watchReducedMotion,()=>!!reduced&&reduced.matches,()=>false)
+ const cardMotion=prefs.motion&&animations.cards&&!reduce
+ const uiMotion=prefs.motion&&animations.ui&&!reduce
  const preferences=useRef<PreferenceStore|null>(null)
  const [audio]=useState(()=>new GameAudio())
  const [custom,setCustom]=useState(()=>read('customSounds')!=='0')
@@ -460,6 +470,7 @@ function Game(){
     }).catch(()=>{})
     preferences.current=store=new PreferenceStore(profile.playerId,cmd=>request<PreferenceRecord|null>(cmd))
     setPrefs(store.value)
+    setAnimations(store.animations)
     window.addEventListener('online',store.flush)
     window.addEventListener('pagehide',store.flush)
     if(!persistent)setError('Browser storage is off. Enable site data to keep your nickname, rooms and stats.')
@@ -583,6 +594,7 @@ function Game(){
     if(e.key==='ep.customSounds')setCustom(read('customSounds')!=='0')
     if(e.key==='ep.volume'){const level=savedVolume();audio.setVolume(level);setVolume(level)}
     const store=preferences.current
+    if(store&&(e.key==='ep.'+store.animationKeys.cards||e.key==='ep.'+store.animationKeys.ui))setAnimations(store.animations)
     if(store&&e.key==='ep.'+store.key&&e.newValue)setPrefs(store.reload())
     const room=current.current
     if(room&&e.key==='ep.'+leaseKey(room.code)&&lost(room)){supersede();return}
@@ -835,10 +847,10 @@ function Game(){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <CardSet active={needsArt} motion={prefs.motion} match={r?.match} revive={r?.revive} futureArt={table?.futureArt}>
+ return <CardSet active={needsArt} motion={cardMotion} match={r?.match} revive={r?.revive} futureArt={table?.futureArt}>
   {!r&&!resume&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
-  data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(prefs.motion?'':' calm')}>
+  data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')}>
   <Pending.Provider value={blocked?null:sending}><Recovery room={r}>
   {r&&home&&!resume&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
@@ -850,12 +862,17 @@ function Game(){
      <><p>Couldn’t load the table.</p><button className="big gold" onClick={()=>location.reload()}>Reload room</button></>:
      <p>Loading table…</p>}</div>:
     r.spectator?<table.Spectator r={r} home={reset}/>:
-    r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} motion={prefs.motion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
+    r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
   {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>
    {!r&&modal==='settings'&&<SettingsPanel awake={awake} setAwake={on=>{save('awake',on?'1':'0');setAwake(on)}} motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
     setMotion={motion=>remember({...prefs,motion})}
+    animations={animations} setAnimation={(kind,on)=>{
+     const store=preferences.current
+     if(store)save(store.animationKeys[kind],on?'1':'0')
+     setAnimations(previous=>({...previous,[kind]:on}))
+    }}
     setCustom={enabled=>{save('customSounds',enabled?'1':'0');setCustom(enabled)}}/>}
    {modal==='help'&&<Help r={r}/>}
    {modal==='stats'&&<><StatsPanel s={stats} fail={fail}/>{stats&&<button className="big plain reviewButton" onClick={()=>show('review')}>Round stats &amp; feedback</button>}</>}

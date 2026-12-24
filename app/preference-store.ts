@@ -4,9 +4,11 @@ import {read,save,remove} from './identity.ts'
 import {decodeOptions,options,parseOptions,type PreferenceCommand,type PreferenceRecord,type Options} from '../game/preferences.ts'
 
 type Transport=(cmd:PreferenceCommand)=>Promise<PreferenceRecord|null>
+export type AnimationChoices={cards:boolean;ui:boolean}
 type Pending={settings:Options;raw?:string}
 export class PreferenceStore{
  readonly key:string
+ readonly animationKeys:Record<keyof AnimationChoices,string>
  private pendingKey:string
  private id:string
  private request:Transport
@@ -20,6 +22,7 @@ export class PreferenceStore{
   this.id=playerId
   this.request=request
   this.key='preferences.'+playerId
+  this.animationKeys={cards:this.key+'.cards',ui:this.key+'.ui'}
   this.pendingKey='pendingPreferences.'+playerId
   const marker=read(this.pendingKey),raw=read(this.key)
   const local=decodeOptions(raw,marker==='1')
@@ -30,6 +33,10 @@ export class PreferenceStore{
   this.canSeed=!!local&&!marker
   if(local&&marker==='1')this.pending={settings:local,raw}
   else if(marker){remove(this.pendingKey);void telemetry.report('fallback.storage')}
+ }
+ // Local to this guest and browser. Only the master belongs in the synced options.
+ get animations():AnimationChoices{
+  return {cards:read(this.animationKeys.cards)!=='0',ui:read(this.animationKeys.ui)!=='0'}
  }
  // If both reads fail, preserve the existing seat's rules on rejoin.
  get reactions(){return this.loaded?this.value.reactions:undefined}
