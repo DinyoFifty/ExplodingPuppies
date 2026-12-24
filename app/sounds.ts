@@ -32,3 +32,46 @@ export const clips={
  victory:[23365,2125],
 } as const
 export type Sound=keyof typeof clips
+
+// Menu audio stays separate so returning to a match only needs table sounds.
+// Key by the displayed breed, including when a room skips an occupied pup.
+export const menuFile=new URL('./menu-sounds.mp3',import.meta.url).href
+export const menuClips={
+ Corgi:[58,386],
+ Husky:[486,859],
+ 'Golden Retriever':[1387,688],
+ Pug:[2117,617],
+ Samoyed:[2776,615],
+ Dalmatian:[3433,755],
+ Dachshund:[4229,321],
+ Schnauzer:[4592,539],
+ Beagle:[5173,806],
+ 'West Highland Terrier':[6021,359],
+ 'Shiba Inu':[6422,280],
+ 'French Bulldog':[6745,716],
+ revive:[7502,790],
+ implode:[8335,586],
+ streak:[8962,551],
+ good:[9555,766],
+ bark:[10363,589],
+ curse:[10994,733],
+ extraPuppies:[11769,536],
+ reverse2:[12347,699],
+ takeOver:[13088,495],
+ archaeology:[13624,730],
+ flip4:[14397,618],
+ hipBat:[15057,724],
+ plusPlus:[15823,668],
+ twins:[16533,560],
+ all:[17135,597],
+ dice:[17774,706],
+ meter:[18522,377],
+ combos:[18940,388],
+ quick:[19370,501],
+ untimed:[19914,612],
+ full:[20568,503],
+} as const
+export type MenuSound=keyof typeof menuClips
+export function isMenuSound(key:string):key is MenuSound{
+ return Object.hasOwn(menuClips,key)
+}

@@ -86,6 +86,10 @@ function Game(){
   setFail(false)
  },[])
  const [resume,setResume]=useState(false),[waking,setWaking]=useState(false),[mirror,setMirror]=useState(false)
+ const menuVisible=!!home&&!resume&&(!r||r.phase==='lobby')
+ useEffect(()=>{
+  if(menuVisible&&sound&&volume&&custom)void audio.prepareMenu()
+ },[audio,menuVisible,sound,volume,custom])
  const [exhausted,setExhausted]=useState(false)
  const blocked=offline||disconnected||waking||exhausted
  const broadcasts=useRef<BroadcastChannel|null>(null)
@@ -733,7 +737,8 @@ function Game(){
   if(e.defaultPrevented)return
   const target=(e.target as Element).closest('button,summary,input[type=checkbox]')
   if(!target||target.matches(':disabled,[aria-disabled="true"],.sound,.lobbyPrefs,[aria-label="Match preferences"],[data-cue]'))return
-  audio.effect(target.matches('[role=switch],input')?'toggle':'tap')
+  const fallback=target.matches('[role=switch],input')?'toggle':'tap'
+  audio.menuEffect(target.getAttribute('data-menu-sound'),fallback,target.getAttribute('aria-checked')==='true')
  }}
  const unavailable=busy||blocked
  const historyOpen=['history','breakdown','discard'].includes(modal)

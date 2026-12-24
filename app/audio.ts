@@ -1,5 +1,5 @@
 import {debug} from '../game/build.ts'
-import {clips,soundFile,type Sound} from './sounds.ts'
+import {clips,soundFile,isMenuSound,menuClips,menuFile,type MenuSound,type Sound} from './sounds.ts'
 const effects={
  tap:{notes:[560],length:.035,gap:0},
  toggle:{notes:[420,630],length:.045,gap:.036},
@@ -18,8 +18,10 @@ const effects={
 export class GameAudio{
  private ctx?:AudioContext
  private master?:GainNode
- private voices=new Map<AudioScheduledSourceNode,{release:()=>void;gain:AudioParam;start:number;end:number;ending:boolean;sound?:Sound}>()
+ private voices=new Map<AudioScheduledSourceNode,{release:()=>void;gain:AudioParam;start:number;end:number;ending:boolean;sound?:Sound|'menu'}>()
  private custom=true
+ private menu?:AudioBuffer
+ private loadingMenu=false
  private recording?:AudioBuffer
  private loading=false
  private idle:GainNode[]=[]
@@ -133,6 +135,22 @@ export class GameAudio{
    this.recording=await ctx.decodeAudioData(await file.arrayBuffer())
   }catch{debug('AudioContext','table sounds unavailable')}
   finally{this.loading=false}
+ }
+ // Decode before the first arrow tap, without starting a speaker or
+ // borrowing the live AudioContext before a user gesture on iOS.
+ async prepareMenu(){
+  if(!this.active||!this.enabled||!this.volume||!this.custom||this.menu||this.loadingMenu)return
+  if(!this.ctx&&!window.OfflineAudioContext)return
+  this.loadingMenu=true
+  try{
+   const file=await fetch(menuFile)
+   if(!file.ok)throw Error('Menu sounds unavailable')
+   const bytes=await file.arrayBuffer()
+   if(!this.active||!this.custom||!this.enabled||!this.volume)return
+   const decoder=this.ctx??new window.OfflineAudioContext(1,1,44100)
+   this.menu=await decoder.decodeAudioData(bytes)
+  }catch{debug('AudioContext','menu sounds unavailable')}
+  finally{this.loadingMenu=false}
  }
  // Reconnects can restore the same step without producing a new game cue.
  // Reattach the output once, even when WebKit still reports "running".
@@ -287,9 +305,10 @@ export class GameAudio{
    voice.release()
   }
  }
- private stopVoices(fade=false,keepSounds=false){
+ private stopVoices(fade=false,keepSounds=false,menuOnly=false){
   const now=this.ctx?.currentTime??0
   for(const [osc,voice] of this.voices){
+   if(menuOnly&&voice.sound!=='menu')continue
    if(keepSounds&&voice.sound)continue
    if(fade&&voice.ending)continue
    const gain=voice.gain
@@ -341,7 +360,7 @@ export class GameAudio{
   if(name==='lift')this.cooldown.set('swap',now+.06)
   this.chime(cue.notes,false,cue)
  }
- private connect(ctx:AudioContext,node:AudioScheduledSourceNode,start:number,end:number,sound?:Sound){
+ private connect(ctx:AudioContext,node:AudioScheduledSourceNode,start:number,end:number,sound?:Sound|'menu'){
   const gain=this.idle.pop()??ctx.createGain()
   const release=()=>{
    if(!this.voices.delete(node))return
@@ -378,7 +397,29 @@ export class GameAudio{
    start+=sound==='blast'||sound==='implode' ? .58 : sound==='play' ? .07 : .18
   }
  }
- chime(notes:number[],fastBot=false,options?:{length:number;gap:number}|{sounds:Sound[]}){
+ menuEffect(key:string|null,fallback:'tap'|'toggle',off:boolean){
+  if(!key||!isMenuSound(key)||!this.custom)return this.effect(fallback)
+  if(!this.menu){
+   void this.prepareMenu()
+   return this.effect(fallback)
+  }
+  const cue=effects[fallback]
+  this.chime(cue.notes,false,{...cue,menu:key,off})
+ }
+ private playMenu(ctx:AudioContext,buffer:AudioBuffer,key:MenuSound,off:boolean){
+  // Fade out the previous preview when cycling quickly.
+  this.stopVoices(true,false,true)
+  this.makeSpace(1)
+  const [offset,length]=menuClips[key],now=ctx.currentTime
+  const rate=off?1.22:1
+  const source=ctx.createBufferSource()
+  source.buffer=buffer
+  source.playbackRate.value=rate
+  const gain=this.connect(ctx,source,now,now+length/1000/rate,'menu')
+  gain.gain.setValueAtTime(off ? .095 : .14,now)
+  source.start(now,offset/1000,length/1000)
+ }
+ chime(notes:number[],fastBot=false,options?:{length:number;gap:number;menu?:MenuSound;off?:boolean}|{sounds:Sound[]}){
   if(!this.active||!this.enabled||!this.volume||this.hidden||document.hidden||!notes.length)return
   try{
    const ctx=this.ctx
@@ -404,6 +445,7 @@ export class GameAudio{
    }
    this.prune(ctx.currentTime)
    const short=options&&'length' in options?options:undefined
+   if(short?.menu&&this.custom&&this.menu)return this.playMenu(ctx,this.menu,short.menu,!!short.off)
    const sounds=this.custom&&options&&'sounds' in options?options.sounds:undefined
    if(!short){
     const key='cue:'+(sounds?.length?sounds:notes.slice(0,12)).join(',')

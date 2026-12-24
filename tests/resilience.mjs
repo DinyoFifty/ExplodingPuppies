@@ -293,6 +293,68 @@ test('A temporary capture resize preserves room scroll and yields to a new gestu
  await fire('resize')
  assert.equal(board.scrollTop,0)
 })
+test('Menu sounds decode once without autoplay, replace each other and honor classic, mute and volume',async t=>{
+ const gesture=env()
+ const {menuClips,menuFile}=await import('../app/sounds.ts')
+ const {readFileSync}=await import('node:fs')
+ const bytes=readFileSync(new URL(menuFile))
+ assert(bytes.length>0&&bytes.length<300000)
+ let requests=0,tones=0,finish
+ const active=new Set(),starts=[]
+ const fetchFile=globalThis.fetch
+ t.after(()=>{globalThis.fetch=fetchFile})
+ globalThis.fetch=async url=>{
+  if(url!==menuFile)return new Response(null,{status:404})
+  requests++
+  return new Response(bytes)
+ }
+ window.OfflineAudioContext=class{
+  decodeAudioData(){return new Promise(resolve=>{finish=resolve})}
+ }
+ window.AudioContext=class{
+  state='suspended'
+  currentTime=1
+  async resume(){this.state='running'}
+  async close(){this.state='closed'}
+  createGain(){return {connect(){},disconnect(){},gain:{setValueAtTime(){},cancelScheduledValues(){},exponentialRampToValueAtTime(){}}}}
+  createOscillator(){return {connect(){},disconnect(){},frequency:{setValueAtTime(){},exponentialRampToValueAtTime(){}},start(){tones++},stop(){}}}
+  createBufferSource(){
+   return {playbackRate:{value:1},connect(){},disconnect(){active.delete(this)},stop(){active.delete(this)},
+    start(_,time,duration){active.add(this);starts.push([Math.round(time*1000),Math.round(duration*1000),this.playbackRate.value])}}
+  }
+ }
+ const audio=new GameAudio()
+ t.after(audio.mount(true))
+ audio.setCustomSounds(false)
+ await audio.prepareMenu()
+ assert.equal(requests,0)
+ audio.setCustomSounds(true)
+ const loading=audio.prepareMenu()
+ await new Promise(resolve=>setImmediate(resolve))
+ await gesture('pointerdown')
+ audio.menuEffect('Corgi','tap',false)
+ assert.equal(tones,1)
+ finish({duration:21.16})
+ await loading
+ assert.equal(starts.length,0)
+ audio.menuEffect('Husky','tap',false)
+ audio.menuEffect('Beagle','tap',false)
+ audio.menuEffect('revive','toggle',true)
+ assert.deepEqual(starts,[[...menuClips.Husky,1],[...menuClips.Beagle,1],[...menuClips.revive,1.22]])
+ assert.equal(active.size,1)
+ audio.setCustomSounds(false)
+ assert.equal(active.size,0)
+ audio.menuEffect('revive','toggle',false)
+ assert.equal(tones,3)
+ audio.setCustomSounds(true)
+ audio.setVolume(0)
+ audio.menuEffect('twins','toggle',false)
+ audio.setVolume(.5)
+ audio.toggle(false)
+ audio.menuEffect('twins','toggle',false)
+ assert.equal(starts.length,3)
+ assert.equal(requests,1)
+})
 test('Recorded clips share one decode, respect turn boundaries, mute and Ultra, and never replay a late load',async t=>{
  const gesture=env()
  const {clips,soundFile}=await import('../app/sounds.ts')

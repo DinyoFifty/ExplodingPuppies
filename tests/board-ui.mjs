@@ -636,6 +636,25 @@ test('Expansion and More settings switches share save, offline and non-host guar
  }
 })
 
+test('Pup arrows and lobby card switches each select their own menu recording',async()=>{
+ const {Landing}=await tsImport('../app/ui.tsx',import.meta.url)
+ const {menuClips}=await import('../app/sounds.ts')
+ const menu=html=>[...html.matchAll(/data-menu-sound="([^"]+)"/g)].map(m=>m[1])
+ for(const [i] of pups.entries()){
+  const entry=render(Landing,{saved:[],name0:'',dog0:i,initial:''})
+  assert.deepEqual(menu(entry),[pups.at(i-1),pups[(i+1)%pups.length],'dice'])
+ }
+ const r={...table,phase:'lobby',extraPuppies:{enabled:true,excluded:[]}}
+ const keys=menu(render(Lobby,{r}))
+ assert.deepEqual(keys,['revive','implode','streak','good','bark','curse','extraPuppies','all',
+  ...Object.keys(extraCards),'meter','combos','quick','untimed','full'])
+ assert.deepEqual([...keys,...pups,'dice'].sort(),Object.keys(menuClips).sort())
+ let end=0
+ for(const [start,length] of Object.values(menuClips)){
+  assert(start>=end&&length>0)
+  end=start+length
+ }
+})
 test('Extra Puppies includes all seven cards in the guide and enables Twins at three seats including bots',()=>{
  const lobby=(r,busy=false)=>render(Lobby,{r,busy,savingSetup:busy})
  const r={...table,phase:'lobby'}

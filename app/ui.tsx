@@ -169,11 +169,19 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
   }).catch(()=>{if(!ctl.signal.aborted)setAvailability(undefined)})
   return()=>ctl.abort()
  },[join,code])
- function cycle(by:number){
+ function nextPup(by:number){
   for(let n=1;n<pups.length;n++){
    const i=(dog+n*by+pups.length)%pups.length
-   if(!used.includes(i)){setChosen(i);edit({avatarId:i});break}
+   if(!used.includes(i))return i
   }
+  return dog
+ }
+ function cycleButton(by:number){
+  const i=nextPup(by)
+  return <button className="circle" type="button" disabled={full||i===dog} data-menu-sound={pups[i]}
+   onClick={()=>{setChosen(i);edit({avatarId:i})}} aria-label={by<0?'Previous pup':'Next pup'}>
+   {by<0?<ChevronLeft/>:<ChevronRight/>}
+  </button>
  }
  function go(){
   if(watchOnly||busy)return
@@ -199,9 +207,9 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    {!join&&retry&&<button type="button" className="savedRetry" onClick={retry}>Couldn’t load saved rooms. Retry</button>}
    {playing?<div className="recoveryHeading">{heading}</div>:heading}
    {!playing&&<><div className="picker">
-    <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(-1)} aria-label="Previous pup"><ChevronLeft/></button>
+    {cycleButton(-1)}
     <div className="portrait" key={dog} style={css({'--tone':colors[dog]})}><Avatar dog={dog} portrait/></div>
-    <button className="circle" type="button" disabled={full||used.length>=pups.length-1} onClick={()=>cycle(1)} aria-label="Next pup"><ChevronRight/></button>
+    {cycleButton(1)}
    </div>
    <div className="breedName" aria-live="polite">{full?'Room full':pups[dog]}</div>
    {join&&used.length>0&&!full&&<small className="fine">Taken pups are skipped.</small>}
@@ -210,7 +218,7 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    <input id="name" name="nickname" type="text" autoComplete="nickname" maxLength={100} placeholder="Enter your name" ref={nameBox}
     aria-invalid={warn==='name'||undefined} aria-describedby={warn==='name'?'entryWarning':undefined}
     value={name} onChange={e=>rename(limitName(e.target.value))}/>
-   <button className="roll" aria-label="Random nickname" type="button" onClick={()=>rename(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10))}><Dices/></button></div>
+   <button className="roll" data-menu-sound="dice" aria-label="Random nickname" type="button" onClick={()=>rename(devices[Math.floor(Math.random()*devices.length)]+(Math.floor(Math.random()*90)+10))}><Dices/></button></div>
    </>}
    {join&&<><label htmlFor="code">Room code</label><div className="inbox">
     <input id="code" className="codeInput" autoComplete="off" maxLength={24} placeholder="7 characters" ref={codeBox}
@@ -287,6 +295,7 @@ function Switch({name,hint,on,setup,command,children,eligible=true,row}:{name:st
   setup.change(command.action==='extraPuppies'?{...command,v:next?'on':'off',checked:next}:{...command,checked:next})
  }
  return <button className="switch" role="switch" aria-label={name} aria-checked={checked} aria-disabled={disabled}
+  data-menu-sound={command.action==='pack'?command.pack:command.action==='extraPuppies'?command.target??command.action:command.action}
   aria-busy={draft!==undefined?true:undefined} aria-describedby={description} onClick={disabled?undefined:change} disabled={disabled&&(!setup.saving||!eligible)}
   style={row===undefined?undefined:css({'--row':row})}>
  {children}<span><strong>{name}</strong><small id={description}>{hint}</small></span><i aria-hidden="true"/></button>
@@ -323,7 +332,7 @@ function ExtraSetup({r,deck,setup}:{r:View;deck:ReturnType<typeof deckPreview>;s
     <span aria-live="polite">{eligible.filter(row=>row.selected).length} of {eligible.length} selected
      <small>Deck · {deck.size} cards ({change>0?'+':''}{change}{r.quick?' before cut':''})</small>
     </span>
-    <button className="pill" disabled={locked&&!setup.saving} aria-disabled={locked} onClick={locked?undefined:()=>setup.change(bulk)}>{all?'Exclude All':'Include All'}</button>
+    <button className="pill" data-menu-sound="all" disabled={locked&&!setup.saving} aria-disabled={locked} onClick={locked?undefined:()=>setup.change(bulk)}>{all?'Exclude All':'Include All'}</button>
    </div>
    {rows.some(row=>row.preview)&&<small>Twins is a preview. Its selection is saved for later.</small>}
    <div className="extraList" role="region" aria-label="Extra Puppies cards" tabIndex={0}>
