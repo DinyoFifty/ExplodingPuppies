@@ -1351,6 +1351,16 @@ test('A capped attack history keeps all unpaid turns and rejects duplicate card 
  assert.deepEqual([r.log.length,r.cues.length,r.steals.length],[55,8,128])
 })
 
+test('Safari keeps the board scrollable across prompts and both pinned controls in its scrollport',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const css=readFileSync('app/globals.css','utf8')
+ assert.match(css,/main\.play:has\(\.hand\)\s*\{[^}]*overflow-y:\s*auto/)
+ assert.doesNotMatch(css,/main\.play:has\(\.hand\):has\([^{}]*dialog[^{}]*\)\s*\{[^}]*overflow-y:\s*hidden/)
+ assert.match(css,/main\.play:has\(\.hand\)\s*>\s*\.nav\s*\{[^}]*position:\s*sticky/)
+ assert.match(css,/main\.play\s*>\s*\.reactionTray\s*\{[^}]*position:\s*sticky/)
+ assert.match(css,/\.board\s*\+\s*\.reactionTray\s*\{[^}]*overscroll-behavior-y:\s*auto/)
+})
+
 test('Landing and lobby panels start opaque before room data arrives',async()=>{
  const {readFileSync}=await import('node:fs')
  const html=readFileSync('index.html','utf8')

@@ -196,6 +196,9 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
  // Let swipes scroll the page normally. Only claim the touch after a hold.
  rack.addEventListener('touchstart',e=>{
   if(e.touches.length!==1)return cancel()
+  // A browser interruption can lose touchend and reuse the identifier.
+  // This is a fresh press, so release the old drag and its click guard.
+  if(g?.touch){cancel();release?.()}
   start(e.target,e.touches[0],e.touches[0].identifier,true)
  },{passive:true,signal})
  rack.addEventListener('touchmove',e=>{

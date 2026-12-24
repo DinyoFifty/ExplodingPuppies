@@ -434,7 +434,10 @@ test('Reading game history keeps one Nope dock and the original auto-pass deadli
  const covered=render(Board,{r,covered:true,historyReaction:true})
  assert.doesNotMatch(covered,/class="reactionTray"|class="decision"|Resume Play a Nope/)
  const history=render(Modal,{title:'Game history',children:createElement(HistoryPanel,{r}),dock:createElement(ReactionTray,{r})})
- for(const html of [board(r),history]){
+ // The board dock must share the main scrollport, outside the turn banner.
+ const live=board(r)
+ assert.match(live,/<\/section><div class="reactionTray"/)
+ for(const html of [live,history]){
   assert.equal(html.match(/class="reactionTray"/g)?.length,1)
   const dock=html.split('class="reactionTray"')[1]
   assert.match(dock,/0:04/)

@@ -588,13 +588,12 @@ function declaredPlay(r:View){
  const targets=pending.targets??[pending.target,pending.secondTarget].filter((id):id is string=>!!id)
  return playerName(r,pending.who)+(targets.length?' → '+targets.map(id=>playerName(r,id)).join(' + '):'')
 }
-const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boolean}){
+const Reactions=memo(function Reactions({r,docked}:{r:ReceivedView;docked:boolean}){
  const pending=r.pending!
  const declaration=declaredPlay(r)
- const m=!reading&&r.prompt?.kind==='block'?r.prompt:null
  const end=r.prompt?.passAt||pending.until
  const blocked=pending.n%2===1
- return <div className={'reactionBar '+(m?'respond':'')}>
+ return <div className={'reactionBar '+(docked?'respond':'')}>
    <div className="row">
     <div className="playedCards">{pending.cards.map((k,i)=><CardArt key={i} k={k}/>)}
      {pending.n>0&&<span aria-hidden="true" className="nopeStamp" data-blocked={blocked}>Blocked</span>}
@@ -605,7 +604,6 @@ const Reactions=memo(function Reactions({r,send,busy,reading}:Props&{reading:boo
     </div>
     <Clock r={r} until={end}/>
    </div>
-   {m&&<ReactionTray r={r} send={send} busy={busy}/>}
    <Timebar key={end} end={deadline(r,end)}/>
  </div>
 })
@@ -1069,6 +1067,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  if(!reaction&&(suspended?.kind!==choice?.kind||suspended?.until!==choice?.until))hold(choice)
  const decision=choice??(reaction?suspended:null)
  const showReaction=reaction&&(!!decision||!inspect&&!historyReaction&&(covered||tip||response.kind==='watch'||response.kind==='claim'))
+ const docked=!!r.pending&&r.prompt?.kind==='block'&&!inspect&&!showReaction&&!historyReaction
  const claim=active.claim
  const transfer=claim&&!r.waiting?(claim.remaining&&(claim.remaining>2||current)&&claim.remaining>1?claim.remaining+' draws → '+receiver(r,claim.by):
    (mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(r,claim.by)+', even if it explodes.'):''
@@ -1076,11 +1075,11 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const deadCards=Array.from(new Set(tiles.filter(t=>t.available).map(t=>t.k)))
  const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,zombieFaces(r))).join(', '):r.revivalsOver?'You’re out for this round.':'You’re out. A Zombie Defuse can bring you back.'
  const sub=me.cursed?(me.dead?(zombieFaces(r)?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
- return <section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
+ return <><section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
   {cardMotion&&<Flights r={r} paused={dragging||covered||r.botTier===3&&!!r.prompt}/>}
   <PlayerStrip r={r} show={show} instant={instant}/>
   <div className="turnSlot">
-   {r.pending?<Reactions r={r} send={send} busy={busy} reading={!!inspect||!!showReaction||historyReaction}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
+   {r.pending?<Reactions r={r} docked={docked}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
     <div className="chips"><span><Direction ref={arrow} size={16} aria-label={r.direction===1?'Clockwise':'Counterclockwise'}/> {turns} turn{r.debt===1?'':'s'} left</span>{!r.waiting&&!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>
    </div>}
   </div>
@@ -1152,6 +1151,8 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
   {showReaction&&<Decision r={r} cardMotion={cardMotion} send={send} busy={busy} m={response} hand={indices} key={'reaction:'+(response.kind==='watch'?'watch':response.until)}/>}
   {tip&&<Modal title="Draw risk" close={()=>setTip(false)}><p>The estimate divides dangerous cards by cards left in the pile. A range protects the identity of anyone hiding an Exploding Puppy. When the top card is visible, risk reflects that card. A face-up Exploding or Imploding Puppy counts as a hazard.</p><p>Peeks and secret placements can give you better information than this estimate.</p></Modal>}
  </section>
+ {docked&&<ReactionTray r={r} send={send} busy={busy}/>}
+ </>
 })
 
 export function Spectator({r,home}:{r:ReceivedView;home:()=>void}){

@@ -1013,15 +1013,24 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   html:has(main.play .hand){--menu-top:0px;scroll-padding-bottom:0}
   body:has(main.play .hand){position:relative;min-height:calc(100lvh + var(--toolbar))}
   main.play:has(.hand){
-   position:static;height:calc(100dvh + var(--toolbar));padding-bottom:var(--toolbar);
+   position:static;height:calc(100dvh + var(--toolbar));padding-block:0 var(--toolbar);
    overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
+  /* Fixed controls route swipes to the locked outer canvas. Keep both
+     bars pinned inside the board's scroller, including during turn changes. */
+  main.play:has(.hand)>.nav{
+   position:sticky;inset-inline:auto;margin-inline:0;flex:none;width:calc(100vw - 2 * var(--hud-inset))
+  }
   main.play .board{position:relative}
+  main.play .board:has(+.reactionTray){padding-bottom:10px}
+  main.play>.reactionTray{
+   position:sticky;inset-inline:auto;flex:none;margin:auto 0 calc(10px + var(--safe-bottom));
+   width:min(580px,100vw - 24px - var(--safe-left) - var(--safe-right))
+  }
   main.play :is(.reactionTray,.modal){-webkit-overflow-scrolling:touch}
-  /* Match the extra canvas under Safari's controls. Keep the panel itself
-     centered in the visible viewport and freeze only the covered board. */
-  main.play:has(.hand):has(dialog.shade[open]){overflow-y:hidden}
+  /* The native dialog makes the board inert and contains touch input.
+     Keep Safari's scrollport alive as prompts open, switch and close. */
   main.play:has(.hand) dialog.shade:not([data-fitted]){
    height:calc(100dvh + var(--toolbar));padding-bottom:calc(var(--sheet-bottom) + var(--toolbar))
   }
@@ -1369,11 +1378,12 @@ dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:var(
 .reactionTray .pill,dialog.shade[data-table-sheet] :is(.option,.circle,.pill,.chooseTarget):not([aria-busy=true]){color:var(--ink)}
 dialog.shade[data-table-sheet] .modal :focus-visible{outline-color:var(--gold)}
 dialog.shade[data-table-sheet] .clock:not(.urgent){background:#061b2d;color:var(--paper)}
-.board:has(.reactionTray),.board[data-history-reaction]{
+.board+.reactionTray{overscroll-behavior-y:auto}
+.board:has(+.reactionTray),.board:has(dialog .reactionTray),.board[data-history-reaction]{
  --tray-space:max(0px,calc(var(--tray-height,min(270px,50dvh)) + 20px + var(--safe-bottom) - var(--hand-clearance,0px)));
  padding-bottom:var(--tray-space)
 }
-.board[data-dragging] .reactionTray{pointer-events:none}
+.board[data-dragging]+.reactionTray{pointer-events:none}
 .stealNotice>div.instant{animation:none}
 .board[data-dragging] .flights{visibility:hidden}
 .board .draw{height:56px;margin:10px 0 0;line-height:1.05}

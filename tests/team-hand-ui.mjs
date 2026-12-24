@@ -144,6 +144,27 @@ function dragHarness(t){
  return {Tile,win,render,get reads(){return reads},get scrolled(){return scrolled},get frame(){return frame},reset(){reads=scrolled=0}}
 }
 
+test('A new swipe releases a held card even if the previous touchend was lost',t=>{
+ const {Tile,win}=dragHarness(t)
+ const rack=new Tile(),other=new Tile()
+ rack.querySelectorAll=()=>[rack,other]
+ let hold
+ win.setTimeout=fn=>{hold=fn;return 1}
+ const drag=bindHandDrag(rack,()=>assert.fail('Interrupted drag committed'),()=>{},()=>{})
+ const touch=(type,y)=>rack.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),{
+  touches:[{identifier:0,clientX:40,clientY:y}]
+ }))
+ try{
+  touch('touchstart',140)
+  hold()
+  assert.equal(touch('touchmove',125),false)
+  touch('touchstart',140)
+  assert.equal(touch('touchmove',90),true)
+  assert.equal(rack.dataset.arranging,undefined)
+  assert(!rack.classes.has('handFloat'))
+ }finally{drag.dispose()}
+})
+
 test('A held card sleeps while stationary and scrolls the same distance across refresh rates',t=>{
  const harness=dragHarness(t)
  const {Tile,win,render}=harness
