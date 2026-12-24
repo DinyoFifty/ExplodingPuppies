@@ -212,6 +212,18 @@ function finish(r:Room,winner?:Seat){
  log(r,winners&&winners.length>1?winners.map(p=>p.name).join(' + ')+' won together!':
   winner?winner.name+' is the last pup standing!':'No cards left to draw. The round ends in a tie.')
 }
+// Use only the publicly announced cause and table events, never hand contents.
+function lastWords(r:Room,p:Seat,k:Key){
+ if(participants(r,p).length>1)return 'One blast. A whole litter.'
+ if(k==='up')return 'It was face up. There were witnesses.'
+ if(k==='bark')return 'The neighbors were right about the noise.'
+ if(k==='devil')return 'Should’ve read the fine print.'
+ if(p.deaths>1)return 'The second chance came with an expiration date.'
+ if(p.saves>1)return p.saves+' saves. Still one short.'
+ if(r.turn===1)return 'Didn’t even get the leash off.'
+ return ['The deck won this argument.','One sniff too many.','Left a very small crater.',
+  'The mail carrier has an alibi.','Asked for one last shuffle.','So close to walkies.'][(r.turn+p.dog+r.round)%6]
+}
 function kill(r:Room,p:Seat,k:Key){
  const balanced=twinsEnabled&&(r.deckVersion??0)>=13&&hazardBalance(r,0,k)
  // Expire queued claims before promoting the next surviving claimant.
@@ -232,7 +244,8 @@ function kill(r:Room,p:Seat,k:Key){
  for(const member of participants(r,p))member.deaths++
  p.dead=true;p.cause=k;p.outTurn=r.turn
  cue(r,'pile',individual(p).id,'out',k)
- log(r,p.name+(k==='up'?' imploded!':k==='bark'?' was knocked out by the Barking Puppies!':' exploded!'),k)
+ const epitaph=lastWords(r,p,k)
+ log(r,participants(r,p).map(q=>q.name).join(' + ')+(k==='up'?' imploded!':k==='bark'?' fell to the Barking Puppies!':' exploded!')+' '+epitaph,k)
  // A cursed target can die to a hidden bomb during a Bark save. Only a
  // death caused by the pair itself reserves it for a later revival.
  const interruptedBark=r.queue.some(j=>j.type==='danger'&&j.who===p.id&&j.k==='bark')

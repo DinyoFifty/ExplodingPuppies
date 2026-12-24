@@ -140,3 +140,14 @@ test('Only a host may apply a complete preset to a current lobby in one move',as
  assert(!r.choices.includes('twins'))
  assert.throws(()=>use('P0',preset,r.step))
 })
+
+test('Elimination lines are public and independent of the eliminated hand',()=>{
+ const {p,r,act,s}=table()
+ p[0].hand=hand('nope','see')
+ r.deck=['up','dog4']
+ act(0,'draw')
+ const line=s(1).log.find(e=>e.key==='up').text
+ assert.match(line,/Ally imploded! It was face up/)
+ assert.equal(view(r,null,t).log.find(e=>e.key==='up').text,line)
+ assert.doesNotMatch(line,/Nope|Future/)
+})

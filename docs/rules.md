@@ -128,6 +128,8 @@ The matching dog names are Pup-Kin, Franken Dog, Electro Dog and Vampire Dog. Th
 
 Run `npm run simulate -- --curse` for 704 additional simulations with the switch on.
 
+Each elimination gets a short epitaph in the public game history. These use public events, even when eliminated players keep their cards.
+
 ## Round reports
 
 Open Round stats & feedback after a game or from My stats. Each player can save, change or remove one card rating per completed round. Other participants see the totals without player names. Your held and played cards stay private. The Trends tab separates solo play from games with at least two human seats. Filter by player count and Zombie mode.
