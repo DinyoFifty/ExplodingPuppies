@@ -4,7 +4,7 @@ import {game,opponents,checkRecovery} from './team-fixture.mjs'
 
 const {apply,Invalid,view}=await import('../game/engine.ts')
 const {accessFor,entityFor,setTeamAvailability}=await import('../game/entities.ts')
-const {connected,ownsLease,playerView,presence,serializeRoom,snapshot,touch,updateHost}=await import('../game/lifecycle.ts')
+const {connected,ownsLease,playerView,presence,serializeRoom,snapshot,validateGameState,touch,updateHost}=await import('../game/lifecycle.ts')
 const {inventory}=await import('../game/integrity.ts')
 const {tableCounts}=await import('../game/model.ts')
 
@@ -23,7 +23,7 @@ test('A saved version 13 deal keeps its inventory and guide until the next round
  const {r,take}=game(10)
  const next=inventory(r)
  // Rebuild the previous ten-seat supply and put nine lethal draws first.
- r.deckVersion=13
+ r.deckVersion=13;delete r.supply
  r.deck.push('reverse2','reverse2','flip4','flip4','hipBat','archaeology',
   'attack','attack','attack','see','see','see')
  r.deck.unshift(...Array.from({length:9},()=>take('boom')))
@@ -271,4 +271,62 @@ test('Final placement belongs to the two entities. The lobby retains profiles an
  assert.equal(next.teams,undefined)
  assert.equal(entityFor(next,next.players[8]),next.players[8])
  assert.deepEqual(profile(next),users)
+})
+
+test('The dealt supply includes pending hazards, excludes references and survives deterministic validation',t=>{
+ const events=[]
+ t.mock.method(console,'error',line=>events.push(JSON.parse(line)))
+ const {r,id,give,take,play}=game(4,true,false,true)
+ give(0,'favor','dog4')
+ give(1,'nope','dog5')
+ give(2,'twins')
+ r.players[0].hand[1].mark=true
+ play(0,[0],id(1))
+ const j=r.queue[0]
+ assert.equal(j.type,'block')
+ assert.deepEqual(j.eligible,[id(1)])
+ const stable=structuredClone(r)
+ validateGameState(r)
+ validateGameState(r)
+ assert.deepEqual(r,stable)
+ // The spent Favor already lives in the discard. Only a physical bomb
+ // leaves the pile when a second decision suspends the original window.
+ const hazard=take('boom')
+ r.queue.unshift({type:'danger',who:id(3),k:hazard})
+ validateGameState(r)
+ r.queue[0].type='insert'
+ const checkpoint=serializeRoom(r)
+ assert.deepEqual(events,[])
+ for(const [reason,damage] of [
+  ['inventory',s=>s.queue.shift()],
+  ['inventory',s=>s.discard.push('favor')],
+  ['inventory',s=>s.players[1].hand.pop()],
+  ['inventory',s=>s.deck.push('dog5')],
+  ['inventory',s=>s.stash=['dog5']],
+  ['hand_id',s=>s.players[0].hand[0].id=s.players[1].hand[0].id],
+  ['ownership',s=>s.players[2].hand.pop()],
+  ['ownership',s=>s.deck.push('devil')],
+  ['ownership',s=>s.queue[0].who='unknown'],
+  ['ownership',s=>s.queue[1].pass=['unknown']],
+  ['status',s=>s.players[0].hand[0].mark='marked'],
+  ['status',s=>s.players[1].curseUntilDraw=true],
+  ['status',s=>s.players[1].dead=1],
+  ['phase',s=>s.players[0].dead=true],
+  ['attack',s=>s.debt=-1],
+  ['reaction',s=>s.queue[1].eligible.push(id(1))],
+  ['reaction',s=>s.queue[1].pass=[id(1),id(1)]],
+  ['reaction',s=>s.queue[1].auto={[id(1)]:j.until+1}],
+  ['reaction',s=>s.queue[1].windowId=s.step+1],
+  ['snapshot',s=>s.exposed=[s.deck.length]]
+ ]){
+  const bad=structuredClone(r)
+  damage(bad)
+  assert.throws(()=>serializeRoom(bad),Error,String(damage))
+  assert.deepEqual(events.pop(),{event:'game.invariant',reason},String(damage))
+  const restored=snapshot({code:r.code,data:JSON.stringify(bad),checkpoint})
+  assert(restored.recovered)
+  assert.deepEqual(restored.room,JSON.parse(checkpoint))
+  assert.deepEqual(events.pop(),{event:'game.invariant',reason})
+ }
+ assert.deepEqual(events,[])
 })

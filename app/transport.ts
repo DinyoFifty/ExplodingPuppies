@@ -165,7 +165,7 @@ const card=(k:unknown)=>typeof k==='string'&&Object.hasOwn(cards,k)
 function validHand(hand:View['hand']){
  const ids=new Set<string>()
  for(const item of hand){
-  if(!item||!card(item.k))return false
+  if(!item||!card(item.k)||item.mark!==undefined&&typeof item.mark!=='boolean')return false
   if(item.id==null)continue
   if(typeof item.id!=='string'||!item.id||ids.has(item.id))return false
   ids.add(item.id)
@@ -231,7 +231,7 @@ function validTeamViews(v:View){
 export function validView(v:View){
  if(!supportedSchema(v)||typeof v.code!=='string'||!validRoomCode(v.code)||!['play','lobby','end'].includes(v.phase)||
     v.resumeToken!=null&&!validPlayerId(v.resumeToken)||
-    v.spectator&&(v.me!==''||v.resumeToken!=null||v.leaseEpoch!=null||v.hand?.length!==0||v.prompt!=null)||
+    v.spectator&&(v.me!==''||v.resumeToken!=null||v.leaseEpoch!=null||v.hand?.length!==0||v.prompt!=null||v.layout!=null||v.choices?.length||v.queuedShuffle||v.steals?.length)||
     ![v.match,v.me,v.host,v.first,v.active,v.focus,v.winner,v.waiting,v.risk].every(s=>typeof s==='string')||
     v.spectator!=null&&typeof v.spectator!=='boolean'||
     ![1,-1].includes(v.direction)||!count(v.reaction)||
@@ -249,7 +249,10 @@ export function validView(v:View){
      [p.count,p.draws,p.wins,p.saves,p.played].every(count)&&Array.isArray(p.marks)&&p.marks.every(card))||
     new Set(rows.map(p=>p.id)).size!==rows.length||
     !v.spectator&&!rows.some(p=>p.id===v.me)||
-    v.phase==='play'&&!rows.some(p=>p.id===v.active))return false
+    !rows.some(p=>p.id===v.host&&!p.bot)||
+    v.phase==='play'&&(!v.debt||!rows.some(p=>p.id===v.active&&!p.dead)))return false
+ const me=rows.find(p=>p.id===v.me)
+ if(me?.cursed&&(v.hand?.length||v.layout!=null||me.marks.length||me.god||v.choices?.length||v.queuedShuffle))return false
  if(v.turnSeats!==undefined&&(!Array.isArray(v.turnSeats)||!v.turnSeats.length||
     !v.turnSeats.every(i=>count(i)&&i<rows.length)||new Set(v.turnSeats).size!==v.turnSeats.length||
     v.phase==='play'&&!v.turnSeats.some(i=>rows[i].id===v.active)))return false
@@ -263,6 +266,8 @@ export function validView(v:View){
     !v.packs.every(k=>packList.includes(k))||new Set(v.packs).size!==v.packs.length||!validExtras(v.extraPuppies)||
     ![v.revive,v.meter,v.combos,v.quick,v.full,v.curse??false,v.untimed??false].every(b=>typeof b==='boolean')||
     !validHand(v.hand)||
+    me&&!me.cursed&&(me.count!==v.hand.length||me.god!==v.hand.some(c=>c.k==='god')||
+      me.marks.join()!==v.hand.filter(c=>c.mark).map(c=>c.k).join())||
     v.legal.length!==v.hand.length||!v.legal.every(flag=>typeof flag==='boolean')||
     v.layout!=null&&(!Array.isArray(v.layout)||!v.layout.every(id=>typeof id==='string'))||
     v.layoutVersion!==undefined&&(v.spectator||!v.turnSeats||!count(v.layoutVersion)||!exactLayout(v.hand,v.layout))||
@@ -279,7 +284,7 @@ export function validView(v:View){
  if(watch!==undefined&&(v.spectator||watch?.kind!=='watch'||!v.pending||watch.until!==v.pending.until||
     v.prompt&&v.prompt.kind!=='block'||!['watch','clone'].includes(v.pending.cards?.[0])))return false
  for(const m of [v.prompt,watch])if(m&&(typeof m.kind!=='string'||typeof m.title!=='string'||typeof m.desc!=='string'||
-    m.select!=null&&![1,2,3,4].includes(m.select)||!count(m.until)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
+    m.select!=null&&![1,2,3,4].includes(m.select)||!count(m.until)||m.windowId!=null&&(!count(m.windowId)||m.windowId>v.step)||m.passAt!=null&&!count(m.passAt)||!Array.isArray(m.options)||
     !m.options.every(o=>o&&(o.quantity==null||count(o.quantity)&&o.quantity>0)&&typeof o.v==='string'&&typeof o.label==='string'&&(o.card==null||card(o.card))&&(o.dog==null||validAvatar(o.dog)))||
     m.cards!=null&&(!Array.isArray(m.cards)||!m.cards.every(card))||
     m.readOnly!==undefined&&(m.readOnly!==true||!v.turnSeats||v.me===v.focus)||
@@ -300,6 +305,15 @@ export function validView(v:View){
  return !v.pending||typeof v.pending.name==='string'&&count(v.pending.until)&&count(v.pending.n)&&Array.isArray(v.pending.cards)&&v.pending.cards.every(card)
 }
 
+// A claim restores a seat without advancing the table. Poll once before
+// enabling controls if an old choice is already past its server deadline.
+export function expiredOnReturn(v:View){
+ if(v.spectator||v.pausedAt!=null||v.phase!=='play')return false
+ const m=v.prompt
+ return v.reactionUntil!=null&&v.now>=v.reactionUntil||!!m&&(
+  m.passAt!=null&&v.now>=m.passAt||(!v.untimed||['block','watch','claim'].includes(m.kind))&&v.now>=m.until)
+}
+
 // Versions are durable per room, independent of decision steps, turns and
 // client clocks. Only a deliberate claim may change the active seat lease.
 export function acceptSnapshot(prev:View|null,next:View,claim=false){
@@ -309,12 +323,24 @@ export function acceptSnapshot(prev:View|null,next:View,claim=false){
     next.me!==prev.me||!!next.spectator!==!!prev.spectator)return false
  if(next.leaseEpoch!==prev.leaseEpoch&&
     (!claim||(next.leaseEpoch??0)<=(prev.leaseEpoch??0)||next.version===prev.version))return false
- if(next.version===prev.version&&(next.step!==prev.step||next.botTier!==prev.botTier))return false
+ if(next.version===prev.version){
+  if(next.step!==prev.step||next.botTier!==prev.botTier||next.queuedShuffle!==prev.queuedShuffle||
+     next.layoutVersion!==prev.layoutVersion)return false
+  for(const key of ['hand','layout','teams','chain','pending'] as const)
+   if(JSON.stringify(next[key])!==JSON.stringify(prev[key]))return false
+  if(JSON.stringify(next.prompt)!==JSON.stringify(prev.prompt))return false
+  if(next.players?.some((p,i)=>{
+   const q=prev.players?.[i]
+   return !q||p.id!==q.id||p.dead!==q.dead||p.cursed!==q.cursed||p.count!==q.count||p.god!==q.god||
+    p.marks?.join()!==q.marks?.join()
+  }))return false
+ }
  // A heartbeat, speed change or new lease can advance the version alone.
  // The deal and setup can change only on a new decision step, in either direction.
  if(next.step===prev.step){
-  if(next.players?.length!==prev.players?.length||next.packs?.join()!==prev.packs?.join())return false
-  for(const key of ['phase','match','round','pile','discard','revive','curse','meter','combos','full','quick','untimed','deckVersion'] as const)
+  if(next.players?.length!==prev.players?.length||next.packs?.join()!==prev.packs?.join()||
+     JSON.stringify(next.extraPuppies)!==JSON.stringify(prev.extraPuppies))return false
+  for(const key of ['phase','match','round','host','first','active','focus','turn','direction','attacked','debt','reaction','reactionUntil','pausedAt','pile','discard','revive','curse','meter','combos','full','quick','untimed','deckVersion'] as const)
    if(next[key]!==prev[key])return false
  }
  return true

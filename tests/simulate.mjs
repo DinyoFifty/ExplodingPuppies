@@ -2,9 +2,10 @@ import {createRoom,apply,tick,view} from '../game/engine.ts'
 import {inventory,assertInventory,checkHandIds} from '../game/integrity.ts'
 import {entities} from '../game/entities.ts'
 import {hazardBalance} from '../game/twins.ts'
-import {snapshot} from '../game/lifecycle.ts'
+import {snapshot,validateGameState} from '../game/lifecycle.ts'
 import {counts,packList} from '../game/model.ts'
 import assert from 'node:assert/strict'
+import {seeded} from './simulation-tools.mjs'
 function sum(v){return Object.values(v).reduce((x,y)=>x+y,0)}
 for(let n=2;n<=10;n++){
  const c=counts(packList,n)
@@ -14,10 +15,20 @@ for(let n=2;n<=10;n++){
 const extras=process.argv.includes('--extras')
 const curse=process.argv.includes('--curse')
 const checkSaves=process.argv.includes('--snapshots')
+const option=(name,fallback)=>process.argv.includes(name)?Number(process.argv[process.argv.indexOf(name)+1]):fallback
+const first=option('--seed',0),limit=option('--games',704)
+assert(Number.isSafeInteger(first)&&first>=0&&Number.isSafeInteger(limit)&&limit>0&&first+limit<=0xffffffff)
 let moves=0,rounds=0,teamGames=0,multipleTeams=0
-for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);config++){
- const r=createRoom('SHHHHHH','secret',{name:'Test',dog:0},0)
- const act=(action,more={})=>apply(r,'secret',{action,...more},0)
+const matrix=[]
+for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);config++)matrix.push({n,z,config})
+for(let seed=first;seed<first+limit;seed++)await seeded(seed,()=>{
+ const {n,z,config}=matrix[seed%matrix.length]
+ let r=createRoom('SHHHHHH','secret',{name:'Test',dog:0},0)
+ validateGameState(r)
+ const act=(action,more={})=>{
+  apply(r,'secret',{action,...more},0)
+  validateGameState(r)
+ }
  for(let j=1;j<n;j++)act('bot')
  for(let i=1;i<packList.length;i++)if(config&(1<<i-1))act('pack',{pack:packList[i]})
  if(!z)act('revive')
@@ -38,10 +49,10 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
  assert(!JSON.stringify(v).includes('secret"'))
  assert(!v.deck&&!v.players.some(q=>q.hand))
  r.players[0].bot=true
- let i=0
+ let i=0,now=0
  try{
  for(;r.phase==='play'&&i<1500;i++){
-   const now=r.time+2500
+   now+=2500
    tick(r,now)
    checkHandIds(r,true)
    assertInventory(r,baseline)
@@ -53,16 +64,18 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
      assert(team.hand.filter(c=>c.k==='twins').every(c=>c.id&&(!team.layout.length||team.layout.includes(c.id))))
    }
    if(r.attacked)assert.equal(r.chain.reduce((n,l)=>n+l.remaining,0),r.debt)
-   if(checkSaves){
-     // The simulation drives the host with AI. A real room always has a
-     // human host. Keep the simulated table untouched while checking saves.
-     const players=[{...r.players[0],bot:false},...r.players.slice(1)]
-     const data=JSON.stringify({...r,players})
+   // Drive the host with AI but validate the same human host a room stores.
+   const candidate={...r,players:[{...r.players[0],bot:false},...r.players.slice(1)]}
+   if(!checkSaves)validateGameState(candidate)
+   else{
+     const data=JSON.stringify(candidate)
      const {room}=snapshot({code:r.code,data})
      assert(room,'A valid match could not be restored')
      assert.equal(room.step,r.step)
      assert.equal(room.palette,r.palette)
-     if(r.teams)assert.deepEqual(room.teams,JSON.parse(data).teams)
+     assert.equal(JSON.stringify(room),data,'Snapshot changed the game')
+     r=room
+     r.players[0].bot=true
    }
    assert(seats.some(p=>!p.dead))
    if(r.phase==='play')assert(seats.some(p=>!p.dead&&p.id===r.active))
@@ -97,8 +110,8 @@ for(let z=0;z<2;z++)for(let n=2;n<=10;n++)for(let config=0;config<(n<=3?64:32);c
  assert.deepEqual(entities(r).filter(q=>!q.dead).map(q=>q.id),[r.winner])
  if(r.teams?.length)teamGames++
  if(r.teams?.length>1)multipleTeams++
- }catch(e){console.error({n,z,config,i,extras,curse,turn:r.turn,teams:r.teams?.map(t=>t.members.length),pending:r.queue.map(j=>j.type)});throw e}
+ }catch(e){console.error({seed,n,z,config,i,extras,curse,turn:r.turn,teams:r.teams?.map(t=>t.members.length),pending:r.queue.map(j=>j.type)});throw e}
  rounds++;moves+=i
-}
+})
 console.log(rounds,'finished games',moves,'updates')
 if(extras)console.log(teamGames,'games with Twins teams,',multipleTeams,'with multiple teams')

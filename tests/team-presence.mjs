@@ -38,7 +38,7 @@ function table(t,{ordering=false,merging=false,bot=false,queued=false,reaction=f
   play(1)
  }
  r.attacked=true
- r.debt=3
+ r.debt=3;r.chain=[{to:r.active,added:3,remaining:3}]
  let now=r.time
  if(bot){r.players[2].bot=true;r.botTier=3;r.host=id(1)}
  if(queued)r.shuffles=[{who:r.active,controller:id(2),cardId:r.teams[0].hand.find(c=>c.k==='now').id,kind:'now'}]

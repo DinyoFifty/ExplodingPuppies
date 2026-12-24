@@ -1,7 +1,7 @@
 import {DurableObject} from 'cloudflare:workers'
 import {tag} from '../scripts/worker-tag.js'
 import {check,roomCode} from '../game/engine.ts'
-import {normalizeCode,validRoomCode,presenceGraceMs,type View,type SavedRoom} from '../game/model.ts'
+import {normalizeCode,validRoomCode,type View,type SavedRoom} from '../game/model.ts'
 import {savedRoom} from '../game/profile.ts'
 import {commandBytes,readCommand} from '../game/protocol.ts'
 import {permitted,slowDown} from '../game/limits.ts'
@@ -9,11 +9,16 @@ import {expiresAt,directorySeats,type Row} from '../game/lifecycle.ts'
 import {dispatch,failure,identity,layoutSlots,readPreferences,type Input,type RoomSync} from '../game/service.ts'
 import {allowedOrigin,gameResponse} from './origin.ts'
 import {eraseAccount,eraseSeat,retired} from './erasure.ts'
+import {RoomTrace} from '../game/diagnostics.ts'
+import {clearEvents,EventRing} from './diagnostics.ts'
+import {RoomMetrics} from './metrics.ts'
 import {ObjectDatabase} from './sqlite.ts'
 import {deliver,enabled,invariant,notice,receive,record,type TelemetryEnv} from './telemetry.ts'
 import type {Report,ServerEvent} from '../game/telemetry.ts'
 
 type Env=TelemetryEnv&{
+ ROOM_DIAGNOSTICS?:string
+ ROOM_METRICS?:string
  ROOMS:DurableObjectNamespace<GameRoom>
  DIRECTORY:DurableObjectNamespace<PlayerDirectory>
 }
@@ -79,7 +84,9 @@ export class PlayerDirectory extends DurableObject<Env>{
     warn(this.env,this.ctx,'worker.summary')
     continue
    }
-   rooms.push({...seat,expiresAt:row.expires,sleeping:seat.sleeping||now-row.touched>=presenceGraceMs})
+   // Identical seat summaries can be cached for a minute. Only the room
+   // knows when the last human stopped sending heartbeats.
+   rooms.push({...seat,expiresAt:row.expires})
   }
   return json({rooms,now,invites:[]})
  }
@@ -129,6 +136,8 @@ export class PlayerDirectory extends DurableObject<Env>{
 
 export class GameRoom extends DurableObject<Env>{
  private store?:ObjectDatabase
+ private readonly events?:EventRing
+ private readonly metrics?:RoomMetrics
  private tail:Promise<void>=Promise.resolve()
  private lastPublished=''
  private lastSync=0
@@ -136,19 +145,27 @@ export class GameRoom extends DurableObject<Env>{
  // No push is required for correctness. A missed frame falls back to a poll.
  private readonly teamSync:RoomSync={publish:(sync,readers)=>{
   const frame=JSON.stringify({protocol:gameProtocol,build:tag,sync})
-  for(const ws of this.ctx.getWebSockets()){
+  const sockets=this.ctx.getWebSockets()
+  let recipients=0
+  for(const ws of sockets){
    if(ws.readyState!==1)continue
    try{
     const state=ws.deserializeAttachment() as Connection|null
     const bound=state?.binding
     if(state?.build!==tag||!bound?.sync||bound.watch)continue
     const peer=readers.get(bound.guest)
-    if(peer&&peer.tab===bound.tab&&peer.epoch===bound.epoch)ws.send(frame)
+    if(peer&&peer.tab===bound.tab&&peer.epoch===bound.epoch){ws.send(frame);recipients++}
    }catch{warn(this.env,this.ctx,'worker.attachment')}
   }
+  if(recipients)this.metrics?.frame(frame,recipients)
+  this.metrics?.sockets(sockets)
  }}
  constructor(ctx:DurableObjectState,env:Env){
   super(ctx,env)
+  if(enabled(env)){
+   if(env.ROOM_DIAGNOSTICS==='1')this.events=new EventRing()
+   if(env.ROOM_METRICS==='1')this.metrics=new RoomMetrics()
+  }
   ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'))
  }
  // Serialize the HTTP, socket and alarm paths, including the directory ack.
@@ -201,6 +218,7 @@ export class GameRoom extends DurableObject<Env>{
   if(!await this.flush(code,undefined))return
   await this.ctx.storage.deleteAlarm()
   await this.ctx.storage.deleteAll()
+  this.events?.reset()
   this.store=undefined
   this.lastPublished=''
   delete this.teamSync.privateTail
@@ -217,7 +235,12 @@ export class GameRoom extends DurableObject<Env>{
    }
    // A heartbeat may have extended the deadline since this alarm was set.
    await this.ctx.storage.setAlarm(row.expires_at)
-   await this.flush(code,row)
+   const flushed=await this.flush(code,row)
+   if(this.events){
+    const trace=new RoomTrace('alarm','system')
+    if(!flushed){trace.flag('retry');trace.reason='retry'}
+    this.events.record(this.ctx.storage.sql,trace,Date.now(),row.version,row.version,'observed')
+   }
   })
  }
  async erase(code:string,guest:string){
@@ -230,6 +253,9 @@ export class GameRoom extends DurableObject<Env>{
     await this.ctx.storage.setAlarm(Math.min(row.expires_at??Infinity,Date.now()+1000))
    }
    eraseSeat(this.ctx.storage,row,guest,Date.now())
+   // Old records may remain after switching diagnostics off.
+   clearEvents(this.ctx.storage.sql)
+   this.events?.reset()
    this.lastPublished=''
    delete this.teamSync.privateTail
    for(const ws of this.ctx.getWebSockets()){
@@ -238,7 +264,8 @@ export class GameRoom extends DurableObject<Env>{
    }
   })
  }
- async command(code:string,c:Input,guest:string):Promise<Response>{
+ async command(code:string,c:Input,guest:string,socket=false,rebind=false):Promise<Response>{
+  const start=this.metrics?performance.now():0
   return this.serial(async()=>{
    const now=Date.now()
    if(!this.ctx.id.equals(this.env.ROOMS.idFromName(code))||globalActions.has(c.action)||
@@ -253,7 +280,8 @@ export class GameRoom extends DurableObject<Env>{
     if(before)return json({error:'Room code in use.'},409)
     await this.ctx.storage.setAlarm(expiresAt('lobby',now))
    }else if(!before)return missing()
-   const answer=await dispatch(this.database(),c,guest,now,code,this.teamSync)
+   const trace=this.events||this.metrics?new RoomTrace(c.action,socket?'socket':'http'):undefined
+   const answer=await dispatch(this.database(),c,guest,now,code,this.teamSync,trace)
    const after=this.row()
    if(!after){await this.purge(code);return answer}
    if(after.quarantined&&!before?.quarantined)warn(this.env,this.ctx,'worker.quarantine')
@@ -275,9 +303,24 @@ export class GameRoom extends DurableObject<Env>{
     if(!scheduled||scheduled>deadline||before&&after.expires_at!-after.touched!==before.expires_at!-before.touched)
      await this.ctx.storage.setAlarm(deadline)
     // Private edits change neither the directory summaries nor scores.
-    if(this.teamSync.privateTail?.version!==after.version||!this.lastPublished||after.touched-this.lastSync>=60000)
-     await this.flush(code,after)
+    if(this.teamSync.privateTail?.version!==after.version||!this.lastPublished||after.touched-this.lastSync>=60000){
+     if(!await this.flush(code,after))trace?.flag('retry')
+    }
    }
+   if(c.action==='lobby'&&answer.ok&&after.version!==before?.version){
+    clearEvents(this.ctx.storage.sql)
+    this.events?.reset()
+   }else if(trace){
+    if(rebind&&answer.ok)trace.flag('rebind')
+    const outcome=trace.finish(answer.status)
+    try{this.events?.record(this.ctx.storage.sql,trace,now,before?.version??0,after.version,outcome)}
+    catch{if(this.events)this.events.dropped++}
+   }
+   if(this.metrics)try{
+    this.metrics.action(c.action,answer.status,start,after.data,after.version!==before?.version,trace?.retries??0)
+    // On a cold wake the sockets can outlive the counters.
+    if(!this.metrics.values.sockets.count)this.metrics.sockets(this.ctx.getWebSockets())
+   }catch{this.metrics.skipped++}
    return answer
   })
  }
@@ -292,6 +335,7 @@ export class GameRoom extends DurableObject<Env>{
    if(!row||Date.now()>=(row.expires_at??0))return missing()
    const [client,server]=Object.values(new WebSocketPair())
    this.ctx.acceptWebSocket(server)
+   this.metrics?.sockets(this.ctx.getWebSockets())
    server.serializeAttachment({code,build:tag,since:Date.now(),frames:0} satisfies Connection)
    return new Response(null,{status:101,webSocket:client})
   })
@@ -327,7 +371,7 @@ export class GameRoom extends DurableObject<Env>{
     ws.serializeAttachment(connection)
     delete c.step // A new reader always starts with a complete snapshot.
    }
-   const response=await this.command(state.code,c,guest)
+   const response=await this.command(state.code,c,guest,true,!bound)
    if(ws.readyState!==1)return
    const data=await response.json() as Partial<View>&{layoutSlots?:number[]}
    // Binding a guest name alone never subscribes a socket to private state.
@@ -342,11 +386,19 @@ export class GameRoom extends DurableObject<Env>{
      ws.serializeAttachment(current)
     }
    }
-   ws.send(JSON.stringify({protocol:gameProtocol,build:tag,status:response.status,data}))
+   const frame=JSON.stringify({protocol:gameProtocol,build:tag,status:response.status,data})
+   ws.send(frame)
+   this.metrics?.frame(frame)
   }catch{ws.close(1008,'Invalid message')}
  }
- webSocketClose(ws:WebSocket,code:number){ws.close(code===1000?1000:1001)}
- webSocketError(ws:WebSocket){ws.close(1011,'Reconnect')}
+ webSocketClose(ws:WebSocket,code:number){
+  ws.close(code===1000?1000:1001)
+  this.metrics?.sockets(this.ctx.getWebSockets())
+ }
+ webSocketError(ws:WebSocket){
+  ws.close(1011,'Reconnect')
+  this.metrics?.sockets(this.ctx.getWebSockets())
+ }
 }
 
 async function route(request:Request,env:Env){

@@ -68,3 +68,23 @@ hibernation. The serial queue and directory cache are disposable. Game ticks
 use persisted times on requests. Alarms handle expiry and index retries.
 A cold row without an alarm still fails closed. Investigate its warning
 before any recovery. Intake never repairs a room or schedules a game timer.
+
+## Private room diagnostics
+
+Both features default off. In a local Worker environment set `TELEMETRY_ENABLED=1` and either or both of `ROOM_DIAGNOSTICS=1` and `ROOM_METRICS=1`. Drain mode suspends both. Keep issue creation disabled locally. No new browser request, public reader, issue payload or alarm is involved.
+
+Run `npm run build:worker` and then `npm run -s inspect:room` to inspect a synthetic room. The Miniflare wrapper lives under tests only. For an interactive local match, pause the Worker debugger at the end of GameRoom.command. Evaluate `this.events?.inspect(this.ctx.storage.sql)` and `this.metrics` on that instance. There is no production inspection route.
+
+The event ring keeps the newest 64 records in a separate SQLite table. The numeric format caps each record at 256 UTF-8 bytes and total event data at 16 KiB. SQLite also uses space for pages and table metadata. Sequence numbers survive cold restarts. Returning to the lobby, erasing a guest or purging the room clears history. Cold starts reset rejection throttling, dropped counts and performance counters.
+
+The inspector decodes sequence, server time in seconds, transport, action, outcome, reason, revisions, steps, turns, phases, pending queue depth and transition flags. Actor is the one-based seat position at the time, with zero for system, shared or unknown actors. It has no stable link across rosters. Repeated rejections of a given kind are limited to one per 30 seconds. Routine unchanged polls and continuous hand or preview edits do not fill the ring. A failed recording cannot cancel a committed move.
+
+| Metric | Initial warning threshold |
+| --- | ---: |
+| Room command, including queue wait and directory synchronization | 250 ms |
+| One outgoing WebSocket frame | 64 KiB |
+| One broadcast across all successful sends | 256 KiB |
+| Open WebSockets | 24 |
+| Serialized primary room | 256 KiB |
+
+Warnings contain only the metric, measured value and limit. A warm room emits at most one warning per metric per minute, strictly above the threshold. Latency sampling includes writes, failures, slow requests and one in 100 ordinary unchanged reads. Byte counts use the existing UTF-8 JSON before compression, including the WebSocket envelope. Room size excludes checkpoints, presence, SQL overhead and runtime heap. Timings inside a Worker have limited clock resolution. Use the host benchmark for local elapsed time.

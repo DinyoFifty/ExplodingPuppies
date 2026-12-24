@@ -22,7 +22,7 @@ import {leavingTable,recap} from './recap'
 import {keepAwake} from './wake'
 import {SavedRooms} from './saved-rooms'
 import {supportedSchema} from './storage'
-import {acceptSnapshot,validView,boundedView,teamUpdate,diagnostic,handshake,onRoomWake,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
+import {acceptSnapshot,expiredOnReturn,validView,boundedView,teamUpdate,diagnostic,handshake,onRoomWake,RoomSocket,roomLink,retryDelay,retryLimit,clockOffset} from './transport'
 import type {PlayerProfile,ProfileCommand,ProfileFields} from '../game/profile'
 const reduced=typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)')
 function watchReducedMotion(update:()=>void){
@@ -111,7 +111,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   setStats(totals.current)
   setFail(false)
  },[])
- const [resume,setResume]=useState(false),[waking,setWaking]=useState(false),[mirror,setMirror]=useState(false)
+ const [resume,setResume]=useState(false),[waking,setWaking]=useState(false),[mirror,setMirror]=useState('')
  // Give Home the first paint. Load the table immediately for an invite or saved seat.
  const [table,setTable]=useState<typeof import('./play')>()
  const [tableFailed,setTableFailed]=useState(false)
@@ -176,7 +176,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  useEffect(()=>cancelPaint,[cancelPaint])
  const supersede=useCallback(()=>{
   audio.exit();cancelPaint();stopReads();lock.current=speedLock.current=null;setSpeedPending(false);setSending(null)
-  revoked.current=true;setMirror(true);setWaking(false);show('');socket.current?.stop()
+  revoked.current=true;setMirror(current.current?.code??'');setWaking(false);show('');socket.current?.stop()
  },[audio,cancelPaint,stopReads])
  // Speed and board share a snapshot so stepping down drops Ultra sampling immediately.
  const present=useCallback((v:ReceivedView)=>{
@@ -214,9 +214,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    if(prev?.active!==next.active||prev?.turn!==next.turn)debug('turn',next.turn)
    const v={...boundedView(next),receivedAt:Date.now()}
    delete v.resumeToken
-   delete v.conflict
-   if(claim)setSummary(recap(v))
-   if(claim){revoked.current=false;setMirror(false);setExhausted(false)}
+   delete v.conflict;delete v.actionSeq;delete v.outcome;delete v.ignored;delete v.duplicate
+   if(claim){setSummary(recap(v));setWaking(expiredOnReturn(v))}
+   if(claim){revoked.current=false;setMirror('');setExhausted(false)}
    // A successful claim supersedes a stale local marker, never a newer
    // claim from another tab that arrived while this request was pending.
    if(lost(v)&&(!claim||priorLease!==read(leaseKey(v.code)))){paint(v);supersede();return}
@@ -272,7 +272,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    sequence.current++
    audio.cancel()
    if(current.current)audio.effect('leave')
-   revoked.current=false;setMirror(false);setWaking(false);setExhausted(false)
+   revoked.current=false;setMirror('');setWaking(false);setExhausted(false)
    if(current.current){telemetry.crumb('home');debug('phase',current.current.phase,'home')}
    cancelPaint();current.current=null;setRoom(null);show('');setOffline(false);setError('')
    replaceUrl(basePath)
@@ -291,7 +291,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     leaseEpoch:claim?('leaseEpoch' in cmd?cmd.leaseEpoch:undefined):room?.leaseEpoch}:{}
    const code='code' in cmd?cmd.code:undefined
    const session=claim&&code?rooms.current?.credentials(code):undefined
-   const body=JSON.stringify({...cmd,...lease,...session,reclaim:claim||action==='view'||undefined,playerId:playerId.current})
+   const body=JSON.stringify({...session,...cmd,...lease,ordered:claim||undefined,reclaim:claim||action==='view'||undefined,playerId:playerId.current})
    const polling=action==='view'||action==='spectate'&&room?.spectator
    const seq=sequence.current
    const channel=socket.current
@@ -344,7 +344,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
      const v=data as View&{same?:boolean;ignored?:boolean}
      const expected='code' in cmd?cmd.code:undefined
      const ack=v?.code==null&&supportedSchema(v)&&(
-      polling&&v.same===true&&v.version===room?.version&&v.leaseEpoch===room?.leaseEpoch&&Number.isSafeInteger(v.now)||
+      polling&&'step' in cmd&&cmd.step!==undefined&&v.same===true&&v.version===room?.version&&v.leaseEpoch===room?.leaseEpoch&&Number.isSafeInteger(v.now)||
       !claim&&v.ignored===true)
      if(!ack&&(!validView(v)||expected&&v.code!==expected||!!v.spectator!==(action==='spectate')))throw new InvalidSnapshot()
     }
@@ -384,9 +384,22 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    // render is waiting for the next animation frame.
    const numbered=prev?.leaseEpoch&&!claim&&!prev.spectator
    const priorLease=claim&&c.code?read(leaseKey(c.code)):undefined
-   const data=await request({code:prev?.code,step,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,
-    actionSeq:numbered?++actions.current:undefined})
+   if(mirror&&c.action==='rejoin'&&c.code===mirror){
+    const fresh=await request<{rooms:SavedRoom[]}>({action:'saved'})
+    if(expired()||read(leaseKey(mirror))!==priorLease)return
+    c={...c,...rooms.current?.reclaim(mirror,fresh.rooms)}
+   }
+   const actionSeq=numbered?++actions.current:undefined
+   const match=['play','draw','choose','blind','bark'].includes(c.action)?prev?.match:undefined
+   const data=await request({code:prev?.code,step,match,...(['create','join','rejoin'].includes(c.action)?{prefs:preferences.current?.reactions}:{}),...c,actionSeq})
    if(expired())return
+   if(data.actionSeq!==undefined&&data.actionSeq!==actionSeq)throw new InvalidSnapshot()
+   if(data.ignored||data.duplicate||data.conflict||data.outcome&&data.outcome!=='applied'){
+    if(data.code&&shownext(data)===false&&(current.current?.version??0)<=(data.version??0))throw new InvalidSnapshot()
+    if(data.conflict&&prev?.phase==='lobby')setError('The table changed. Try again.')
+    window.dispatchEvent(new Event('ep-pace'))
+    return false
+   }
    if(c.action==='forget'||c.action==='leave'){
     setSaved(rooms.current!.drop(c.code||prev!.code,true))
     if(prev)reset()
@@ -406,17 +419,18 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     if(speed||data.botTier&&['draw','play','choose','shuffleNow','alterNow','feedNow','cancelNow'].includes(c.action))window.dispatchEvent(new Event('ep-pace'))
    }
    setOffline(false)
-   if(data.conflict)return false
    return true
   }catch(e){
    if(expired())return
    if(!(e instanceof RequestError)||e.status>=500){
-    if(prev&&!revoked.current)setOffline(true)
+    if(prev&&!revoked.current){setOffline(true);window.dispatchEvent(new Event('ep-resync'))}
     else setError('Connection interrupted. Try again.')
     return
    }
    if(e.superseded){
-    if(prev)supersede()
+    if(mirror)setError('This room changed again. Tap Play here to retry.')
+    else if(prev)supersede()
+    else if(claim&&c.code)setMirror(c.code)
     else{setRefresh(n=>n+1);setError('This room changed in another tab. Please try again.')}
     return
    }
@@ -435,7 +449,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     else{setSending(null);checkUpdates.current?.()}
    }
   }
- },[blocked,disconnected,waking,lost,supersede,audio,request,step,reset,shownext,leaseKey])
+ },[blocked,disconnected,waking,mirror,lost,supersede,audio,request,step,reset,shownext,leaseKey])
  useLayoutEffect(()=>{
    let live=true
    let session:ProfileSession|undefined,store:PreferenceStore|undefined
@@ -551,6 +565,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
        return
       }
       finish()
+      if(e.superseded&&!watching){setMirror(initial);return}
       if(e instanceof ProtocolMismatch)return // Keep the invite URL for the reload.
       if(e.status===403&&!watching)return // Invite without a seat. Offer Watch game.
       if(!watching&&[404,410,422].includes(e.status))cache.drop(initial,e.status===410)
@@ -696,6 +711,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    if(next){paint(next,true);return}
    // Coalesce public changes and version gaps behind a single read. Never
    // abort an outstanding socket read to process a notification.
+   full=true
    requestedVersion=Math.max(requestedVersion,update.version)
    checkUpdates.current?.()
   }
@@ -722,7 +738,12 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
       if(data.code){
        if(rejoin&&data.me!==old.me)throw new InvalidSnapshot()
        if(shownext(data,rejoin)===false)throw new InvalidSnapshot()
-       full=false;recover=false
+       recover=false
+       full=requestedVersion>(data.version??0)
+       if(rejoin&&expiredOnReturn(data)){
+        full=true;requestedVersion=Math.max(requestedVersion,(data.version??0)+1)
+        return
+       }
       }else if(data.same&&data.version===old.version&&data.leaseEpoch===old.leaseEpoch&&data.offset!=null){
        const previous=old
        if(Math.abs((previous.offset??0)-data.offset)>150){
@@ -775,6 +796,10 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    const room=current.current
    if(room&&!room.spectator&&!lost(room))void request({action:'disconnect',code:roomCode}).catch(()=>{})
   }
+  function resync(){
+   full=true
+   paceChanged()
+  }
   function paceChanged(){
    if(stop||hidden||failures)return
    // The acknowledged action already superseded the previous view.
@@ -798,12 +823,14 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   const visible=()=>{if(document.hidden)hide()}
   if(!navigator.onLine)drop()
   else if(document.hidden)hide()
-  else timer=setTimeout(poll,current.current?.phase==='play'&&current.current.botTier&&!current.current.spectator?0:400)
+  else timer=setTimeout(poll,current.current?.phase==='play'&&!current.current.spectator&&
+   (current.current.botTier||expiredOnReturn(current.current))?0:400)
   document.addEventListener('visibilitychange',visible)
   document.addEventListener('freeze',hide)
   window.addEventListener('pagehide',hide)
   window.addEventListener('offline',drop)
   window.addEventListener('ep-pace',paceChanged)
+  window.addEventListener('ep-resync',resync)
   return()=>{
    stop=true;checkUpdates.current=null;cancelPoll();channel.stop()
    if(socket.current===channel)socket.current=null
@@ -813,6 +840,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    window.removeEventListener('pagehide',hide)
    window.removeEventListener('offline',drop)
    window.removeEventListener('ep-pace',paceChanged)
+   window.removeEventListener('ep-resync',resync)
   }
  },[roomCode,mirror,outdated,audio,cancelPaint,stopReads,lost,paint,request,reset,shownext,supersede])
  const statsView=modal==='stats'||modal==='review'?modal:r?.phase==='end'&&!r.spectator?'end':''
@@ -873,7 +901,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  if(mirror)return <main {...input}><section className="paper finish paused">
   <h2>Playing in another tab</h2>
   <p>This tab has stopped sending moves.</p>
-  {roomCode&&<button className="big gold" disabled={busy||disconnected} onClick={()=>send({action:'rejoin',code:roomCode})}>Play here</button>}
+  <button className="big gold" disabled={busy||disconnected} onClick={()=>send({action:'rejoin',code:mirror})}>Play here</button>
   <button className="big plain" onClick={reset}>Back to home</button>
   {error&&<p role="alert">{error}</p>}
  </section></main>

@@ -2,7 +2,7 @@
 // Every 32 consecutive seeds cover all 16 ordered pairs of team sizes
 // with Zombie mode off and on. Replay a failure with that seed and 1 round.
 import assert from 'node:assert/strict'
-import {mock} from 'node:test'
+import {seeded} from './simulation-tools.mjs'
 import {checkViews,lobby} from './team-fixture.mjs'
 const {tick,view}=await import('../game/engine.ts')
 const {entities,entityFor}=await import('../game/entities.ts')
@@ -16,16 +16,6 @@ assert(Number.isSafeInteger(first)&&first>=0&&Number.isSafeInteger(count)&&count
  'Use a nonnegative first seed and a positive count, with final seed below 4294967295.')
 const stats={first,rounds:0,ties:0,steps:0,peak:0,restores:0,eliminations:0,revivals:0,
  quick:0,curse:0,combos:0,revive:0,teamWins:0,extraTeams:0,speeds:{}}
-let state
-// Deterministic deal, target and card choices in this process only. UUIDs
-// remain unique and never influence card selection.
-const rng=mock.method(crypto,'getRandomValues',a=>{
- for(let i=0;i<a.length;i++){
-  state^=state<<13;state^=state>>>17;state^=state<<5
-  a[i]=state
- }
- return a
-})
 const owner=(r,i)=>entityFor(r,r.players[i])
 const source=k=>k==='twins'||k==='plusPlus'
 function table(seed){
@@ -87,7 +77,6 @@ function recover(r){
  return room
 }
 function run(seed){
- state=Math.imul(seed+1,2654435761)
  let {r,baseline,sizes}=table(seed)
  let steps=0
  try{
@@ -130,7 +119,5 @@ function run(seed){
   throw error
  }
 }
-try{
- for(let n=first;n<first+count;n++)run(n)
- console.log(stats)
-}finally{rng.mock.restore()}
+for(let n=first;n<first+count;n++)await seeded(n,()=>run(n))
+console.log(stats)

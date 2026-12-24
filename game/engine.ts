@@ -1,6 +1,7 @@
+import type {RoomTrace} from './diagnostics.ts'
 import {initialDraft,validDraft,validOrder,type Draft} from './draft.ts'
 import {hazardBalance,mergeTwins,promoteClaim,twinsSizes,twinsTargets} from './twins.ts'
-import {assertInventory,checkHandIds,inventory,boundEvents} from './integrity.ts'
+import {assertInventory,checkHandIds,inventory,boundEvents,invariantFailure} from './integrity.ts'
 import {accessFor,actorFor,actors,availableMembers,displaySeat,entityFor,individual,queuedFor,rotateTeam,twinsEnabled,type Team} from './entities.ts'
 import {limitName,cleanName,validAvatar} from './profile.ts'
 import {awards,credit,firstOut,cue,measure,payTurn,stackAttack,startStudy,used,type Study} from './rounds.ts'
@@ -11,10 +12,10 @@ import type {Key,Player,View,Table,Note,Steal,Command,Prompt,Option,Item,Reactio
 export type Seat=Player & {removed?:boolean;layout?:string[];guest:string; hand:Item[]; cause:Key|null; deaths:number; prefs?:Reactions}
 // One ordered queue for the table. The owner is an entity, an explicit
 // controller is an individual member of that entity.
-type Job={type:string;playedBy?:string;fromMember?:string;nopeBy?:string;draft?:Draft;boosts?:number;teamSize?:number;plusUsed?:number;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
+type Job={type:string;windowId?:number;playedBy?:string;fromMember?:string;nopeBy?:string;draft?:Draft;boosts?:number;teamSize?:number;plusUsed?:number;twins?:string[];enhanced?:boolean;cloneOK?:boolean;lift?:boolean;discardAt?:number; who:string; controller?:string; k?:Key; to?:string; v?:string; n?:number; ids?:string[]; until?:number; seq?:Key[]; seen?:string[]; pass?:string[]; aim?:string; as?:string; eligible?:string[]; auto?:Record<string,number>}
 // Keep the original shuffles field so paused rooms can resume queued NOW plays.
 type NowRequest={plusIds?:string[];controller?:string;plusId?:string;who:string;cardId:string;kind?:NowKind;target?:string}
-export type Room=Table&{teams?:Team[];teamTurnAt?:number;retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
+export type Room=Table&{supply?:Partial<Record<Key,number>>;teams?:Team[];teamTurnAt?:number;retiredBoom?:number;exposed?:number[];archaeologyClones?:number[];schemaVersion?:number;leaseCounter?:number;invites?:{guest:string;name:string;dog:number}[];known?:Memory;study?:Study;steals?:Steal[];players:Seat[];deck:Key[];discard:Key[];queue:Job[];shuffles?:NowRequest[];stash?:Key[];barkSpent?:boolean;log:(Note&{for?:string;marked?:string})[];serial:number;playedTurn:number;choices:Key[]}
 export class Invalid extends Error {}
 export function check(value:unknown, why:string): asserts value {if(!value) throw new Invalid(why)}
 export function checkRoomEnabled(r:Room){
@@ -135,6 +136,8 @@ function start(r:Room,now:number){
  Object.assign(r,{phase:'play',balanced:true,deckVersion,match:id(),deck:mix(pile),log:[],turn:1,active:r.first,direction:1,attacked:false,debt:1,winner:'',discard:[],queue:[],round:r.round+1,playedTurn:0})
  checkHandIds(r,true)
  assertInventory(r,expected)
+ // The Quick cut is random. The original physical supply is private to this deal.
+ r.supply=expected
  startStudy(r,now)
  log(r,seat(r,r.active).name+' goes first. '+total+' hazards in the pile.')
 }
@@ -276,7 +279,7 @@ function kill(r:Room,p:Seat,k:Key){
  }
  if(live(r).length===1)finish(r,live(r)[0])
  else if(p.id===r.active)advance(r,true)
- if(balanced&&r.phase==='play'&&!hazardBalance(r))throw Error('Hazard shortage after elimination')
+ if(balanced&&r.phase==='play'&&!hazardBalance(r))invariantFailure('hazards','Hazard shortage after elimination')
 }
 const hazards=(r:Room,p:Seat,interceptedFrom?:Seat,drawn=false)=>{
  // A dead player can lose Streaking. Check their remaining cards on revival.
@@ -899,7 +902,7 @@ function decrementBat(p:Seat){
 }
 function prompt(r:Room,p:Seat,j=r.queue[0]):Prompt|null{
  if(!j||obsolete(r,j))return null
- const make=(name:string,desc:string,options:Option[]=[],list?:Key[]):Prompt=>({kind:j.type,title:name,desc,options,cards:list,until:j.until||r.time+turnMs})
+ const make=(name:string,desc:string,options:Option[]=[],list?:Key[]):Prompt=>({kind:j.type,title:name,desc,options,cards:list,...(j.windowId!==undefined&&{windowId:j.windowId}),until:j.until||r.time+turnMs})
  const people=(a:Seat[])=>a.map(q=>({v:q.id,label:q.id===p.id?'You':q.name,dog:q.dog}))
  if(j.type==='block'||j.type==='watch'||j.type==='claim'){
   if(!responders(r,j).some(q=>q.id===p.id))return null
@@ -1059,7 +1062,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
      cue(r,individual(p).id,'discard','play',k)
      const action=(k==='clone'?'Clone as ':'')+title('takeOver')
      log(r,p.name+' played '+action+'.',k)
-     push(r,job('block',p.id,{k:'takeOver',n:0,to:p.id,pass:[],v:action,seq:[k],aim:j.who,until:Math.max(j.until!+1,now+r.reaction*1000),...declared(p)}))
+     push(r,job('block',p.id,{k:'takeOver',n:0,to:p.id,pass:[],v:action,seq:[k],aim:j.who,windowId:r.step+1,until:Math.max(j.until!+1,now+r.reaction*1000),...declared(p)}))
      return
    }
    const key=j.type==='block'?'nope':'watch'
@@ -1076,12 +1079,12 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
      if(individual(p)!==p)j.nopeBy=individual(p).id
      else delete j.nopeBy
      j.to=p.id;j.n=(j.n||0)+1;j.pass=[];j.until=Math.max((j.until||0)+1,now+r.reaction*1000)
-     j.eligible=undefined;j.auto=undefined
+     j.eligible=undefined;j.auto=undefined;j.windowId=r.step+1
      log(r,p.name+(k==='clone'?' used Clone as Nope.':j.n%2?' said Nope!':' canceled the Nope!'),k)
    }else{
      const action=k==='clone'?'Clone as Clairvoyance NOW':'Clairvoyance NOW'
      log(r,p.name+' used '+action+'.',k)
-     j.until=undefined
+     j.until=undefined;delete j.windowId
      push(r,job('block',p.id,{k:'watch',n:0,to:p.id,pass:[],v:action,seq:[k],...declared(p)}))
    }
    return
@@ -1193,7 +1196,7 @@ function respond(r:Room,p:Seat,v:string,order:number[]=[],now:number){
    deadPup.cause=null
    // Return the original hazards even if the revived player dies again.
    checkRevival(r,deadPup)
-   if(balanced&&r.phase==='play'&&!hazardBalance(r))throw Error('Hazard shortage after revival')
+   if(balanced&&r.phase==='play'&&!hazardBalance(r))invariantFailure('hazards','Hazard shortage after revival')
    break
  }
  case 'insert':{
@@ -1282,7 +1285,7 @@ function drain(r:Room,now:number){
    const p=acting(r,j)
    switch(j.type){
     case 'block':case 'watch':case 'claim':{
-     j.until??=now+r.reaction*1000
+     if(j.until===undefined){j.until=now+r.reaction*1000;j.windowId=r.step+1}
      if(j.type==='block'&&!j.eligible)openResponses(r,j,now)
      if(now<j.until&&responders(r,j).length)return
      r.queue.shift()
@@ -1632,13 +1635,14 @@ function recordMove(r:Room,now:number){
 }
 // Progress is clocked by room polls. A compare-and-swap in the storage layer
 // allows only one client to advance a bot or time out the same decision.
-export function tick(r:Room,now:number){
+export function tick(r:Room,now:number,trace?:RoomTrace){
  checkRoomEnabled(r)
  if(r.phase!=='play'||r.pausedAt!=null)return false
  const j=r.queue[0],age=now-(j?r.time:r.teamTurnAt??r.time)
  if(j&&obsolete(r,j)||!j&&seat(r,r.active).dead){
    // Let drain release invalid decisions even at an untimed table.
  }else if(j&&(j.type==='block'||j.type==='watch'||j.type==='claim')){
+   if(trace){trace.advance=now<j.until!?'reaction':'timeout';trace.actor=0}
    if(now<j.until!){
     const waits=responders(r,j)
     const due=waits.filter(q=>j.auto?.[q.id]&&j.auto[q.id]<=now)
@@ -1660,6 +1664,10 @@ export function tick(r:Room,now:number){
  }else{
    const p=j?acting(r,j):seat(r,r.active)
    if(bot(p)?!botReady(r,p,now,'move'):r.untimed||age<turnMs)return false
+   if(trace){
+    trace.advance=bot(p)?'bot':'timeout'
+    trace.actor=r.players.indexOf(individual(p))+1
+   }
    if(bot(p)&&botAge(r,p,now)>=6000){
     // Bypass strategy after a stalled bot poll. Use only legal choices and
     // leave reveal, pause and human clocks alone.
@@ -1854,12 +1862,12 @@ export function apply(r:Room,guest:string,c:Command,now:number){
    }
    const pending=r.queue[0]
    if(c.action==='choose'&&pending?.until!=null){
-    check(now<pending.until&&(c.window==null||pending.until===c.window),'That reaction window closed.')
+    check(now<pending.until&&(c.windowId==null||pending.windowId===c.windowId)&&(c.window==null||pending.until===c.window),'That reaction window closed.')
    }
    // Another team's Pass advances the step without closing this window.
    // A takeover still requires that team's controller, unlike a shared Nope.
    const sameWindow=c.action==='choose'&&pending?.until!==undefined&&pending.until===c.window&&
-    (sharedResponse(pending)||r.teams&&pending.type==='claim')
+    (sharedResponse(pending)||pending.type==='claim')
    check(c.step===r.step||sameWindow,'The table changed. Try that move again.')
    if(r.queue.length) {
     check(c.action==='choose','Finish the current action first.')
@@ -1889,7 +1897,7 @@ export function apply(r:Room,guest:string,c:Command,now:number){
     for(const q of r.players){q.hand=[];q.dead=false;delete q.layout;delete q.barking;delete q.tower;delete q.claim;delete q.hipBat;q.cause=null}
     delete r.stash;delete r.barkSpent;delete r.chain;delete r.known;delete r.cues;delete r.study;delete r.steals
     for(const q of r.players){delete q.outTurn;delete q.placement;delete q.cursed;delete q.curseUntilDraw}
-    delete r.exposed;delete r.archaeologyClones;delete r.teams;delete r.retiredBoom
+    delete r.exposed;delete r.archaeologyClones;delete r.teams;delete r.retiredBoom;delete r.supply
     r.deck=[];r.discard=[];r.log=[];r.queue=[];r.winner='';r.first=r.host
    }else switch(c.action){
     case 'bot':

@@ -139,7 +139,7 @@ test('A blind Nope can kill a target during the reaction window. The cards stay 
   give(0,'twins','plusPlus')
   give(1,'boom','streak')
   give(3,'nope')
-  r.players[1].cursed=true
+  r.curse=true;r.players[1].cursed=true
   const pile=r.deck.slice()
   play(0,boosted?[1,0]:[0],id(1))
   if(boosted)choose(0,id(2))
@@ -284,7 +284,7 @@ test('God Dog, Clone and special combos cannot bypass Twins merger restrictions'
 test('A blind God Dog cannot imitate Twins before or after a bot takes over the decision',()=>{
  const {r,act,id,show,choose,reject,reload}=game(4)
  r.active=id(1)
- r.players[1].cursed=true
+ r.curse=true;r.players[1].cursed=true
  r.players[1].hand.push({k:'god',id:crypto.randomUUID()})
  r.choices=['twins','skip']
  act(1,'blind')
@@ -382,7 +382,7 @@ test('At three living entities Plus Plus is unavailable. At two, Twins can be di
  reject(()=>play(0,[1,0],id(1)))
  assert.equal(show(0).legal[0],true)
  r.players[2].dead=true
- r.attacked=true;r.debt=3
+ r.attacked=true;r.debt=3;r.chain=[{to:r.active,added:3,remaining:3}]
  const pile=r.deck.slice()
  reject(()=>play(0,[0,1]))
  play(0)
@@ -402,7 +402,7 @@ test('A team keeps a private Twins draw and can discard it without merging or pa
  give(0,'twins','skip','plusPlus')
  give(1,'see')
  r.deck.unshift(take('twins'))
- r.attacked=true;r.debt=3
+ r.attacked=true;r.debt=3;r.chain=[{to:r.active,added:3,remaining:3}]
  play(0,[0],id(1))
  const team=r.teams[0],hand=structuredClone(team.hand)
  assert.equal(r.debt,3)
@@ -499,6 +499,7 @@ test('Only one marked or unmarked save survives formation, with random face-down
   give(1,'zombie')
   const saves=r.players.flatMap(p=>p.hand)
   saves[0].k='defuse' // Legacy Defuse and current Zombie Defuse share one limit.
+  r.supply=inventory(r)
   saves[1].mark=true
   r.players[1].tower=1
   r.stash=[take('zombie')]
@@ -537,7 +538,7 @@ test('Merger samples distinct bombs and keeps the first seat, controllers and st
  const [host,,actor]=r.players
  r.active=actor.id
  host.hipBat=2
- host.cursed=true
+ r.curse=true;host.cursed=true
  actor.hipBat=1
  actor.tower=2
  r.stash=[take('see'),take('favor')]

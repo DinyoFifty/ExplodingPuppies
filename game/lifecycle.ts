@@ -1,13 +1,13 @@
 import type {GameDatabase} from './database.ts'
-import {boundEvents,checkHandIds} from './integrity.ts'
+import {assertInventory,boundEvents,checkHandIds,invariantFailure,StateInvariantError} from './integrity.ts'
 import {entities,type Entity,type Team} from './entities.ts'
-import {promoteClaim,spentTwins,twinsStack,twinsTargets} from './twins.ts'
+import {hazardBalance,promoteClaim,spentTwins,twinsStack,twinsTargets} from './twins.ts'
 import {boostCount,enhancedCard,godBoostEnabled,isQueuedAction,specialPair,extraCards,plusEffects,validExtras,roomSchema,cards,capacity,hostGraceMs,hourMs,idleCapMs,normalizeCode,packList,paletteFor,presenceGraceMs,roomHours,type Key,type Command,type View,type SavedRoom} from './model.ts'
 import {validSavedDraft,view,type Room,type Seat} from './engine.ts'
 import {validPlayerId} from './profile.ts'
 
 export type Row={version:number;code:string;data:string;stamp:string;touched:number;expires_at:number|null;checkpoint:string|null;presence:string|null;quarantined:number}
-type Peer={resumeToken?:string;actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
+type Peer={ordered?:boolean;resumeToken?:string;actionSeq?:number;epoch:number;tab:string;at:number;seq:number;hidden:boolean}
 export type Presence={next:number;seats:Record<string,Peer>;sleep?:number;absent?:number}
 export const expiresAt=(phase:Room['phase'],now:number)=>now+Math.min(idleCapMs,roomHours[phase]*hourMs)
 export function transition(event:'delete'|'recover'|'disconnect'|'pause'|'wake'|'host'|'quarantine',now:number){
@@ -99,9 +99,7 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
    (j.until!=null&&!Number.isFinite(j.until))||(j.v!=null&&typeof j.v!=='string')||
    [j.pass,j.eligible,j.seen,j.ids].some(list=>list!=null&&!strings(list))||
    (j.auto!=null&&(typeof j.auto!=='object'||!Object.values(j.auto).every(Number.isFinite))))return false
- if(r.teams||j.k==='twins'){
-  for(const ids of [j.pass,j.eligible,j.seen,Object.keys(j.auto??{})])if(ids?.some(id=>!owners.has(id)))return false
- }
+ for(const ids of [j.pass,j.eligible,j.seen,Object.keys(j.auto??{})])if(ids?.some(id=>!owners.has(id)))return false
  if(j.cloneOK!=null&&typeof j.cloneOK!=='boolean')return false
  if(j.teamSize!==undefined&&!Number.isSafeInteger(j.teamSize)||!validBoost(r,j,players))return false
  if(j.k==='twins')return validTwinsPrompt(r,j)
@@ -130,8 +128,9 @@ function validPrompt(r:Room,j:Job,players:Entity[],owners:Set<string>,card:typeo
    }
    return j.ids.every(id=>!!target.hand[Number(id)])
   }
-  case 'give':return !!j.k&&(j.k!=='feed'||!!j.to)
-  case 'insert':case 'danger':return !!j.k
+  case 'give':return !!j.k&&(j.k!=='feed'&&j.k!=='favor'||!!j.to&&j.to!==j.who)
+  case 'insert':return j.k==='up'||j.k==='boom'||j.k==='bark'||j.k==='implode'
+  case 'danger':return j.k==='boom'||j.k==='bark'||j.k==='devil'
   default:return true
  }
 }
@@ -231,6 +230,8 @@ function validOwnership(r:Room){
   const spent=r.discard.filter(k=>k==='twins').length
   const held=players.reduce((n,p)=>n+p.hand.filter(c=>c.k==='twins').length,0)
   const gods=players.reduce((n,p)=>n+p.hand.filter(c=>c.k==='god').length,r.deck.filter(k=>k==='god').length)
+  if(r.deck.includes('devil')||r.discard.includes('devil')||r.stash?.includes('devil')||
+    players.some(p=>p.hand.some(c=>c.k==='devil'))||r.teams?.some(t=>t.protection.includes('devil')))return false
   if(gods>1||r.discard.includes('god')||r.stash?.includes('god')||r.teams?.some(t=>t.protection.includes('god'))||
     gods&&r.queue.some(j=>j.type==='block'&&j.enhanced&&j.seq?.includes('god')))return false
   const committed=r.queue.reduce((n,j)=>j.type==='block'?n+(j.seq?.filter(k=>k==='twins').length??0):n,0)
@@ -254,60 +255,129 @@ function validOwnership(r:Room){
  }
  return true
 }
-export function serializeRoom(r:Room){
- if(((r.deckVersion??0)>=13||r.teams!==undefined||r.retiredBoom!==undefined||
-   r.queue.some(j=>j.k==='twins'||j.twins!==undefined||j.boosts!==undefined||j.plusUsed!==undefined||j.enhanced||
-    (j.type==='target'||j.type==='block')&&(j.seq?.includes('plusPlus')||j.seq?.includes('twins')))||r.shuffles?.some(q=>q.plusIds!==undefined))&&
-   !validOwnership(r))throw Error('Invalid team ownership')
+const count=(n:number)=>Number.isSafeInteger(n)&&n>=0
+// Validate settled states only. A multi-card resolution can temporarily hold
+// cards outside all stored zones while the engine drains its local work.
+export function validateGameState(r:Room,code=r.code){
+ try{
+  assertState(r,code)
+ }catch(e){
+  if(e instanceof StateInvariantError)throw e
+  invariantFailure('snapshot')
+ }
+}
+function assertState(r:Room,code:string){
+ if(!Object.hasOwn(roomHours,r.phase)||![1,-1].includes(r.direction)||
+    ![r.step,r.round,r.turn,r.serial,r.time].every(count)||
+    typeof r.attacked!=='boolean'||!r.players.length||r.players.length>capacity()||
+    (r.pausedAt!=null&&(r.phase!=='play'||!count(r.pausedAt)))||
+    ![6,10,15,120].includes(r.reaction)||new Set(r.packs).size!==r.packs.length)
+  invariantFailure('phase')
+ if(!validOwnership(r))invariantFailure('ownership','Invalid team ownership')
+ if(!validStructure(r,code))invariantFailure('snapshot')
+ if(!count(r.debt))invariantFailure('attack')
+ const owners=entities(r)
+ if(r.phase==='play'){
+  if(!r.match||r.players.length<2||r.winner||!owners.some(p=>p.id===r.active&&!p.dead)||
+     r.supply&&(!r.turn||!r.round))invariantFailure('phase')
+  if(!r.debt||!r.attacked&&(r.debt!==1||r.chain?.length)||
+    r.attacked&&r.supply&&!r.chain?.length||r.chain&&(
+     r.chain.some(l=>!count(l.added)||!count(l.remaining)||l.remaining>l.added||!owners.some(p=>p.id===l.to)||
+       l.by&&!owners.some(p=>p.id===l.by)&&!r.players.some(p=>p.id===l.by))||
+     r.chain.reduce((sum,l)=>sum+l.remaining,0)!==r.debt))invariantFailure('attack')
+ }else if(r.active||r.attacked||r.chain?.length||r.queue.length||r.shuffles?.length||
+   (r.phase==='lobby'?r.winner||r.supply||r.deck.length||r.discard.length||!r.players.some(p=>p.id===r.first):
+    r.debt||r.winner&&(owners.filter(p=>!p.dead).length!==1||!owners.some(p=>p.id===r.winner&&!p.dead))))
+   invariantFailure('phase')
+ if(![r.revive,r.curse??false,r.quick,r.full,r.combos,r.meter,r.untimed??false].every(x=>typeof x==='boolean')||
+    r.players.some(p=>!p.id||!p.guest||typeof p.away!=='boolean'||![p.draws,p.saves,p.wins,p.played,p.deaths].every(count)))
+   invariantFailure('status')
+ for(const p of owners){
+  if(r.phase==='lobby'&&(p.hand.length||p.dead||p.cursed||p.hipBat||p.claim||p.barking)||
+    p.outTurn!==undefined&&(!p.dead||!count(p.outTurn))||
+    typeof p.dead!=='boolean'||[p.cursed,p.curseUntilDraw,p.barking].some(b=>b!==undefined&&typeof b!=='boolean')||
+    p.curseUntilDraw&&!p.cursed||p.cursed&&!r.curse||!p.dead&&p.cause!=null||
+    p.cause!=null&&!['boom','up','devil','bark'].includes(p.cause)||
+    p.dead&&!r.revive&&p.hand.length||!p.dead&&p.hand.filter(c=>c.k==='boom').length>Number(p.hand.some(c=>c.k==='streak'))||
+    p.hand.some(c=>!registered(c.k)||c.mark!==undefined&&typeof c.mark!=='boolean')||
+    p.claim&&(p.dead||!owners.some(q=>q.id===p.claim!.by&&!q.dead)))
+   invariantFailure('status')
+ }
+ if(r.queue.length>64||(r.shuffles?.length??0)>r.players.length)invariantFailure('queue')
+ for(const j of r.queue){
+  if(!['block','watch','claim'].includes(j.type)){
+   if(j.windowId!==undefined)invariantFailure('reaction')
+   continue
+  }
+  if((j===r.queue[0]||j.until!==undefined)&&!count(j.until!)||
+     j.windowId!==undefined&&(!count(j.windowId)||!j.windowId||j.windowId>r.step)||
+     j.type==='block'&&(!count(j.n??0)||!j.to||!j.n&&j.to!==j.who||j.eligible?.includes(j.to))||
+     [j.pass,j.eligible].some(ids=>ids&&new Set(ids).size!==ids.length)||
+     Object.entries(j.auto??{}).some(([id,at])=>!count(at)||at>j.until!||!j.eligible?.includes(id)))
+   invariantFailure('reaction')
+ }
+ if(r.supply!==undefined){
+  if(!r.supply||typeof r.supply!=='object'||Array.isArray(r.supply)||
+     !Object.entries(r.supply).every(([k,n])=>registered(k)&&count(n)))invariantFailure('inventory')
+  assertInventory(r,r.supply)
+  if(r.phase==='play'&&!hazardBalance(r))invariantFailure('hazards')
+ }
  if(r.teams!==undefined){
   // JSON would silently duplicate aliased piles, including face-only cards
   // that have no hand IDs to check.
   const piles=r.teams.flatMap(t=>[t.hand,t.layout,t.protection])
   if(r.stash)piles.push(r.stash)
-  if(new Set(piles).size!==piles.length)throw Error('Shared team storage')
+  if(new Set(piles).size!==piles.length)invariantFailure('ownership','Shared team storage')
  }
- if(r.teams||(r.deckVersion??0)>=13)checkHandIds(r)
+ checkHandIds(r)
+}
+export function serializeRoom(r:Room){
+ validateGameState(r)
  return JSON.stringify(r)
+}
+function validStructure(r:Room,code:string){
+ const card=cardCheck(r)
+ if(r.schemaVersion!==roomSchema||!validExtras(r.extraPuppies))return false
+ if(normalizeCode(r.code)!==code||!['lagoon','indigo','forest'].includes(r.palette??'lagoon')||
+   (r.leaseCounter!=null&&!Number.isSafeInteger(r.leaseCounter))||
+   typeof r.match!=='string'||!Array.isArray(r.players)||
+   ![r.queue,r.deck,r.discard,r.packs,r.choices,r.log].every(Array.isArray))return false
+ for(const [indices,pile] of [[r.exposed,r.deck],[r.archaeologyClones,r.discard]] as const){
+  if(indices!=null&&(!Array.isArray(indices)||indices.length>pile.length||new Set(indices).size!==indices.length||
+    indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=pile.length)))return false
+ }
+ if(r.archaeologyClones?.some(i=>r.discard[i]!=='clone')||r.exposed?.some(i=>['up','implode'].includes(r.deck[i])))return false
+ if(!r.players.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.guest==='string'&&typeof p.bot==='boolean'&&
+   Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout)))||!r.packs.every(p=>packList.includes(p))||
+   !r.deck.every(card)||!r.discard.every(card)||!r.choices.every(card)||(r.stash&&!r.stash.every(card))||
+   !r.log.every(n=>typeof n.text==='string'&&(!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil)))||
+   (r.chain&&!r.chain.every(l=>Number.isFinite(l.remaining)&&Number.isFinite(l.added)&&(!l.k||card(l.k))))||
+   (r.cues&&!r.cues.every(c=>Number.isFinite(c.seq)&&(!c.k||card(c.k))))||
+   (r.steals&&!r.steals.every(s=>card(s.card)))||
+   (r.invites&&!r.invites.every(p=>typeof p.guest==='string'))||
+   (r.known&&!Object.values(r.known).every(map=>Object.values(map).every(card)))||
+   (r.study&&(!r.study.waits||!r.study.out||!Object.values(r.study.users).every(u=>u.held.every(card)&&u.played.every(card)))))return false
+ return true
 }
 function decode(value:string|null,code:string){
  if(!value)return
  try{
   const r=JSON.parse(value) as Room
-  const card=cardCheck(r)
   if(r.schemaVersion==null||r.schemaVersion===0){
    r.schemaVersion=roomSchema
    r.palette??=paletteFor(code)
    r.queue??=[]
   }
-  if(r.schemaVersion!==roomSchema||!validExtras(r.extraPuppies))return
-  if(normalizeCode(r.code)!==code||!Object.hasOwn(roomHours,r.phase)||!Number.isSafeInteger(r.step)||
-    ![r.turn,r.round,r.debt,r.serial].every(Number.isSafeInteger)||!['lagoon','indigo','forest'].includes(r.palette??'lagoon')||
-    (r.leaseCounter!=null&&!Number.isSafeInteger(r.leaseCounter))||(r.pausedAt!=null&&!Number.isFinite(r.pausedAt))||
-    !Number.isFinite(r.time)||typeof r.match!=='string'||!Array.isArray(r.players)||!r.players.length||r.players.length>capacity()||
-    ![r.queue,r.deck,r.discard,r.packs,r.choices,r.log].every(Array.isArray))return
-  for(const [indices,pile] of [[r.exposed,r.deck],[r.archaeologyClones,r.discard]] as const){
-   if(indices!=null&&(!Array.isArray(indices)||indices.length>pile.length||new Set(indices).size!==indices.length||
-     indices.some(i=>!Number.isSafeInteger(i)||i<0||i>=pile.length)))return
-  }
-  if(r.archaeologyClones?.some(i=>r.discard[i]!=='clone')||r.exposed?.some(i=>['up','implode'].includes(r.deck[i])))return
-  if(r.queue.length>64||(r.shuffles?.length??0)>capacity())return
-  if(!r.players.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&typeof p.guest==='string'&&typeof p.bot==='boolean'&&
-    Array.isArray(p.hand)&&p.hand.every(c=>card(c.k))&&(!p.layout||strings(p.layout)))||!validOwnership(r)||!r.packs.every(p=>packList.includes(p))||
-    !r.deck.every(card)||!r.discard.every(card)||!r.choices.every(card)||(r.stash&&!r.stash.every(card))||
-    !r.log.every(n=>typeof n.text==='string'&&(!n.key||card(n.key))&&(n.revealUntil==null||Number.isFinite(n.revealUntil)))||
-    (r.chain&&!r.chain.every(l=>Number.isFinite(l.remaining)&&Number.isFinite(l.added)&&(!l.k||card(l.k))))||
-    (r.cues&&!r.cues.every(c=>Number.isFinite(c.seq)&&(!c.k||card(c.k))))||
-    (r.steals&&!r.steals.every(s=>card(s.card)))||
-    (r.invites&&!r.invites.every(p=>typeof p.guest==='string'))||
-    (r.known&&!Object.values(r.known).every(map=>Object.values(map).every(card)))||
-    (r.study&&(!r.study.waits||!r.study.out||!Object.values(r.study.users).every(u=>u.held.every(card)&&u.played.every(card)))))return
-  checkHandIds(r)
+  validateGameState(r,code)
   for(const t of r.teams??[])promoteClaim(r,t)
   boundEvents(r)
   r.code=code
   r.palette??=paletteFor(code)
   return r
- }catch{return}
+ }catch(e){
+  if(!(e instanceof StateInvariantError))console.error(JSON.stringify({event:'game.invariant',reason:'snapshot'}))
+  return
+ }
 }
 export function snapshot(row:Row){
  const primary=decode(row.data,row.code)
@@ -338,9 +408,10 @@ export function presence(row?:Row):Presence{
   const p=JSON.parse(row.presence) as Presence
   if(Number.isSafeInteger(p.next)&&p.seats&&!Array.isArray(p.seats)&&typeof p.seats==='object'&&
     (p.sleep==null||Number.isFinite(p.sleep))&&(p.absent==null||Number.isFinite(p.absent))&&
-    Object.values(p.seats).every(s=>Number.isSafeInteger(s.epoch)&&Number.isFinite(s.at)&&
+    Object.values(p.seats).every(s=>Number.isSafeInteger(s.epoch)&&s.epoch>=0&&Number.isFinite(s.at)&&
+      (s.ordered==null||typeof s.ordered==='boolean')&&
       (s.resumeToken==null||validPlayerId(s.resumeToken))&&
-      (s.actionSeq==null||Number.isSafeInteger(s.actionSeq))&&Number.isSafeInteger(s.seq)&&typeof s.tab==='string'&&typeof s.hidden==='boolean'))return p
+      (s.actionSeq==null||Number.isSafeInteger(s.actionSeq)&&s.actionSeq>0)&&Number.isSafeInteger(s.seq)&&s.seq>=0&&typeof s.tab==='string'&&typeof s.hidden==='boolean'))return p
  }catch{}
  // Keep a valid game even if transport metadata was damaged. Require a
  // fresh lease and freeze timers until the next successful rebind.
@@ -370,6 +441,7 @@ export function touch(r:Room,p:Presence,s:Seat,c:Command,now:number){
  // stable across retries and tab transfers. Never put it in a public Seat.
  const enroll=tab&&c.reclaim&&['create','join','rejoin','view'].includes(c.action)
  p.seats[s.id]={tab,epoch,at:now,seq:c.visibilitySeq??0,hidden,
+  ordered:old?.epoch===epoch&&old.ordered||tab&&c.ordered&&enroll||undefined,
   resumeToken:r.phase==='end'?undefined:old?.resumeToken??(enroll?crypto.randomUUID():undefined),
   actionSeq:old?.epoch===epoch?old.actionSeq:undefined}
 }

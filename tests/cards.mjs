@@ -2825,3 +2825,20 @@ test('Enhanced interception waits for actual draws, expires after two or owner d
   }
  }
 })
+
+test('Two solo Clones can answer the same takeover window across another Pass',()=>{
+ const {r,p,act,choose,s,reject}=extrasTable(false)
+ r.discard=['takeOver'];r.deck=['boom','skip']
+ p[0].hand=hand('defuse');p[1].hand=hand('clone');p[2].hand=hand('clone')
+ act(0,'draw');choose(0,'0-defuse')
+ const {step,prompt}=s(2)
+ const choice={step,window:prompt.until,windowId:prompt.windowId,v:'clone'}
+ choose(1,'pass')
+ reject(()=>act(2,'choose',{...choice,window:prompt.until-1}))
+ act(2,'choose',choice)
+ assert.equal(s(2).prompt.kind,'insert')
+ assert.equal(p[1].hand.length,1)
+ reject(()=>act(1,'choose',choice))
+ choose(2,'1')
+ assert.deepEqual(r.deck,['skip','boom'])
+})

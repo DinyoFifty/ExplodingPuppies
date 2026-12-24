@@ -164,7 +164,7 @@ test('Feed the Dead NOW validates the recipient and allows a noncontroller to ch
 test('A cursed noncontroller can try a blind NOW but cannot play a regular card for the team',()=>{
  for(const k of ['skip','now']){
   const {r,id,act,show,reload}=pair([k])
-  r.teams[0].cursed=true
+  r.curse=true;r.teams[0].cursed=true
   assert.deepEqual(show(1).hand,[])
   act(1,'blind')
   assert.equal(r.discard.at(-1),k)

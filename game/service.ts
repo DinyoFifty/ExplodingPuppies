@@ -1,6 +1,7 @@
+import type {RoomTrace} from './diagnostics.ts'
 import type {GameDatabase} from './database.ts'
 import {accessFor,displaySeat,entityFor,queuedFor,setTeamAvailability} from './entities.ts'
-import {inventory,assertInventory,checkHandIds,boundEvents} from './integrity.ts'
+import {StateInvariantError,inventory,assertInventory,checkHandIds,boundEvents} from './integrity.ts'
 import {digest} from './limits.ts'
 import {decodeOptions,options} from './preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type ProfileFields} from './profile.ts'
@@ -97,7 +98,7 @@ export async function readPreferences(db:GameDatabase,guest:string){
 
 // The Worker validates identity and admission before routing. A room may
 // create only its own assigned code, even if another room already exists.
-export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string,sync?:RoomSync){
+export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,assignedCode?:string,sync?:RoomSync,trace?:RoomTrace){
  try{
   const playerId=c.playerId??c.token
   if(c.action==='getPreferences'){
@@ -162,11 +163,15 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const result=await db.prepare(`INSERT OR IGNORE INTO rooms(code,stamp,data,checkpoint,touched,expires_at,presence)
      VALUES(?,?,?,?,?,?,?)`).bind(r.code,id(),json,json,now,expiresAt(r.phase,now),JSON.stringify(state)).run()
    if(!result.meta.changes)return send({error:'Room code in use.'},409)
+   trace?.commit(r,guest)
    return send(playerView(r,guest,state,now,1,true))
   }
   check(c.code&&validRoomCode(c.code),'Enter a valid 7-character room code.')
   const broken=()=>send({error:'This save is damaged. Choose another room or create a new one.'},422)
-  const stale=()=>send({error:'Another tab controls this seat.',superseded:true},409)
+  const stale=()=>{
+   if(trace)trace.reason='lease'
+   return send({error:'Another tab controls this seat.',superseded:true},409)
+  }
   for(let i=0;i<10;i++){
    const row=await db.prepare('SELECT * FROM rooms WHERE code=?').bind(c.code).first<Row>()
    if(!row)return send({error:'Room not found or expired. Check the code or choose Create room.'},404)
@@ -191,9 +196,10 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(recovered){
     const result=await db.prepare('UPDATE rooms SET data=checkpoint,version=version+1,stamp=? WHERE code=? AND stamp=?')
      .bind(id(),r.code,row.stamp).run()
-    if(result.meta.changes)transition('recover',now)
+    if(result.meta.changes){transition('recover',now);trace?.flag('recover')}
     continue
    }
+   trace?.begin(r,guest)
    const member=r.players.find(q=>!q.bot&&q.guest===guest)
    const peer=member&&state.seats[member.id]
    // A temporarily covered seat retains its owner. Explicit leave replaces
@@ -236,17 +242,47 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
        !waking&&connected(state,member,now))
     if(member&&covered){member.away=false;r.step++}
    }
-   if(member&&peer&&peer.tab===c.tabId&&(c.visibilitySeq??0)<peer.seq)return send({ignored:true})
+   if(member&&peer&&peer.tab===c.tabId&&(c.visibilitySeq??0)<peer.seq){
+    if(trace)trace.reason='ignored'
+    return send({ignored:true,outcome:'ignored',actionSeq:c.actionSeq})
+   }
    // A monotonically increasing action number belongs to one seat lease.
    // Check after ownership, on every CAS retry, before timers or side effects.
    const numbered=c.actionSeq!=null
    const decision=['play','draw','choose','blind','bark'].includes(c.action)
-   if(member&&peer?.tab&&(decision||r.teams&&['shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','arrange','preview'].includes(c.action))){
+   const mutating=!claiming&&!['view','disconnect','forget'].includes(c.action)
+   if(member&&peer?.tab&&(decision||peer.ordered&&mutating||r.teams&&['shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','arrange','preview'].includes(c.action))){
     check(numbered,'Missing action number.')
    }
    if(numbered){
     check(member&&peer?.tab&&c.leaseEpoch===peer.epoch&&c.tabId===peer.tab,'Missing action lease.')
-    if(c.actionSeq! <= (peer.actionSeq??0))return send({...playerView(r,guest,state,now,row.version),duplicate:true})
+    check(mutating,'Unexpected action number.')
+    if(c.actionSeq! <= (peer.actionSeq??0)){
+     const outcome=c.actionSeq===peer.actionSeq?'duplicate':'stale'
+     if(trace)trace.reason=outcome
+     return send({...playerView(r,guest,state,now,row.version),duplicate:true,actionSeq:c.actionSeq,outcome})
+    }
+   }
+   const conflict=()=>{
+    if(trace)trace.reason='conflict'
+    return send({...playerView(r,guest,state,now,row.version),conflict:true,outcome:'conflict',actionSeq:c.actionSeq})
+   }
+   const setup=mutating&&(r.phase==='lobby'||c.action==='lobby')&&!['leave','save','preferences'].includes(c.action)
+   if(setup&&member?.id===r.host&&(numbered||c.step!==undefined)&&c.step!==r.step){
+    check(numbered,'The table changed. Try again.')
+    return conflict()
+   }
+   if(decision&&c.match!==undefined&&c.match!==r.match)return conflict()
+   // Ordered tabs bind decisions to the round and the exact window they saw.
+   // A different player's Pass advances the step but leaves the window open.
+   if(decision&&peer?.ordered){
+    check(c.match!==undefined,'Missing round.')
+    const job=r.queue[0]
+    if(c.action==='choose'&&job?.until!=null&&['block','watch','claim'].includes(job.type)&&
+       (c.window!==job.until||c.windowId!==job.windowId))return conflict()
+    if(c.step===undefined||c.step>r.step||c.windowId!==undefined&&job?.windowId!==c.windowId)return conflict()
+    if(c.step!==r.step&&!(c.action==='choose'&&c.window!==undefined&&c.window===job?.until&&
+       c.step>=(job.windowId??0)&&['block','watch','claim'].includes(job.type)))return conflict()
    }
    const disconnect=c.action==='disconnect'
    if(disconnect&&(!peer||peer.hidden))return send({disconnected:true})
@@ -263,7 +299,7 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    if(staleConfirmation||editing&&c.match!==undefined&&submitted!==undefined&&(!preview||c.step!==undefined)&&
      (c.match!==r.match||preview&&c.step!==r.step||submitted!==priorRevision&&
       (!preview||r.queue[0]?.who===editing.id&&accessFor(r,guest)?.controls))){
-    return send({...playerView(r,guest,state,now,row.version),conflict:true})
+    return conflict()
    }
    const priorStep=r.step,priorSpeed=r.botTier
    const wasConnected=editing&&member&&connected(state,member,now)
@@ -285,17 +321,27 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    const before=r.phase,previousHost=r.host
    const previousAbsence=state.absent
    const startSleep=state.sleep
+   // A late hide must not move an already inferred sleep anchor forward.
+   if(waking&&disconnect)state.sleep??=row.touched
    if(freeze)delete state.sleep
    const heartbeat=r.queue[0]?.until!=null?1000:2500
-   const inTime=c.action==='choose'&&r.queue[0]?.until&&now<r.queue[0].until
+   const pending=r.queue[0]
+   const autoPass=owner&&pending?.auto?.[owner.id]
+   const inTime=c.action==='choose'&&pending?.until&&now<Math.min(pending.until,autoPass??Infinity)
    // A confirmed NOW card gets the gap before the next bot move, even
    // if the bot became due in transit. apply validates the exact held card.
-   const expected=before==='play'?inventory(r):undefined
+   // New deals are compared with the original supply at serialization.
+   // For older saves the last valid snapshot is the only known baseline.
+   const expected=before==='play'&&!r.supply?inventory(r):undefined
    // A request that first reveals a lost connection cannot inherit permission
    // to decide for the team. Return the new snapshot before accepting a move.
    const staleMove=controllerChanged&&(decision||preview)&&deciding()===member?.id&&
     !(c.action==='choose'&&['block','watch','claim'].includes(r.queue[0]?.type))
-   const advanced=staleMove||!controllerChanged&&['view','play','draw','choose'].includes(c.action)&&!waking&&!inTime&&tick(r,now)
+   const advanced=staleMove||!controllerChanged&&(c.action==='view'||decision)&&!waking&&!inTime&&tick(r,now,trace)
+   if(trace&&!advanced&&trace.advance){
+    trace.advance=''
+    trace.actor=r.players.findIndex(p=>p.guest===guest)+1
+   }
    // Only a player's public move should wake ordinary readers. Isolate
    // apply from polls that advance bots, presence changes and private edits.
    const commandStep=r.step
@@ -366,14 +412,24 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    const [out]=await db.batch(writes)
    if(!out.meta.changes){
+    if(trace)trace.retries++
     // On a busy table, stagger retries so competing seats do not all
     // read the next stamp together. Revalidate the lease on every retry.
     if(i>0)await new Promise(resolve=>setTimeout(resolve,Math.random()*8*i))
     continue
    }
+   if(trace){
+    trace.commit(r,guest)
+    if(staleMove)trace.advance='controller'
+    if(reassigned)trace.flag('controller')
+    if(transferred)trace.flag('transfer')
+    if(disconnect||leaving||waking&&startSleep==null)trace.flag('disconnect')
+    if(startSleep==null&&state.sleep!=null||c.action==='pause'||waking&&startSleep==null)trace.flag('pause')
+    if(waking&&!disconnect&&state.sleep==null||c.action==='resume')trace.flag('wake')
+   }
    // Send only committed changes. Ordinary moves invalidate the snapshot.
    // Shared-hand edits stay inside the current team's live seat leases.
-   if(sync&&(r.teams||publicMove)){
+   if(sync&&(r.teams||publicMove||transferred)){
     const update:TeamUpdate={match:r.match,step:r.step,base:row.version,version:row.version+1}
     if(privateOnly){
      const tail=sync.privateTail?.version===row.version?sync.privateTail:
@@ -405,11 +461,24 @@ export async function dispatch(db:GameDatabase,c:Input,guest:string,now:number,a
    }
    if(transferred)transition('host',now)
    if(disconnect)return send({disconnected:true,sleeping:state.sleep!=null})
-   if(preview&&staleMove)return send({...playerView(r,guest,state,now,row.version+1),conflict:true})
-   return send(leaving||c.action==='save'?{left:true}:playerView(r,guest,state,now,row.version+1,claiming||enrolling))
+   const receipt=numbered?{actionSeq:c.actionSeq,outcome:advanced?'advanced':'applied'}:{}
+   if(leaving||c.action==='save')return send({left:true,...receipt})
+   const result=playerView(r,guest,state,now,row.version+1,claiming||enrolling)
+   // A timeout or controller transfer can consume a sequence without applying the tap.
+   if(advanced&&c.action!=='view')return send({...result,...receipt,conflict:true,outcome:'advanced'})
+   return send({...result,...receipt})
   }
   return send({error:'The table changed. Try again.'},409)
- }catch(e){return failure(e)}
+ }catch(e){
+  if(trace&&e instanceof StateInvariantError)trace.reason='invariant'
+  if(trace&&e instanceof Invalid){
+   if(e.message==='Wait for your turn.')trace.reason='turn'
+   else if(e.message==='Finish the current action first.')trace.reason='pending'
+   else if(e.message==='That reaction window closed.')trace.reason='window'
+   else if(e.message==='Another teammate controls this action.')trace.reason='controller'
+  }
+  return failure(e)
+ }
 }
 export function failure(e:unknown){
   if(e instanceof Oversize)return send({error:e.message},413)

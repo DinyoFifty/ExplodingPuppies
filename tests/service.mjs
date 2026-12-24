@@ -1,5 +1,4 @@
-import {DatabaseSync} from 'node:sqlite'
-import {tsImport} from 'tsx/esm/api'
+import {schema,database,adapter} from './service-fixture.mjs'
 import {botPaces,presenceGraceMs} from '../game/model.ts'
 import {dispatch,failure,identity,readPreferences} from '../game/service.ts'
 import {permitted,slowDown} from '../game/limits.ts'
@@ -9,19 +8,18 @@ import {readCommand,Oversize} from '../game/protocol.ts'
 import {check,Invalid,roomCode} from '../game/engine.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-// Service tests use both Durable Object schemas on one connection. The Worker
-// suite exercises their isolation, persisted alarms and cross-object RPCs.
-const {schema}=await tsImport('../worker/sqlite.ts',import.meta.url)
-const database=(rooms=schema.room)=>{
- const connection=new DatabaseSync(':memory:')
- connection.exec(rooms+schema.directory)
- return connection
+// These tiny, scripted deals replace the real deal and predate stored counts.
+// They still run the complete inventory comparison on every transition.
+function shortDeal(r){
+ delete r.supply
+ return JSON.stringify(r)
+}
+function finishRound(r,winner){
+ Object.assign(r,{phase:'end',winner,active:'',debt:0})
+ for(const p of r.players)if(p.id!==winner){p.dead=true;p.cause='devil'}
 }
 let sqlite=database()
-const db={
- prepare(sql){const q=sqlite.prepare(sql);return {bind(...args){return {first:async()=>q.get(...args),all:async()=>({results:q.all(...args)}),run:()=>({meta:q.run(...args)})}}}},
- async batch(ops){sqlite.exec('BEGIN');try{const rows=ops.map(q=>q.run());sqlite.exec('COMMIT');return rows}catch(e){sqlite.exec('ROLLBACK');throw e}}
-}
+const db=adapter(()=>sqlite)
 // Drive the service with the test clock, including expiry and seat publication
 // that the Worker normally runs in separate Durable Objects.
 async function handle(request,db){
@@ -119,7 +117,7 @@ test('An enhanced six-card order and transferred Defuse stay private across save
  r.players[1].hand=hand('takeOver')
  r.players[2].hand=hand('dog4','twins') // Keep the deal's physical Twins through recovery.
  r.deck=['boom','dog4','dog5','see','skip','attack']
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const order=await api(0,'play',{step:start.step,slots:[0,1]})
  assert.deepEqual(order.prompt.cards,r.deck)
  assert.equal((await api(2,'view')).prompt,null)
@@ -160,7 +158,7 @@ test('Combo results are private across polls, large hands, missed requests and r
  r.players[0].hand=hand('dog4','dog4','dog5','dog5','clone','dog6','dog6','dog6',...many)
  r.players[1].hand=hand(...many,'alterNow','zombie')
  r.players[2].hand=hand('skip')
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  let step=start.step
  const results=[]
  for(const [kind,card,result] of [['two','alterNow','hand'],['three','zombie','hand'],['three','dog7','miss']]){
@@ -187,7 +185,7 @@ test('Combo results are private across polls, large hands, missed requests and r
  assert.deepEqual((await api(2,'rejoin')).steals,[])
  await api(0,'resume',{step:paused.step})
  const finished=state()
- finished.log=[];finished.phase='end';finished.winner=start.me
+ finished.log=[];finishRound(finished,start.me)
  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(finished),code)
  assert.deepEqual((await api(0,'view')).steals,results)
  assert.deepEqual((await api(0,'lobby')).steals,[])
@@ -328,7 +326,7 @@ test('Shuffle NOW takes the open gap ahead of a due bot with no change to bot ca
  r.players[1].hand=[]
  r.active=r.players[1].id
  r.deck=['see','skip','attack']
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const before=await api(0,'rejoin')
  const cardId=before.hand[0].id
  assert(cardId)
@@ -356,7 +354,7 @@ test('A shuffle survives several bot updates, save and resume, without restartin
  r.players[2].hand=[]
  r.active=r.players[2].id
  r.deck=['dog4','skip','bottom','dig']
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const before=await api(0,'view')
  wait(botPaces[0].move+1)
  const after=await api(0,'view')
@@ -408,7 +406,7 @@ test('A simultaneous bot poll and delayed Play Shuffle NOW cannot drop or duplic
   r.players[2].hand=[]
   r.active=r.players[2].id
   r.deck=['dog5','dog7','skip']
-  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
   wait(botPaces[0].move+1)
   const poll=()=>api(1,'view',{step:r.step})
   const play=()=>api(0,'shuffleNow',{match:r.match,cardId:'shuffle',step:r.step})
@@ -434,7 +432,7 @@ test('A saved Raising Heck choice stays private and a simultaneous submission tr
  r.players[1].hand=[{k:'heck',id:'theirs'}]
  r.players[2].hand=[]
  r.deck=['boom','up','dog4']
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const claimed=await api(0,'play',{step:r.step,slots:[0],target:r.players[1].id})
  const skipped=await api(0,'play',{step:claimed.step,slots:[0]})
  const look=await api(1,'play',{step:skipped.step,slots:[0]})
@@ -472,7 +470,7 @@ test('Round feedback is limited to the guest’s finished games, is replaceable 
  r.study.users[r.players[0].id].held=['swap']
  r.study.users[r.players[1].id].held=['attack']
  r.players[1].hand=[{k:'attack',id:'second'}]
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const match=r.match,rating={card:'attack',tag:'strong'}
  await api(0,'rate',{match,rating},400)
  wait(2100)
@@ -507,7 +505,7 @@ test('A saved round dealt before reporting still resumes and scores without inve
  await api(0,'bot')
  const game=await api(0,'start'),r=state()
  delete r.study;r.deck=['up']
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const end=await api(0,'draw',{step:game.step})
  assert.equal(end.phase,'end')
  const stats=await api(0,'stats')
@@ -571,7 +569,7 @@ test('A saved curse never discloses a held card or takes a client-selected slot 
  r.players[0].hand=[{k:'curse',id:'curse-card'}]
  r.players[1].hand=[{k:'now',id:'hidden-item'}]
  r.deck=['dog6','boom']
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const used=await api(0,'play',{step:v.step,slots:[0],target:r.players[1].id})
  assert(used.players[1].cursed)
  const paused=await api(0,'pause',{step:used.step})
@@ -599,7 +597,7 @@ test('Manual hand order persists privately and a two-card steal locks the chosen
  r.players[0].hand=['dog4','dog4','dog5','dog5'].map(k=>({k,id:crypto.randomUUID()}))
  r.players[1].hand=['zombie','skip','skip','god'].map(k=>({k,id:crypto.randomUUID()}))
  r.players[2].hand=[]
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const target=await api(1,'view')
  const [save,a,b,god]=target.hand.map(c=>c.id)
  const layout=[b,god,save,a]
@@ -645,7 +643,7 @@ test('Shuffle NOW and an active Alter NOW commit exactly once in either database
   r.players[1].hand=[{k:'alterNow',id:'plan'}]
   r.players[2].hand=[{k:'now',id:'mix'}]
   r.deck=['dog5','skip','boom','attack','see']
-  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
   const decision=await api(1,'alterNow',{cardId:'plan',match})
   const {step}=decision
   assert.equal(decision.prompt.kind,'order')
@@ -685,7 +683,7 @@ test('A real off-turn Feed NOW reaches the chosen dead seat before a due bot can
  r.players[1].dead=true
  r.players[2].hand=[{k:'dog5'}]
  r.active=r.players[2].id
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  wait(botPaces[0].move+1)
  const result=await api(0,'feedNow',{step:game.step-1,match:game.match,cardId:'give',target})
  assert.equal(result.top,'feed')
@@ -778,7 +776,7 @@ test('Six morning rounds count once each for every human, even offline and after
   await api(0,'start')
   const r=state()
   r.deck=['up']
-  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
   wait(Date.parse('2026-12-18T07:00:00-05:00')+minute*60000-Date.now())
   await api(0,'rejoin')
   const result=await api(0,'draw',{step:state().step})
@@ -919,7 +917,7 @@ test('Speed taps are shared across polls, cannot skip a human and do not restart
  r.players[0].hand=[{k:'nope',id:'defend'}]
  r.players[1].hand=r.players[2].hand=r.players[3].hand=[]
  r.queue=[{type:'block',who:r.active,to:r.active,k:'skip',seq:['skip'],until:Date.now()+10000,pass:[],eligible:[r.players[0].id]}]
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  await api(1,'botSpeed',change,400)
  const before=await api(0,'view')
  const pending=state()
@@ -1049,7 +1047,7 @@ test('A 10 to 15 second app switch freezes bot decisions, human windows, reveal 
   r.active=bot.id
   r.queue=[{type:'block',who:bot.id,to:bot.id,k:'skip',seq:['skip'],until:Date.now()+6000,pass:[],eligible:[host.id],auto:{[host.id]:Date.now()+5000}}]
   r.log=[{seq:1,text:'Revealed',revealUntil:Date.now()+2000}]
-  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+  sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
   if(ms!==12_000)assert((await api(0,'disconnect')).sleeping)
   wait(ms)
   assert((await saved(0)).find(s=>s.code===code).sleeping)
@@ -1138,7 +1136,7 @@ test('Reclaim cancels temporary bot control, but an ended round invalidates ever
  assert.equal(back.me,p.id)
  assert.deepEqual(back.hand,p.hand)
  assert(!back.players.find(q=>q.id===p.id).away)
- Object.assign(r,state(),{phase:'end',winner:host.me})
+ Object.assign(r,state());finishRound(r,host.me)
  write()
  const end=await api(1,'rejoin',{...claim,visibilitySeq:1})
  assert.equal(end.resumeToken,undefined)
@@ -1261,11 +1259,11 @@ test('Spectators receive the public turn, chain, discard and pending play, never
  await api(0,'start')
  const r=state(),[a,b]=r.players
  a.hand=[{k:'nope',id:'private-card'}]
- r.discard=['skip'];r.active=b.id;r.attacked=true
+ r.discard=['skip'];r.active=b.id;r.attacked=true;r.debt=2
  r.chain=[{by:a.id,to:b.id,k:'attack',added:2,remaining:2}]
  r.log=[{seq:1,for:a.id,text:'private-log'}]
  r.queue=[{type:'block',who:b.id,to:b.id,k:'skip',seq:['skip'],until:Date.now()+10000,pass:[],eligible:[a.id]}]
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const watch=await api(2,'spectate')
  assert(watch.spectator)
  assert.deepEqual(watch.chain,r.chain)
@@ -1365,7 +1363,7 @@ test('The 48 hour idle ceiling for results resets on a heartbeat, never on a lis
  await api(0,'bot')
  await api(0,'start')
  const r=state()
- r.phase='end';r.winner=r.host
+ finishRound(r,r.host)
  sqlite.prepare('UPDATE rooms SET data=?,checkpoint=?,expires_at=NULL WHERE code=?').run(JSON.stringify(r),JSON.stringify(r),code)
  wait(2*day-1)
  assert.equal((await api(0,'view')).phase,'end')
@@ -1469,7 +1467,7 @@ test('Concurrent draw, target, Nope and Clone retries acknowledge one move per l
  base.players[0].hand=[{k:'favor',id:'one'},{k:'clone',id:'two'}]
  base.players[1].hand=[{k:'nope',id:'three'},{k:'skip',id:'four'}]
  base.deck=['see','dog4','up']
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(base),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(base),code)
  async function race(i,action,actionSeq,view,params={}){
   const command={...keys[i],actionSeq,step:view.step,...params}
   const pair=await Promise.all([api(i,action,command),api(i,action,command)])
@@ -1535,7 +1533,7 @@ test('A host change during a Nope preserves the open response and its original d
  r.players[0].hand=[{k:'attack',id:'attack'}]
  r.players[1].hand=[{k:'nope',id:'n'}]
  r.players[2].hand=[{k:'skip',id:'s'}]
- sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(shortDeal(r),code)
  const opened=await api(0,'play',{step:r.step,slots:[0]})
  const original=(await api(1,'view')).prompt
  await api(0,'disconnect')
@@ -1602,4 +1600,154 @@ test('Same-step hand layouts use a newer snapshot version. A damaged hand falls 
  assert(after.version>latest.version)
  assert.deepEqual(after.hand,v.hand)
  assert.deepEqual(after.layout,next.layout)
+})
+
+test('A disconnect arriving after inferred sleep preserves every second of an open Nope',async t=>{
+ const wait=freshClock(t)
+ code=(await api(0,'create',{name:'Host'})).code
+ await api(0,'bot')
+ await api(0,'start')
+ const r=state(),[a,b]=r.players
+ r.active=b.id
+ r.queue=[{type:'block',who:b.id,to:b.id,k:'skip',seq:['skip'],until:Date.now()+6000,
+  eligible:[a.id],auto:{[a.id]:Date.now()+5000},pass:[]}]
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ wait(9000)
+ assert((await api(0,'disconnect')).sleeping)
+ wait(6000)
+ const back=await api(0,'rejoin')
+ assert.equal(back.prompt.until-Date.now(),6000)
+ assert.equal(back.prompt.passAt-Date.now(),5000)
+ assert.equal((await api(0,'view')).time,r.time+15000)
+})
+
+test('A stale Start cannot deal a changed roster or allow an old setup edit',async t=>{
+ freshClock(t)
+ const tabId=crypto.randomUUID()
+ const host=await api(0,'create',{name:'Host',tabId})
+ code=host.code
+ const key={tabId,leaseEpoch:host.leaseEpoch}
+ const old=await api(0,'bot',key)
+ const live=await api(1,'join',{name:'New'})
+ const before=state()
+ for(const [action,fields] of [['start',{}],['kick',{target:live.me}],['bot',{}],['first',{target:live.me}],
+    ['quick',{}],['reaction',{v:'15'}],['pack',{pack:'bark'}]]){
+  const stale=await api(0,action,{...key,...fields,step:old.step,actionSeq:1})
+  assert(stale.conflict,action)
+  assert.equal(stale.step,live.step)
+  assert.deepEqual(state(),before)
+ }
+ const fresh=await api(0,'start',{...key,step:live.step,actionSeq:2})
+ assert.equal(fresh.phase,'play')
+ assert.equal(fresh.players.length,3)
+ assert((await api(0,'start',{...key,step:live.step,actionSeq:2})).duplicate)
+})
+
+for(const action of ['play','blind','bark'])test('A due timeout supersedes '+action+' once and reports the actual outcome',async t=>{
+ const wait=freshClock(t)
+ const tabId=crypto.randomUUID()
+ const host=await api(0,'create',{tabId,name:'Host'})
+ code=host.code
+ const key={tabId,leaseEpoch:host.leaseEpoch}
+ await api(1,'join',{name:'Friend'})
+ if(action==='blind')await api(0,'curse',key)
+ const start=await api(0,'start',key)
+ const r=state(),[a,b]=r.players
+ const all=[...r.deck,...a.hand.map(c=>c.k),...b.hand.map(c=>c.k),...r.stash??[]]
+ const take=k=>{const i=all.indexOf(k);assert(i>=0);return all.splice(i,1)[0]}
+ a.hand=[{k:take('skip'),id:'held'}];b.hand=[]
+ if(action==='blind')a.cursed=true
+ if(action==='bark'){take('bark');take('bark');a.barking=b.barking=true}
+ r.deck=[take('dog4'),...all];delete r.stash
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ for(let i=0;i<23;i++){wait(5000);await api(0,'view',key)}
+ wait(5000)
+ const move={...key,actionSeq:1,step:start.step,slots:[0]}
+ const reply=await api(0,action,move)
+ assert.equal(reply.players[0].draws,1)
+ assert.equal(reply.outcome,'advanced')
+ assert.equal(reply.active,b.id)
+ assert.equal(reply.hand[0].id,'held')
+ const duplicate=await api(0,action,move)
+ assert(duplicate.duplicate)
+ assert.equal(duplicate.version,reply.version)
+ assert.equal(duplicate.players[0].draws,1)
+})
+
+test('A damaged direction restores the checkpoint before rendering and reports only a reason',async t=>{
+ freshClock(t)
+ const errors=[]
+ t.mock.method(console,'error',(...parts)=>errors.push(parts))
+ code=(await api(0,'create',{name:'PrivateFixture'})).code
+ await api(0,'bot')
+ const v=await api(0,'start')
+ const before=state(),bad={...before,direction:0}
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(bad),code)
+ const restored=await api(0,'view')
+ assert.equal(restored.direction,1)
+ assert.equal(restored.version,v.version+1)
+ assert.deepEqual(before,state())
+ assert(errors.some(parts=>parts.join(' ').includes('game.invariant')))
+ assert(!JSON.stringify(errors).includes('PrivateFixture'))
+ assert(!JSON.stringify(errors).includes(code))
+})
+
+test('A rejected candidate preserves both copies, the action number, scores and socket readers',async t=>{
+ const events=[]
+ freshClock(t)
+ t.mock.method(console,'error',line=>events.push(JSON.parse(line)))
+ const tabId=crypto.randomUUID()
+ const host=await api(0,'create',{name:'Host',tabId,reclaim:true,ordered:true})
+ code=host.code
+ const key={tabId,leaseEpoch:host.leaseEpoch}
+ const guest=await api(1,'join',{name:'Friend',tabId:crypto.randomUUID()})
+ const start=await api(0,'start',{...key,step:guest.step,actionSeq:1})
+ const r=state(),read=()=>sqlite.prepare('SELECT * FROM rooms WHERE code=?').get(code)
+ const slot=r.deck.findIndex(k=>k.startsWith('dog'))
+ assert(slot>=0)
+ r.deck.unshift(...r.deck.splice(slot,1))
+ const data=JSON.stringify(r)
+ sqlite.prepare('UPDATE rooms SET data=?,checkpoint=? WHERE code=?').run(data,data,code)
+ const before=read(),frames=[]
+ const command={...key,action:'draw',code,step:start.step,match:start.match,actionSeq:2}
+ // Force the new hand item to collide with another player's private ID.
+ const duplicate=t.mock.method(crypto,'randomUUID',()=>r.players[1].hand[0].id)
+ const response=await dispatch(db,command,r.players[0].guest,Date.now(),code,{publish:frame=>frames.push(frame)})
+ duplicate.mock.restore()
+ assert.equal(response.status,500)
+ assert.deepEqual(await response.json(),{error:'Could not update the table. Try again.'})
+ assert.deepEqual(events,[{event:'game.invariant',reason:'hand_id'}])
+ assert.deepEqual(before,read())
+ assert.deepEqual(frames,[])
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM results').get().n,0)
+ assert.equal((await api(0,'draw',command)).outcome,'applied')
+ const bad=state()
+ bad.deck.push('dog4')
+ const broken=JSON.stringify(bad)
+ sqlite.prepare('UPDATE rooms SET data=?,checkpoint=? WHERE code=?').run(broken,broken,code)
+ await api(0,'rejoin',{...key,reclaim:true},422)
+ assert.equal(read().quarantined,1)
+ assert.equal(read().data,broken)
+ assert.equal(read().checkpoint,broken)
+})
+
+test('An automatic pass wins at its exact deadline, even before the next player polls',async t=>{
+ const wait=freshClock(t),tabId=crypto.randomUUID()
+ const host=await api(0,'create',{name:'Host',tabId})
+ code=host.code
+ const key={tabId,leaseEpoch:host.leaseEpoch}
+ await api(1,'join',{name:'Other'})
+ const {step,match}=await api(0,'start',key)
+ const r=state(),[a,b]=r.players,until=Date.now()+10000
+ r.active=b.id
+ r.queue=[{type:'block',who:b.id,to:b.id,k:'skip',seq:['skip'],until,windowId:step,
+  eligible:[a.id],auto:{[a.id]:Date.now()+5000},pass:[]}]
+ sqlite.prepare('UPDATE rooms SET data=? WHERE code=?').run(JSON.stringify(r),code)
+ wait(5000)
+ const pass={...key,step,match,actionSeq:1,v:'pass',windowId:step,window:until}
+ const next=await api(0,'choose',pass)
+ assert.equal(next.outcome,'advanced')
+ assert.equal(next.prompt,null)
+ assert.equal((await api(0,'choose',pass)).outcome,'duplicate')
+ assert.equal(state().step,next.step)
 })

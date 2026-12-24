@@ -23,7 +23,7 @@ const schema=z.object({
   'pause','resume','preset','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
   'botSpeed','arrange','preview','shuffleNow','feedNow','alterNow','cancelNow','cancelShuffle','play','choose','draw','blind','bark']),
  playerId:text,token:text,code:text,tabId:identifier,
- sync:z.optional(z.boolean()),layoutVersion:counter,revision:counter,
+ ordered:z.optional(z.boolean()),windowId:counter,sync:z.optional(z.boolean()),layoutVersion:counter,revision:counter,
  reclaim:z.optional(z.boolean()),resumeToken:identifier,resumeEpoch:counter,
  version:counter,actionSeq:z.optional(z.int().check(z.positive())),visibilitySeq:counter,leaseEpoch:counter,step:counter,window:counter,
  name:text,dog:counter,nickname:text,avatarId:counter,

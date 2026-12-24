@@ -256,7 +256,7 @@ function Decision({r,send,busy,m,hand,cardMotion}:Props&{m:Prompt;hand:number[];
  // Position 1 is the slider default. Only a saved draft represents a real selection.
  const awaitingPlacement=insert&&!!m.previewUntil&&!m.draft?.revision
  const barUntil=reaction?m.until:m.previewUntil
- const choose=(v:string)=>!locked&&!syncing&&send({action:'choose',step:r.step,v,order,window:m.until,revision:m.draft?.revision})
+ const choose=(v:string)=>!locked&&!syncing&&send({action:'choose',step:r.step,v,order,window:m.until,windowId:m.windowId,revision:m.draft?.revision})
  function pickOption(o:Prompt['options'][number]){
   if(!m.select)return choose(o.v)
   const count=picked.filter(x=>x===o.v).length
@@ -423,7 +423,7 @@ function CardPreview({r,send,busy,card,close}:Props&{card:Item;close:()=>void}){
      {m&&end?<div className="readingResponse" ref={expanded(r)?response:null}>
        <div className="row"><strong>{m.title}</strong><Clock r={r} until={end}/></div>
        <p>{m.desc}</p>
-       {m.readOnly?<Watching r={r} m={m}/>:<div className="reactChoices">{m.options.map(o=><ActionButton action="choose" choice={o.v} key={o.v} data-cue={o.v==='pass'?'pass':undefined} className={'pill '+(o.card?'gold':'')} disabled={busy} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
+       {m.readOnly?<Watching r={r} m={m}/>:<div className="reactChoices">{m.options.map(o=><ActionButton action="choose" choice={o.v} key={o.v} data-cue={o.v==='pass'?'pass':undefined} className={'pill '+(o.card?'gold':'')} disabled={busy} onClick={()=>send({action:'choose',v:o.v,window:m.until,windowId:m.windowId})}>
          {o.card&&<CardArt k={o.card}/>}{o.label}
        </ActionButton>)}</div>}
      </div>:r.me===r.active&&!r.waiting&&<div className="readingResponse row"><strong>Your turn</strong>{!r.untimed&&<Clock r={r} until={r.time+turnMs}/>}</div>}
@@ -550,7 +550,7 @@ export function ReactionTray({r,send,busy}:Props){
    <div className="reactionText"><strong>{m.desc}{m.kind!=='claim'&&teamOf(r,r.me)&&' First team response counts.'}</strong><Clock key={m.passAt||m.until} r={r} until={m.passAt||m.until}/></div>
    {m.readOnly?<Watching r={r} m={m}/>:<div className="reactChoices">
     {m.kind==='block'&&m.options.length===1&&<small>You have no playable Nope. You can pass now or wait.</small>}
-    {m.options.map(o=><ActionButton action="choose" choice={o.v} key={o.v} data-cue={o.v==='pass'?'pass':undefined} disabled={busy} className={'pill '+(o.card||o.v==='blind'?'gold':'')} onClick={()=>send({action:'choose',v:o.v,window:m.until})}>
+    {m.options.map(o=><ActionButton action="choose" choice={o.v} key={o.v} data-cue={o.v==='pass'?'pass':undefined} disabled={busy} className={'pill '+(o.card||o.v==='blind'?'gold':'')} onClick={()=>send({action:'choose',v:o.v,window:m.until,windowId:m.windowId})}>
      {o.card&&<CardArt k={o.card}/>}{o.label}
     </ActionButton>)}
    </div>}

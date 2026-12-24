@@ -87,7 +87,7 @@ test('New teammates cancel internal claims and complete each outside claim in or
  assert.equal(r.teams[0].claim.by,id(4))
  assert.equal(r.teams[0].inheritedClaims.length,1)
  reload()
- r.debt=3
+ r.attacked=true;r.debt=3;r.chain=[{to:r.active,added:3,remaining:3}]
  r.deck.unshift(take('dog4'),take('dog5'),take('dog6'))
  for(const next of [4,5,null]){
   act(0,'draw')

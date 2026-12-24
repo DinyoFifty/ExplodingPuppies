@@ -625,3 +625,18 @@ test('A late deletion receipt cannot clear a new guest or report successful bloc
  localStorage.removeItem=()=>{throw Error('Denied')}
  assert.equal(clearGuestData(b.playerId),false)
 })
+
+test('Lost claim recovery needs explicit fresh evidence and keeps the last acknowledged token',()=>{
+ browser()
+ const playerId=crypto.randomUUID(),resumeToken=crypto.randomUUID(),code='ABCDEFG'
+ const cache=new SavedRooms(playerId)
+ const row={code,phase:'play',name:'Pup',dog:0,total:3,round:1,turn:1,leaseEpoch:9}
+ assert.equal(cache.reclaim(code,[row]),undefined)
+ cache.bind({...row,leaseEpoch:7,resumeToken})
+ assert.deepEqual(cache.reclaim(code,[row]),{resumeToken,resumeEpoch:9})
+ assert.deepEqual(cache.credentials(code),{resumeToken,resumeEpoch:7})
+ for(const delta of [{code:'HJKKLMN'},{leaseEpoch:6},{phase:'end'},{leaseEpoch:undefined}])
+  assert.equal(cache.reclaim(code,[{...row,...delta}]),undefined)
+ cache.drop(code,true)
+ assert.equal(cache.reclaim(code,[row]),undefined)
+})

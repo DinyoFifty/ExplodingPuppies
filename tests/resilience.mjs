@@ -1634,3 +1634,59 @@ test('Returning to a tab summarizes only public deltas once and never crosses ro
  leavingTable(r)
  assert.equal(recap({...next,match:'next'}),undefined)
 })
+
+test('Equal versions reject contradictory public or private state but tolerate clock refreshes',async()=>{
+ const {acceptSnapshot}=await import('../app/transport.ts')
+ const v={code:'ABCDEFG',me:'x',leaseEpoch:4,version:17,round:1,step:6,host:'x',active:'y',turn:2,
+  direction:1,debt:1,hand:[{k:'nope',id:'private'}],layout:['private'],now:0}
+ for(const delta of [{host:'y'},{active:'x'},{turn:3},{debt:3},{direction:-1},{hand:[]},{layout:[]}]){
+  assert(!acceptSnapshot(v,{...v,...delta}))
+ }
+ assert(acceptSnapshot(v,{...v,now:20}))
+ assert(acceptSnapshot(v,{...v,version:18,layout:[]}))
+ assert(!acceptSnapshot(v,{...v,version:18,debt:2}))
+})
+
+test('An expired recovered decision forces a fresh read before input unlocks',async()=>{
+ const {expiredOnReturn}=await import('../app/transport.ts')
+ const v={phase:'play',now:500,prompt:{kind:'give',until:500}}
+ assert(expiredOnReturn(v))
+ assert(!expiredOnReturn({...v,now:499}))
+ assert(!expiredOnReturn({...v,untimed:true}))
+ assert(!expiredOnReturn({...v,pausedAt:490}))
+ assert(!expiredOnReturn({...v,spectator:true}))
+ assert(expiredOnReturn({...v,prompt:null,reactionUntil:500}))
+ for(const kind of ['claim','watch','block']){
+  assert(expiredOnReturn({...v,untimed:true,prompt:{kind,until:500}}))
+  assert(expiredOnReturn({...v,prompt:{kind,until:600,passAt:500}}))
+ }
+})
+
+test('Curse hides marked faces and card IDs only from their owner. Spectators cannot receive a private projection',async()=>{
+ const {game}=await import('./team-fixture.mjs')
+ const {r,give,show}=game(4,true,false,true)
+ give(0,'dog4','dog5')
+ const p=r.players[0]
+ p.hand[0].mark=true
+ const visible={...show(0),version:1}
+ assert(validView(visible))
+ assert(!validView({...visible,hand:[],legal:[]}))
+ p.cursed=true
+ const blind={...show(0),version:2}
+ assert(validView(blind))
+ assert.deepEqual(blind.hand,[])
+ assert.deepEqual(blind.players[0].marks,[])
+ assert(!validView({...visible,hand:visible.hand.map(c=>({...c,mark:false}))}))
+ assert(!validView({...blind,hand:visible.hand,legal:visible.legal}))
+ assert(!validView({...blind,layout:[p.hand[0].id]}))
+ const {view}=await import('../game/engine.ts')
+ const watch={...view(r,null,r.time),version:2}
+ assert(validView(watch))
+ for(const delta of [{choices:['dog5']},{layout:[]},{hand:visible.hand},{queuedShuffle:p.hand[0].id}])
+  assert(!validView({...watch,...delta}))
+ for(const publicView of [watch,show(1),show(2),show(3)]){
+  assert.deepEqual(publicView.players[0].marks,['dog4'])
+  assert(!JSON.stringify(publicView).includes('dog5'))
+ }
+ for(const v of [blind,watch,show(1)])for(const c of p.hand)assert(!JSON.stringify(v).includes(c.id))
+})

@@ -47,6 +47,13 @@ export class SavedRooms{
   }catch{}
   remove(key)
  }
+ // Only an explicit Play here gesture can use a newer directory epoch.
+ // Keep the last acknowledged credentials until the room accepts the claim.
+ reclaim(code:string,rows:SavedRoom[]){
+  const current=this.credentials(code),row=clean(rows).find(s=>s.code===code)
+  if(!current||!row||row.phase==='end'||!row.leaseEpoch||row.leaseEpoch<=current.resumeEpoch)return
+  return {resumeToken:current.resumeToken,resumeEpoch:row.leaseEpoch}
+ }
  active(){
   const code=read(this.activeKey)
   return this.credentials(code)?code:''

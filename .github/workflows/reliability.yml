@@ -1,0 +1,52 @@
+name: Game stress tests
+on:
+  pull_request:
+    paths:
+      - 'game/**'
+      - 'worker/**'
+      - 'app/transport.ts'
+      - 'tests/**'
+      - 'package*.json'
+      - '.github/workflows/reliability.yml'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: First seed in this range
+        type: number
+        default: 0
+        required: true
+      games:
+        description: Number of consecutive randomized games
+        type: number
+        default: 3000
+        required: true
+permissions:
+  contents: read
+jobs:
+  stress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Validate games and replay pinned cases
+        env:
+          FIRST: ${{ inputs.seed }}
+          COUNT: ${{ inputs.games }}
+        run: |
+          node tests/stress.mjs --edges --seed "${FIRST:-0}" --games "${COUNT:-50}" --json | tee stress.json
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stress-summary
+          path: stress.json
+          if-no-files-found: error
+      - run: npm run build:worker
+      - run: npm run test:worker

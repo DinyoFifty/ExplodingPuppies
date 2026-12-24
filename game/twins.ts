@@ -1,6 +1,6 @@
 import type {Room,Seat} from './engine.ts'
 import {entities,type Team} from './entities.ts'
-import {checkHandIds} from './integrity.ts'
+import {checkHandIds,invariantFailure} from './integrity.ts'
 import {boostCount,enhancedCard,godBoostEnabled,handSlots,isDefuse,twinsEnabled,type Key} from './model.ts'
 import {putAt,takeAt} from './pile.ts'
 
@@ -127,7 +127,7 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  const {who,twins:targets}=j,boosts=boostCount(j),size=j.teamSize??boosts+2
  if(!twinsEnabled||!spentTwins(r,j)||!targets||targets.length!==size-1||
    new Set(targets).size!==targets.length||j.aim!==targets[0]||!teamId||
-   r.players.some(p=>p.id===teamId)||r.teams?.some(t=>t.id===teamId))throw Error('Invalid Twins merger')
+   r.players.some(p=>p.id===teamId)||r.teams?.some(t=>t.id===teamId))invariantFailure('ownership','Invalid Twins merger')
  // A blind Nope can cause a death after a legal declaration. Keep the
  // cards spent and don't take any hazards if the targets are no longer legal.
  const valid=twinsTargets(r,who,boosts,size)
@@ -194,7 +194,7 @@ export function mergeTwins(r:Room,j:Job,rand:(n:number)=>number,teamId:string):T
  r.active=team.id
  r.queue=queue
  const owners=entities(r)
- if(!hazardBalance(r))throw Error('Invalid hazard balance after Twins')
+ if(!hazardBalance(r))invariantFailure('hazards','Invalid hazard balance after Twins')
  for(const p of owners){
   if(p.claim)p.claim.by=owner(p.claim.by)
   if('members' in p)for(const c of p.inheritedClaims??[])c.by=owner(c.by)

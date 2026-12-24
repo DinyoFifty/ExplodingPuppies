@@ -148,7 +148,7 @@ test('Nope or a lost teammate cancels the whole declaration. No refund, fallback
   give(5,'nope')
   if(cancel==='death'){
    give(4,'boom','streak')
-   r.players[4].cursed=true
+   r.curse=true;r.players[4].cursed=true
   }
   const before=r.deck.slice()
   reject(()=>act(0,'play',{...play,target:id(0)}))
