@@ -653,7 +653,16 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 
 .savedEntry{display:flex;align-items:center;gap:9px}
 .savedEntry .savedRow{flex:1;min-width:0;padding-inline:9px;gap:7px}
-.savedEntry .circle:hover{background:#ffc597}
+.savedEntry .circle{background-color:#ffb19b;transition:transform .11s var(--motion-ease),background-color .2s,color .16s}
+.savedEntry .circle[data-confirm-remove]{
+ background-color:#ad1e32;color:#fff;box-shadow:inset 0 0 0 2px #ffcfbf,0 2px var(--ink)
+}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ main:not(.calm) .savedEntry .circle[data-confirm-remove]{
+  background-image:linear-gradient(110deg,transparent 37%,#ffbbae99 49%,transparent 61%);
+  background-size:250% 100%;animation:sweep .75s ease-out
+ }
+}
 .savedEntry .savedRow small{overflow-wrap:anywhere}
 @media(max-width:380px){.savedEntry .savedRow strong{font-size:1.08rem}.savedEntry .savedRow>svg{display:none}}
 

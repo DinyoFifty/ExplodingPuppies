@@ -95,6 +95,36 @@ export function Header({room,sound,toggle,show,children}:{children?:ReactNode;ro
  {children}</header>
 }
 export {Modal} from './modal'
+function RemoveRoom({room,send,busy}:{room:SavedRoom;send:Act;busy:boolean}){
+ const [until,setUntil]=useState(0)
+ const button=useRef<HTMLButtonElement>(null)
+ useEffect(()=>{
+  if(!until)return
+  const cancel=()=>setUntil(0)
+  const outside=(e:Event)=>{if(!button.current?.contains(e.target as Node))cancel()}
+  const escape=(e:KeyboardEvent)=>{if(e.key==='Escape')cancel()}
+  const timer=window.setTimeout(cancel,until-Date.now())
+  document.addEventListener('pointerdown',outside,true)
+  document.addEventListener('focusin',outside,true)
+  document.addEventListener('keydown',escape)
+  document.addEventListener('visibilitychange',cancel)
+  return()=>{
+   window.clearTimeout(timer)
+   document.removeEventListener('pointerdown',outside,true)
+   document.removeEventListener('focusin',outside,true)
+   document.removeEventListener('keydown',escape)
+   document.removeEventListener('visibilitychange',cancel)
+  }
+ },[until])
+ function remove(){
+  const now=Date.now()
+  if(now>=until){setUntil(now+3000);return}
+  setUntil(0)
+  void send({action:'forget',code:room.code,leaseEpoch:room.leaseEpoch})
+ }
+ return <button ref={button} type="button" className="circle little" disabled={busy} onClick={remove}
+  data-confirm-remove={!!until||undefined} aria-label={until?'Confirm removal of room '+room.code+'. Solo rooms will be deleted.':'Remove room '+room.code}><X/></button>
+}
 function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean}){
  const row=(s:SavedRoom)=><div className="savedEntry" key={s.code}><button className="savedRow" disabled={busy} type="button" onClick={()=>send({action:'rejoin',code:s.code})}>
   <Avatar dog={s.dog}/><span>
@@ -102,9 +132,7 @@ function SavedGames({saved,send,busy}:{saved:SavedRoom[];send:Act;busy:boolean})
     <small>{s.code} · {s.phase==='play'?(s.pausedAt!=null||s.sleeping?'Paused':'Turn '+s.turn):s.total+(s.total===1?' player':' players')}</small>
   </span><ChevronRight/>
  </button>
- <button type="button" className="circle little" aria-label={'Remove room '+s.code} disabled={busy} onClick={()=>{
-   if(window.confirm('Leave '+s.code+' and remove it from your list? Solo rooms will be deleted. Your stats will stay.'))void send({action:'forget',code:s.code,leaseEpoch:s.leaseEpoch})
- }}><X/></button></div>
+ <RemoveRoom key={s.leaseEpoch} room={s} send={send} busy={busy}/></div>
  return <div className="savedGames">
   {row(saved[0])}
   {saved.length>1&&<details><summary>Other rooms ({saved.length-1})</summary>

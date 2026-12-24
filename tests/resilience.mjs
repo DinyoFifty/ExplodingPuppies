@@ -844,6 +844,22 @@ test('Repeat guards stop held keys and double clicks, leaving other buttons avai
  guard(one);guard(two);guard(three)
  assert(!one.prevented&&two.prevented&&two.stopped&&!three.prevented)
 })
+test('A quick second tap confirms only the same armed room X and protects the row that replaces it',()=>{
+ const guard=guardClicks()
+ const button={dataset:{}}
+ function tap(target){
+  const e={target:{closest:()=>target},detail:1,clientX:302,clientY:250,
+   preventDefault(){this.prevented=true},stopPropagation(){}}
+  guard(e)
+  return !e.prevented
+ }
+ assert(tap(button))
+ button.dataset.confirmRemove='true'
+ assert(tap(button))
+ delete button.dataset.confirmRemove
+ assert(!tap(button))
+ assert(!tap({dataset:{confirmRemove:'true'}}))
+})
 test('Scrolling to another lobby switch keeps it tappable without double-submitting a prompt',()=>{
  const guard=guardClicks()
  const list={scrollTop:0}

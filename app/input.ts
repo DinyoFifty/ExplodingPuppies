@@ -46,10 +46,10 @@ export function guardClicks(){
   const scrolled=scroll!==undefined&&lastScroll!==undefined&&Math.abs(scroll-lastScroll)>=12
   // A completed speed step can immediately be followed by another one.
   // Its separate in-flight lock and displayed tier reject duplicate writes.
-  // Reversing a lobby switch is safe. Never exempt a replacement button
-  // under the same finger, a draw, or a time-limited choice.
-  const reversal=button===last&&scroll!==undefined&&!scrolled
-  if(!reversal&&(button===last||sameSpot&&!scrolled)&&now-at<280&&!button.closest?.('.botSpeed')){
+  // Allow a switch reversal or a second tap on the armed room X.
+  // Never exempt a replacement button under the same finger.
+  const intentionalRepeat=button===last&&(scroll!==undefined?!scrolled:button.dataset?.confirmRemove==='true')
+  if(!intentionalRepeat&&(button===last||sameSpot&&!scrolled)&&now-at<280&&!button.closest?.('.botSpeed')){
    e.preventDefault()
    e.stopPropagation()
    return
