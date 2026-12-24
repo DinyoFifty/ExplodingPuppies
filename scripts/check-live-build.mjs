@@ -1,10 +1,16 @@
 import {globSync,readFileSync} from 'node:fs'
-import {releaseId} from './release.mjs'
+import {releaseId,serverOrigin} from './release.mjs'
 import {cleanupScript} from '../worker/cache.ts'
 const expected=releaseId('pages')
 const html=readFileSync('out/index.html','utf8')
 const styles=globSync('assets/**/*.css',{cwd:'out'})
 const head=html.split('</head>')[0]
+const origin=serverOrigin(process.env.VITE_BACKEND_URL?.trim(),false)
+const policy=head.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1].split('; ')
+const connections="connect-src 'self'"+(origin?' '+origin+' '+origin.replace(/^https:/,'wss:'):'')
+if(!policy?.includes("default-src 'self'")||!policy.includes(connections)||!policy.includes("base-uri 'none'")||
+   policy.some(value=>value.startsWith('script-src'))||head.indexOf('Content-Security-Policy')>head.indexOf('<script'))
+ throw Error('Pages must restrict scripts and API connections before the first script loads')
 if(styles.length!==1||!/-[\w-]{8,}\.css$/.test(styles[0])||
    !head.includes('href="/ExplodingPuppies/'+styles[0]+'"')||html.match(/rel="stylesheet"/g)?.length!==1)
  throw Error('Pages must link its single hashed stylesheet in the document head')

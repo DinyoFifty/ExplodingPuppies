@@ -1203,3 +1203,16 @@ test('Submission feedback follows only the chosen action, option and physical NO
  assert.deepEqual(active({action:'shuffleNow',cardId:'a'}),[[3,'Ready']])
  assert.deepEqual(active({action:'play',slots:[1]}),[])
 })
+
+test('The Home-only info button is between sound and settings and lists all five topics without a destructive default',async()=>{
+ const {About}=await tsImport('../app/about.tsx',import.meta.url)
+ for(const sound of [true,false]){
+  const home=render(Header,{room:null,sound})
+  assert.match(home,/My stats.*(?:Mute|Enable) sounds.*aria-label="About &amp; Legal".*aria-label="Settings"/s)
+ }
+ for(const phase of ['lobby','play','end'])assert(!render(Header,{room:{...table,phase}}).includes('About &amp; Legal'))
+ const about=render(About,{close:()=>{},erase:()=>assert.fail()})
+ const labels=[...about.matchAll(/<button[^>]*aria-label="([^"]+)"/g)].map(m=>m[1])
+ assert.deepEqual(labels,['Close','Privacy Policy','Terms of Use','Copyright &amp; Credits','Delete My Data','Accessibility'])
+ assert(!about.includes('Delete permanently'))
+})

@@ -15,6 +15,9 @@ const reactions=z.object({
  rules:z._default(z.record(z.string(),z.enum(['always','never'])),{}),
  delay:z._default(z.number().check(z.refine(Number.isInteger)),-1)
 })
+// Deletion has exactly one subject, the current guest key. Do not accept a
+// room, a second identity, a legacy token or unrelated command fields.
+const erasure=z.strictObject({action:z.literal('deleteData'),playerId:z.guid(),v:z.literal('DELETE')})
 const schema=z.object({
  action:z.enum(['getPreferences','savePreferences','profile','saveProfile','stats','rate','report','saved','create','join','rejoin','view','spectate','disconnect','pups','leave','forget','save',
   'pause','resume','preset','bot','kick','pack','start','first','lobby','reaction','preferences','revive','meter','curse','extraPuppies','combos','full','quick','untimed',
@@ -51,7 +54,8 @@ export async function readCommand(request:Request){
   if(size>maxBytes){void reader.cancel().catch(()=>{});throw new Oversize('Request too large.')}
   text+=decoder.decode(value,{stream:true})
  }
- const parsed=schema.safeParse(JSON.parse(text+decoder.decode()))
+ const input=JSON.parse(text+decoder.decode())
+ const parsed=input?.action==='deleteData'?erasure.safeParse(input):schema.safeParse(input)
  check(parsed.success,'Invalid request.')
  const c=parsed.data as Command&Pick<z.infer<typeof schema>,'settings'>&Partial<PlayerProfile>&{token?:string}
  if(c.action!=='arrange'&&size>commandBytes)throw new Oversize('Request too large.')

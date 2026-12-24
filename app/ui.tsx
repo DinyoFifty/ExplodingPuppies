@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 'use client'
 import {lazy,Suspense,createContext,useCallback,useId,useContext,useMemo,useState,useEffect,useLayoutEffect,useRef,useSyncExternalStore,type CSSProperties as CSS,type ReactNode} from 'react'
-import {X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
+import {Info,X,ChevronRight,ChevronLeft,Dices,UsersRound,Plus,ArrowLeft,KeyRound,Trophy,Volume2,VolumeX,BookOpen,Copy,Check,Share2,Link2,Bot,Crown,Eye,PawPrint,Layers3,Play,LogOut,Star,Bone} from 'lucide-react'
 import {basePath,gameBuild} from '../game/build'
 import {ActionButton} from './pending'
 import {Achievements} from './achievements'
@@ -109,6 +109,7 @@ export function Header({room,sound,toggle,show,children}:{children?:ReactNode;ro
  {room&&<button className="glass" onClick={()=>show('help')} aria-label="How to play"><BookOpen/></button>}
  <button className="glass" onClick={()=>show('stats')} aria-label="My stats"><Trophy/><span className={room?'hideSm':''}> My stats</span></button>
  <button className="glass sound" onClick={toggle} title={sound?'Mute sounds':'Enable sounds'} aria-label={sound?'Mute sounds':'Enable sounds'}>{sound?<Volume2/>:<VolumeX/>}</button>
+ {!room&&<button className="glass about" aria-label="About &amp; Legal" title="About &amp; Legal" aria-haspopup="dialog" onClick={()=>show('about')}><Info/></button>}
  {!room&&<button className="glass settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={()=>show('settings')}><Settings/></button>}
  </div>
  {children}</header>

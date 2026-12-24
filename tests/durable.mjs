@@ -14,6 +14,17 @@ const bundle=readFileSync('work/worker-bundle/cloudflare.js','utf8')
 const harness=`
 import handler,{GameRoom,PlayerDirectory} from './cloudflare.js'
 export class TestDirectory extends PlayerDirectory{
+ async eraseFixture(seed,retry){
+  if(retry)await this.alarm()
+  const sql=this.ctx.storage.sql
+  if(seed){
+   const match=crypto.randomUUID()
+   for(const {guest} of sql.exec('SELECT guest FROM player_profiles').toArray())
+    sql.exec('INSERT INTO results VALUES(?,?,?,?,?,?,?,?,?,?)',guest,match,1,2,3,4,5,'{}','{}',1)
+  }
+  return ['player_profiles','player_preferences','results','seats','retired_guests','pending_erasure']
+   .map(name=>sql.exec('SELECT count(*) AS n FROM '+name).one().n)
+ }
  async insertSamples(code){
   const sql=this.ctx.storage.sql
   const {guest,summary,touched,expires}=sql.exec('SELECT * FROM seats WHERE code=?',code).one()
@@ -44,6 +55,7 @@ export class TestRoom extends GameRoom{
 export default {
  async fetch(req,env,ctx){
   const u=new URL(req.url)
+  if(u.pathname==='/erase-fixture')return Response.json(await env.DIRECTORY.getByName('players-v1').eraseFixture(u.searchParams.has('seed'),u.searchParams.has('retry')))
   if(u.pathname==='/stored')return Response.json(await env.ROOMS.getByName(u.searchParams.get('code')).storedRoom())
   if(u.pathname==='/samples'){
    await env.DIRECTORY.getByName('players-v1').insertSamples(u.searchParams.get('code'))
@@ -65,9 +77,12 @@ const bob={playerId:crypto.randomUUID(),tabId:crypto.randomUUID()}
 const call=async(actor,action,fields={},expected=200)=>{
  const res=await mf.dispatchFetch(url,{method:'POST',headers:{origin,'Content-Type':'application/json'},body:JSON.stringify({...actor,action,...fields})})
  const text=await res.text()
- assert.equal(res.status,expected,action+' '+text.slice(0,300))
+ assert.equal(res.status,expected,action+' returned '+res.status)
  assert.equal(res.headers.get('Access-Control-Allow-Origin'),origin)
  assert.equal(res.headers.get('X-Game-Build'),build)
+ assert.match(res.headers.get('Cache-Control'),/^(private, )?no-store$/)
+ assert.equal(res.headers.get('X-Content-Type-Options'),'nosniff')
+ assert.equal(res.headers.get('Referrer-Policy'),'no-referrer')
  return JSON.parse(text)
 }
 const inspect=async(code,expire=false)=>(await mf.dispatchFetch('https://worker.test/inspect?code='+code+(expire?'&expire':''))).json()
@@ -287,5 +302,88 @@ test('Rejected commands preserve the room, and a drained Worker restores the ful
   const resumed=await stored()
   await call(alice,'view',key,409)
   assert.deepEqual(await stored(),resumed)
+ }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
+})
+
+test('Deleting a guest clears directory records, solo rooms, leases and both snapshots without erasing other players',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ep-delete-'))
+ mf=start(dir)
+ const counts=async(seed=false)=>(await mf.dispatchFetch('https://worker.test/erase-fixture'+(seed?'?seed':''))).json()
+ const guest={playerId:alice.playerId}
+ const erase=()=>call(guest,'deleteData',{v:'DELETE'})
+ try{
+  for(const [actor,name] of [[alice,'QA Sun'],[bob,'QA Moon']]){
+   await call(actor,'saveProfile',{nickname:name,avatarId:0})
+   await call(actor,'savePreferences',{settings:{reactions:{rules:{},delay:5},tips:false,sorted:false,motion:true}})
+  }
+  const solo=await call(alice,'create',{name:'QA Sun',reclaim:true})
+  const waiting=await call(alice,'create',{name:'QA Sun'})
+  const remaining=await call(bob,'join',{code:waiting.code,name:'QA Moon'})
+  const shared=await call(alice,'create',{name:'QA Sun',reclaim:true})
+  const {code,leaseEpoch}=shared
+  const other=await call(bob,'join',{code,name:'QA Moon',reclaim:true})
+  const started=await call(alice,'start',{code,leaseEpoch})
+  const paused=await call(alice,'pause',{code,leaseEpoch,step:started.step})
+  assert(paused.pausedAt)
+  assert.deepEqual(await counts(true),[2,2,2,5,0,0])
+  for(const fields of [{},{v:'no'},{v:'DELETE',target:bob.playerId},{v:'DELETE',code},{v:'DELETE',token:bob.playerId}])
+   await call(guest,'deleteData',fields,400)
+  const noOrigin=await mf.dispatchFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...guest,action:'deleteData',v:'DELETE'})})
+  assert.equal(noOrigin.status,403)
+  assert.deepEqual(await counts(),[2,2,2,5,0,0])
+  const reader=await socket(code)
+  const live=JSON.parse(await send(reader,JSON.stringify({...alice,code,leaseEpoch,action:'view'})))
+  assert.equal(live.status,200)
+  const closed=new Promise(resolve=>reader.addEventListener('close',e=>resolve(e.code),{once:true}))
+  assert.deepEqual(await erase(),{deleted:true})
+  assert.equal(await Promise.race([closed,new Promise(resolve=>setTimeout(resolve,3000))]),4001)
+  assert.deepEqual(await counts(),[1,1,1,2,1,0])
+  assert.equal((await inspect(solo.code)).row,null)
+  const stored=await (await mf.dispatchFetch('https://worker.test/stored?code='+code)).json()
+  assert.equal(stored.data,stored.checkpoint)
+  for(const value of ['QA Sun',alice.playerId,alice.tabId,shared.resumeToken])assert(value&&!JSON.stringify(stored).includes(value))
+  assert(stored.presence.includes(other.resumeToken))
+  const view=await call(bob,'view',{code,leaseEpoch:other.leaseEpoch})
+  assert.equal(view.host,other.me)
+  assert.equal(view.pausedAt,paused.pausedAt)
+  assert(view.players.some(p=>p.id===shared.me&&p.bot&&p.name==='Former player'))
+  const lobby=await call(bob,'view',{code:waiting.code,leaseEpoch:remaining.leaseEpoch})
+  assert.equal(lobby.players.length,1)
+  assert.equal(lobby.host,remaining.me)
+  await call(bob,'resume',{code,leaseEpoch:other.leaseEpoch,step:view.step})
+  assert.equal((await call(bob,'stats')).games,1)
+  assert.equal((await call(bob,'profile')).nickname,'QA Moon')
+  assert.equal((await call(bob,'saved')).rooms.length,2)
+  await mf.dispose()
+  mf=start(dir)
+  assert.deepEqual(await erase(),{deleted:true})
+  for(const action of ['profile','saveProfile','saved','stats','getPreferences','rejoin']){
+   const gone=await call(alice,action,{code,nickname:'QA Sun',avatarId:0},410)
+   assert.equal(gone.deleted,true)
+  }
+  assert.deepEqual(await counts(),[1,1,1,2,1,0])
+  assert.equal((await call(bob,'view',{code,leaseEpoch:other.leaseEpoch})).me,other.me)
+ }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
+})
+
+test('Erasure confirms only after the last batch of saved rooms, including after a restart',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'ep-delete-batch-'))
+ mf=start(dir)
+ const guest={playerId:alice.playerId}
+ try{
+  const rooms=[]
+  for(let i=0;i<9;i++)rooms.push((await call(alice,'create',{name:'QA Lake'})).code)
+  assert.equal((await call(guest,'saved')).rooms.length,9)
+  assert.deepEqual(await call(guest,'deleteData',{v:'DELETE'},202),{pending:true})
+  const pending=await call(guest,'profile',{},409)
+  assert.equal(pending.deleted,undefined)
+  await mf.dispose()
+  mf=start(dir)
+  // Run the directory alarm with no client present.
+  const counts=await (await mf.dispatchFetch('https://worker.test/erase-fixture?retry')).json()
+  assert.equal(counts.at(-1),0)
+  assert.deepEqual(await call(guest,'deleteData',{v:'DELETE'}),{deleted:true})
+  for(const code of rooms)assert.equal((await inspect(code)).row,null)
+  assert.equal((await call(guest,'saved',{},410)).deleted,true)
  }finally{await mf.dispose();rmSync(dir,{recursive:true,force:true})}
 })

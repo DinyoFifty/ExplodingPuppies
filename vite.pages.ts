@@ -20,6 +20,11 @@ export default defineConfig(({mode})=>{
  if(process.env.CI&&!server)throw Error('Configure VITE_BACKEND_URL before publishing Pages.')
  // Keep the preview separate from Home and never inline a full deck into JS.
  const grid=printGrid(),quality=70
+ // Authorize only this release's API and socket. CSS uses inline variables
+ // for card positions, but scripts must always come from the game origin.
+ const remote=server?' '+server+' '+server.replace(/^http/,'ws'):''
+ const policy=["default-src 'self'","base-uri 'none'","object-src 'none'","frame-src 'none'","form-action 'none'",
+  "connect-src 'self'"+remote,"style-src 'self' 'unsafe-inline'","img-src 'self' data: blob:","media-src 'self' data: blob:"].join('; ')
  const key=art.copy().update(JSON.stringify({grid,quality})).digest('hex').slice(0,16)
  const sheetFile='assets/prints-'+key+'.webp'
  return {
@@ -35,7 +40,10 @@ export default defineConfig(({mode})=>{
   },
   plugins:[react(),{
    name:'pages-release',
-   transformIndexHtml(html){return html.replace('EP_RELEASE_TAG',build)},
+   transformIndexHtml(html){
+    return html.replace('EP_RELEASE_TAG',build).replace('<meta charset="utf-8">',
+     '<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="'+policy+'">')
+   },
    async generateBundle(){
     const {cells,w,h,width,height,pad}=grid
     const layers=await Promise.all(cells.map(async ({file,left,top})=>({

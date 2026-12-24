@@ -1,6 +1,7 @@
 'use client'
 import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react'
 import {Pending} from './pending'
+import {About} from './about'
 import {Recovery} from './recovery'
 import {telemetry} from './telemetry'
 import {gameBuild,gameUrl,basePath,configured,debug} from '../game/build'
@@ -15,7 +16,7 @@ import {GameAudio} from './audio'
 import {guardClicks,showPress,stopRepeat} from './input'
 import {preserveRoomScroll} from './room-scroll'
 
-import {read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
+import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
 import {leavingTable,recap} from './recap'
 import {keepAwake} from './wake'
@@ -54,14 +55,20 @@ const Reviews=lazy(()=>import('./reviews').then(({Reviews})=>({default:Reviews})
  ()=>({default:()=><p>Round stats couldn’t load. Reload to try again.</p>})))
 const titles:Record<string,string>={settings:'Settings',help:'How to play',stats:'My stats',review:'Round stats',share:'Invite friends',exit:'Save or leave?',players:'Players',history:'Game history',breakdown:'Game history',discard:'Game history',prefs:'Match preferences'}
 export default function Home(){
+ const [cleared,finish]=useState<boolean>()
+ if(cleared!==undefined)return <main className="home"><Scene home/><section className="paper finish" role="status">
+  <h2>{cleared?'Data deleted':'Server data deleted'}</h2>
+  <p>{cleared?'Your guest profile and saved seats have been removed.':'Your browser blocked storage cleanup. Clear site data for this game before playing again.'}</p>
+  <button className="big gold" onClick={()=>location.replace(basePath)}>Back to Home</button>
+ </section></main>
  if(!configured)return <main className="home"><Scene home/><section className="paper finish">
   <h2>Exploding Puppies</h2>
   <p role="alert">Multiplayer is offline. The game server hasn’t been configured.</p>
   <small className="buildStamp" title={gameBuild}>Build {gameBuild.slice(0,8)}</small>
  </section></main>
- return <Recovery><Game/></Recovery>
+ return <Recovery><Game finish={finish}/></Recovery>
 }
-function Game(){
+function Game({finish}:{finish:(clean:boolean)=>void}){
  const [outdated,updateRequired]=useState<'client'|'protocol'|null>(null)
  const workerBuild=useRef('')
  const [summary,setSummary]=useState<ReturnType<typeof recap>>()
@@ -139,6 +146,18 @@ function Game(){
   for(const ctl of reads.current)ctl.abort()
   reads.current.clear()
  },[])
+ const erased=useRef(false)
+ const finishDeletion=useCallback(()=>{
+  if(erased.current||!playerId.current)return
+  erased.current=true
+  stopSaving()
+  stopReads()
+  current.current=null
+  socket.current?.stop()
+  try{broadcasts.current?.postMessage({deleted:true})}catch{}
+  replaceUrl(basePath)
+  finish(clearGuestData(playerId.current))
+ },[finish,stopReads])
  const leaseKey=useCallback((code:string)=>'lease.'+playerId.current+'.'+normalizeCode(code),[])
  const lost=useCallback((v:View)=>{
   const epoch=Number(read(leaseKey(v.code)))
@@ -261,6 +280,7 @@ function Game(){
    setHome({...identity.current!.latest(),initial:''})
  },[audio,cancelPaint,stopReads])
  const request=useCallback(async function request<T=View&{left?:boolean;offset?:number;same?:boolean}>(cmd:Command|ProfileCommand|PreferenceCommand,ctl=new AbortController(),pollTimeout?:number):Promise<T>{
+   if(erased.current)throw Error('Guest retired')
    let start=Date.now()
    const action=cmd.action,room=current.current
    const claim=['create','join','rejoin'].includes(action)
@@ -284,13 +304,13 @@ function Game(){
    const background=['rejoin','getPreferences','profile','view','spectate','saved','stats','pups','report'].includes(action)
    if(background)reads.current.add(ctl)
    try{
-    let status:number,data:{reload?:boolean;error?:string;now?:number;offset?:number;superseded?:boolean}
+    let status:number,data:{reload?:boolean;deleted?:boolean;error?:string;now?:number;offset?:number;superseded?:boolean}
     let protocol=reply?.protocol,build=reply?.build
     if(reply){telemetry.crumb('socket');status=reply.status;data=reply.data as typeof data}
     else{
      start=Date.now()
      const res=await telemetry.request(()=>fetch(gameUrl,{method:'POST',headers:{'Content-Type':'application/json'},body,
-      keepalive:!background,signal:ctl.signal,cache:'no-store'}))
+      keepalive:!background,signal:ctl.signal,cache:'no-store',credentials:'omit',redirect:'error'}))
      status=res.status
      protocol=res.headers.get('x-game-protocol')??undefined
      build=res.headers.get('x-game-build')??undefined
@@ -299,6 +319,8 @@ function Game(){
       throw e
      }
     }
+    if(status===410&&data?.deleted===true)finishDeletion()
+    if(erased.current)throw Error('Guest retired')
     const compatibility=handshake(workerBuild.current,protocol,build)
     if(status===409&&data?.reload===true||compatibility==='incompatible'){
      void telemetry.report('fallback.protocol')
@@ -329,7 +351,7 @@ function Game(){
     if(data?.now!=null&&Number.isSafeInteger(data.now))data.offset=clockOffset(data.now,start,Date.now())
     return data as T
    }finally{clearTimeout(timer);reads.current.delete(ctl)}
- },[lost])
+ },[lost,finishDeletion])
  const step=r?.step
  const send=useCallback(async (c:Command)=>{
   if(lock.current||document.hidden||!navigator.onLine||disconnected||current.current&&blocked&&!revoked.current)return
@@ -477,6 +499,7 @@ function Game(){
     try{
      const channel=broadcasts.current=new BroadcastChannel('ep.lease.'+profile.playerId)
      channel.onmessage=({data})=>{
+      if(data?.deleted===true){void request({action:'profile'}).catch(()=>{});return}
       const v=current.current
       if(v&&!v.spectator&&data?.code===v.code&&Number.isSafeInteger(data.epoch)&&data.epoch>(v.leaseEpoch??0))supersede()
      }
@@ -587,6 +610,11 @@ function Game(){
    if(!hasHome)return
    const cache=rooms.current!
    const changed=(e:StorageEvent)=>{
+    if(e.key==='ep.guest'&&e.oldValue===playerId.current&&e.newValue===null){
+     // Only an authenticated server response may confirm erasure.
+     void request({action:'profile'}).catch(()=>{})
+     return
+    }
     if(e.key==='ep.mute'){
      const enabled=read('mute')!=='1'
      audio.toggle(enabled,false);setSound(enabled)
@@ -608,7 +636,7 @@ function Game(){
    }
    window.addEventListener('storage',changed)
    return()=>window.removeEventListener('storage',changed)
- },[hasHome,leaseKey,lost,reset,supersede,audio])
+ },[hasHome,leaseKey,lost,reset,supersede,audio,request])
  useEffect(()=>{
    if(!onHome)return
    const cache=rooms.current!
@@ -803,6 +831,16 @@ function Game(){
   reset()
  }
  const close=()=>show('')
+ async function erase(){
+  if(current.current||lock.current||!home||resume||disconnected)throw Error('Return to Home first')
+  for(let i=0;i<4;i++){
+   const receipt=await request<{deleted?:boolean;pending?:boolean}>({action:'deleteData',v:'DELETE'})
+   if(receipt?.deleted===true){finishDeletion();return true}
+   if(receipt?.pending!==true)throw Error('No confirmation')
+   await new Promise(resolve=>setTimeout(resolve,800))
+  }
+  return false
+ }
  const input={onPointerDownCapture:showPress,onKeyDownCapture:stopRepeat,onChangeCapture:(e:React.FormEvent)=>{
   if(e.target instanceof HTMLSelectElement&&!e.target.matches(':disabled,[aria-disabled="true"]'))audio.effect('toggle')
  },onClickCapture:(e:React.MouseEvent)=>{
@@ -864,7 +902,8 @@ function Game(){
     r.spectator?<table.Spectator r={r} home={reset}/>:
     r.phase==='end'?<table.Winner celebrate={celebrate} r={r} away={away} send={send} busy={unavailable} show={show}/>:<table.Board readRoom={readRoom} away={away} {...soundControls} teamSession={teamSession} effect={audio.effect} speedPending={speedPending} covered={!!modal||blocked} historyReaction={historyReaction} key={r.match+r.me+(r.players.find(q=>q.id===r.me)?.cursed?'blind':'normal')} r={r} send={send} busy={unavailable} show={show} cardMotion={cardMotion} uiMotion={uiMotion} sorted={prefs.sorted} tips={prefs.tips} sort={sortHand}/>}
   {table&&r&&r.phase!=='lobby'&&r.pausedAt==null&&<table.Reveals key={r.match+r.me} r={r}/>}
-  {modal&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
+  {!r&&modal==='about'&&<About close={close} erase={erase}/>}
+  {modal&&modal!=='about'&&<Modal title={titles[modal]} close={close} wide={modal==='help'}
    dock={table&&historyReaction&&<table.ReactionTray r={r} send={send} busy={unavailable}/>}>
    {!r&&modal==='settings'&&<SettingsPanel awake={awake} setAwake={on=>{save('awake',on?'1':'0');setAwake(on)}} motion={prefs.motion} custom={custom} volume={volume} muted={!sound} setVolume={saveVolume}
     setMotion={motion=>remember({...prefs,motion})}

@@ -30,6 +30,8 @@ const rooms=`
 const directory=`
  CREATE TABLE IF NOT EXISTS player_profiles(guest TEXT PRIMARY KEY,nickname TEXT NOT NULL,avatar_id INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS player_preferences(guest TEXT PRIMARY KEY,settings TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS retired_guests(guest TEXT PRIMARY KEY);
+ CREATE TABLE IF NOT EXISTS pending_erasure(guest TEXT NOT NULL,code TEXT NOT NULL,PRIMARY KEY(guest,code));
  CREATE TABLE IF NOT EXISTS game_limits(subject TEXT PRIMARY KEY,bucket INTEGER NOT NULL,hits INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS game_limits_bucket ON game_limits(bucket);
  CREATE INDEX IF NOT EXISTS results_match ON results(match);

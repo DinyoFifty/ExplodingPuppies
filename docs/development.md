@@ -14,6 +14,14 @@ Use Node.js 24 and run `npm ci` from the repository root. Run `npm run dev` to s
 | Layout and artwork | `app/globals.css`, `app/artwork.ts`, `public/cards/`, `public/dogs.webp` |
 | Database and tests | `worker/sqlite.ts`, `tests/` |
 
+## Guest data and deletion
+
+The guest key grants access. Keep it out of URLs, cookies, logs and reports. The browser migrates old profile cookies into local storage and uses tab storage for recovery. When persistent storage is unavailable, closing the tab can end access.
+
+Home → About & Legal → Delete My Data sends the current guest key and an explicit confirmation in a JSON POST. The directory revokes the key, removes the profile, preferences, results and feedback, and queues saved rooms in one transaction. Room cleanup in `worker/erasure.ts` removes the lease and updates both snapshots. A bot takes over in a shared match. The directory keeps the one-way revocation digest to reject late writes. A pending response means the client must retain its key and retry. A directory alarm also retries if the browser closes.
+
+Test deletion with disposable guests only. Check that a second player can still resume, the retired guest cannot reconnect, and unrelated local storage survives. Never use a real player's saved browser profile for verification.
+
 The local database starts empty. This repo contains source and assets only. Live player records, guest keys, deployment access, and production project IDs stay outside GitHub. Keep secret files and local databases out of commits.
 
 ## Checks

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {loadProfile,openProfile,rememberProfile,ProfileSession,save,nicknameDraft} from '../app/identity.ts'
+import {loadProfile,openProfile,rememberProfile,clearGuestData,ProfileSession,save,nicknameDraft} from '../app/identity.ts'
 import {roomLink,retryDelay,clockOffset,remainingMs} from '../app/transport.ts'
 import {SavedRooms} from '../app/saved-rooms.ts'
 import {readStats} from '../app/guest-stats.ts'
@@ -8,9 +8,12 @@ import {readStats} from '../app/guest-stats.ts'
 function browser(){
  const entries=new Map()
  let cookie=''
- Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
-  getItem:k=>entries.get(k)??null,setItem:(k,v)=>entries.set(k,v),removeItem:k=>entries.delete(k)
- }})
+ for(const [key,store] of [['localStorage',entries],['sessionStorage',new Map()]]){
+  Object.defineProperty(globalThis,key,{configurable:true,value:{
+   getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k),
+   get length(){return store.size},key:i=>[...store.keys()][i]??null
+  }})
+ }
  globalThis.location={protocol:'https:'}
  globalThis.document={
   get cookie(){return 'other=1;'+cookie.split(';')[0]},
@@ -20,8 +23,8 @@ function browser(){
  return entries
 }
 const sample=()=>({playerId:crypto.randomUUID(),nickname:'Pup 🐾 + ß',avatarId:9})
-const cookie=()=>{
- const value=JSON.parse(decodeURIComponent(document.raw.split(';')[0].slice(11)))
+const backup=()=>{
+ const value=JSON.parse(sessionStorage.getItem('ep.profileBackup'))
  assert.equal(value.schemaVersion,1)
  return value.data
 }
@@ -68,6 +71,7 @@ test('Seat recovery is scoped to the room and player, and never enters a public 
  const restored=new SavedRooms(playerId)
  assert.equal(restored.active(),code)
  data.delete('ep.guest')
+ sessionStorage.removeItem('ep.profileBackup')
  document.cookie=''
  assert.equal(loadProfile(SavedRooms.activePlayer).profile.playerId,playerId)
  const other=crypto.randomUUID()
@@ -79,6 +83,7 @@ test('Seat recovery is scoped to the room and player, and never enters a public 
  assert.equal(restored.credentials('2KS538A'),undefined)
  assert(!JSON.stringify(restored.list()).includes(resumeToken))
  assert(!document.raw.includes(resumeToken))
+ assert(!JSON.stringify(backup()).includes(resumeToken))
  const key='ep.resume.'+playerId+'.'+code,stored=JSON.parse(data.get(key))
  assert.equal(stored.data.roomCode,code)
  assert.equal(stored.data.playerId,playerId)
@@ -103,23 +108,26 @@ test('Seat recovery is scoped to the room and player, and never enters a public 
  assert(!data.has(key))
  assert.equal(restored.active(),'')
 })
-test('The one-year cookie never includes room lists, preferences or status flags',()=>{
+test('Migrate the legacy cookie without sending profile, guest or room data on later requests',()=>{
  browser()
  const profile=sample()
  document.cookie='ep.profile='+encodeURIComponent(JSON.stringify({token:profile.playerId,name:profile.nickname,dog:9}))
  assert.deepEqual(loadProfile().profile,profile)
  rememberProfile({...profile,rooms:Array(1000).fill('ABCDEFG'),prefs:{},persistent:true,known:true})
- assert.deepEqual(cookie(),profile)
- assert.match(document.raw,/; Path=\/; SameSite=Lax; Max-Age=31536000; Secure$/)
+ assert.deepEqual(backup(),profile)
+ assert.match(document.raw,/^ep.profile=; Path=\/; SameSite=Lax; Max-Age=0; Secure$/)
+ assert(!document.raw.includes(profile.playerId))
  assert(document.raw.length<512)
 })
-test('Cookie-only profiles persist, and unavailable storage is reported',()=>{
+test('When local storage is unavailable the backup lasts only for this tab',()=>{
  browser()
  delete globalThis.localStorage
  const a=loadProfile()
- assert(a.persistent&&!a.known)
+ assert(!a.persistent&&!a.known)
+ assert.equal(document.raw,'')
  assert.equal(loadProfile().profile.playerId,a.profile.playerId)
  delete globalThis.document
+ delete globalThis.sessionStorage
  assert(!loadProfile().persistent)
 })
 test('Legacy and stale backup cookies migrate without claiming another guest or discarding unsaved edits',()=>{
@@ -128,7 +136,7 @@ test('Legacy and stale backup cookies migrate without claiming another guest or 
   browser()
   document.cookie='ep.profile='+encodeURIComponent(JSON.stringify(value))
   assert.deepEqual(loadProfile().profile,profile)
-  assert.deepEqual(cookie(),profile)
+  assert.deepEqual(backup(),profile)
  }
  const entries=browser()
  rememberProfile(profile)
@@ -136,17 +144,17 @@ test('Legacy and stale backup cookies migrate without claiming another guest or 
   JSON.stringify({schemaVersion:1,data:{...other,unsaved:true}}),JSON.stringify({...profile,nickname:'Old'})]){
   document.cookie='ep.profile='+encodeURIComponent(value)
   assert.deepEqual(loadProfile().profile,profile)
-  assert.deepEqual(cookie(),profile)
+  assert.deepEqual(backup(),profile)
  }
  const write=localStorage.setItem
  localStorage.setItem=()=>{throw Error('quota')}
  const edit={...profile,nickname:'Latest'}
  rememberProfile(edit)
- assert.deepEqual(cookie(),{...edit,unsaved:true})
+ assert.deepEqual(backup(),{...edit,unsaved:true})
  localStorage.setItem=write
  assert.deepEqual(loadProfile().profile,edit)
  assert.deepEqual(JSON.parse(entries.get('ep.profile.'+profile.playerId)).data,edit)
- assert.deepEqual(cookie(),edit)
+ assert.deepEqual(backup(),edit)
 })
 test('Matching nicknames, mismatched cookies and corrupt data never combine identities',()=>{
  browser()
@@ -207,7 +215,7 @@ test('Profile sync recovers a server-only profile and seeds a migrated profile w
  await session.sync()
  assert.deepEqual(calls,[{action:'profile'}])
  assert.deepEqual(session.profile,profile)
- assert.deepEqual(cookie(),profile)
+ assert.deepEqual(backup(),profile)
  const migrated=new ProfileSession(loadProfile().profile,async cmd=>{calls.push(cmd);return null})
  await migrated.sync()
  assert.deepEqual(calls.slice(1),[{action:'profile'},{action:'saveProfile',nickname:profile.nickname,avatarId:9}])
@@ -219,7 +227,7 @@ test('Edits survive an immediate tab close, a failed save and an older backend v
  session.edit({nickname:'Maple'})
  session.edit({avatarId:5})
  const changed={...profile,nickname:'Maple',avatarId:5}
- assert.deepEqual(cookie(),changed)
+ assert.deepEqual(backup(),changed)
  assert.deepEqual(loadProfile().profile,changed)
  await session.flush()
  const calls=[]
@@ -277,7 +285,7 @@ test('Expiry prunes one banner and a per-player dismissal blocks stale lists and
  assert.deepEqual(other.list(),[])
  assert.deepEqual(other.sync([a]),[a])
  assert.deepEqual(loadProfile().profile,profile)
- assert.deepEqual(cookie(),profile)
+ assert.deepEqual(backup(),profile)
  cache.joined(a.code)
  assert.deepEqual(cache.sync([a,b]),[a,b])
 })
@@ -305,7 +313,7 @@ test('Cookie recovery keeps the last edit even if the tab closed before its netw
  const session=new ProfileSession(restored.profile,async cmd=>{calls.push(cmd);return older})
  await session.sync(restored.recovered)
  assert.deepEqual(session.profile,profile)
- assert.deepEqual(cookie(),profile)
+ assert.deepEqual(backup(),profile)
  assert.deepEqual(calls.at(-1),{action:'saveProfile',nickname:'Last edit',avatarId:2})
 })
 test('A late profile read and returning from a match respect a newer edit in another tab',async()=>{
@@ -319,7 +327,7 @@ test('A late profile read and returning from a match respect a newer edit in ano
  assert.deepEqual(session.profile,newer)
  rememberProfile({...newer,avatarId:3})
  assert.equal(session.latest().avatarId,3)
- assert.equal(cookie().nickname,newer.nickname)
+ assert.equal(backup().nickname,newer.nickname)
 })
 test('A damaged cookie with a valid player ID can still recover the backend profile',async()=>{
  browser()
@@ -329,13 +337,14 @@ test('A damaged cookie with a valid player ID can still recover the backend prof
  assert.equal(local.profile.playerId,profile.playerId)
  const session=new ProfileSession(local.profile,async()=>profile)
  await session.sync(local.recovered)
- assert.deepEqual(cookie(),profile)
+ assert.deepEqual(backup(),profile)
 })
 test('Private webviews that throw on every storage or cookie access can still use a session',async()=>{
  browser()
  const deny=()=>{throw new DOMException('Storage disabled','SecurityError')}
  Object.defineProperty(globalThis,'localStorage',{configurable:true,get:deny})
  Object.defineProperty(document,'cookie',{configurable:true,get:deny,set:deny})
+ Object.defineProperty(globalThis,'sessionStorage',{configurable:true,get:deny})
  const local=await openProfile()
  assert(!local.persistent)
  const session=new ProfileSession(local.profile,async()=>null)
@@ -527,7 +536,7 @@ test('Preferences migrate once to the original guest, independently of cookies, 
  await store.sync()
  assert.deepEqual(writes,[{action:'savePreferences',settings}])
  assert(!entries.has('ep.preferences'))
- assert.deepEqual(cookie(),profile)
+ assert.deepEqual(backup(),profile)
  assert.equal(entries.get('ep.rooms.'+profile.playerId),'saved')
  assert.deepEqual(new PreferenceStore(sample().playerId,async()=>null).value,options())
  assert.deepEqual(new PreferenceStore(profile.playerId,async()=>null).value,settings)
@@ -571,4 +580,48 @@ test('Local schemas migrate old rows and ignore unknown payloads without adoptin
  const store=new PreferenceStore(id,async cmd=>{assert.equal(cmd.action,'getPreferences');return null})
  await store.sync()
  assert.equal(store.value.sorted,false)
+})
+
+test('Erasure removes only the current guest and known game keys, including recovery and tab storage',()=>{
+ const entries=browser(),a=sample(),b=sample(),id=a.playerId
+ rememberProfile(b)
+ rememberProfile(a)
+ const other='ep.profile.'+b.playerId
+ const keep=entries.get(other)
+ const keys=['profile','pendingProfile','stats','preferences','pendingPreferences','rooms','active','presets','favoritePup']
+ for(const field of keys)entries.set('ep.'+field+'.'+id,'saved')
+ for(const field of ['lease','left','resume'])entries.set('ep.'+field+'.'+id+'.AAAAAAA','saved')
+ for(const key of ['mute','volume','awake','customSounds','handLayouts','preferences.'+id+'.ui','preferences.'+id+'.cards'])
+  entries.set('ep.'+key,'saved')
+ entries.set('ep.activeGuest',id)
+ entries.set('unrelated','keep')
+ entries.set('ep.unrelated','keep')
+ sessionStorage.setItem('ep.away','saved')
+ sessionStorage.setItem('ep.steal.some.match','saved')
+ sessionStorage.setItem('unrelated','keep')
+ document.cookie='ep.profile='+encodeURIComponent(JSON.stringify(a))
+ assert(clearGuestData(id))
+ assert.deepEqual([...entries],[[other,keep],['unrelated','keep'],['ep.unrelated','keep']])
+ assert.equal(sessionStorage.length,1)
+ assert.equal(sessionStorage.getItem('unrelated'),'keep')
+ assert(!document.raw.includes(id))
+ assert.match(document.raw,/Max-Age=0/)
+ const next=loadProfile(SavedRooms.activePlayer)
+ assert(!next.known)
+ assert.notEqual(next.profile.playerId,id)
+ assert.equal(next.profile.nickname,'')
+ assert(!document.raw.includes(next.profile.playerId))
+})
+
+test('A late deletion receipt cannot clear a new guest or report successful blocked storage cleanup',()=>{
+ const entries=browser(),a=sample(),b=sample()
+ rememberProfile(a)
+ rememberProfile(b)
+ entries.set('ep.volume','0.8')
+ assert(clearGuestData(a.playerId))
+ assert.equal(entries.get('ep.volume'),'0.8')
+ assert.deepEqual(backup(),b)
+ assert.deepEqual(loadProfile().profile,b)
+ localStorage.removeItem=()=>{throw Error('Denied')}
+ assert.equal(clearGuestData(b.playerId),false)
 })

@@ -3,8 +3,13 @@ import {decodeLocal,encodeLocal,supportedSchema} from './storage.ts'
 import {decodeOptions} from '../game/preferences.ts'
 import {limitName,cleanName,validAvatar,validPlayerId,type PlayerProfile,type ProfileCommand,type ProfileFields} from '../game/profile.ts'
 
+// Once a tab learns the guest has been erased, older async callbacks and
+// pagehide must not put credentials back. A new game gets a fresh document.
+let retired=false
+export function stopSaving(){retired=true}
 export const read=(k:string)=>{try{return localStorage.getItem('ep.'+k)||''}catch{return ''}}
 export const save=(k:string,v:string)=>{
+ if(retired)return false
  try{
   // A denied read is not evidence that the key is empty.
   if(localStorage.getItem('ep.'+k)!==v)localStorage.setItem('ep.'+k,v)
@@ -33,11 +38,21 @@ function fields(data:Record<string,unknown>):PlayerProfile|undefined{
 function parse(value:string){
  try{return fields(decodeLocal(value))}catch{return}
 }
-function backup(){
+function legacyCookie(){
  try{
   const value=document.cookie.split(/;\s*/).find(c=>c.startsWith('ep.profile='))?.slice(11)
-  if(!value)return
-  const data=decodeLocal(decodeURIComponent(value))
+  if(value)return decodeURIComponent(value)
+ }catch{}
+}
+function expireCookie(){
+ if(document.cookie.split(/;\s*/).some(c=>c.startsWith('ep.profile=')))
+  document.cookie='ep.profile=; Path='+basePath+'; SameSite=Lax; Max-Age=0'+(location.protocol==='https:'?'; Secure':'')
+}
+function backup(legacyOnly=false){
+ try{
+  let value:string|null|undefined
+  if(!legacyOnly)try{value=sessionStorage.getItem('ep.profileBackup')}catch{}
+  const data=decodeLocal(value||legacyCookie()||'')
   if(!supportedSchema(data))return
   const profile=fields(data)
   if(profile)return {...profile,complete:true,unsaved:data.unsaved===true}
@@ -47,23 +62,25 @@ function backup(){
  }catch{}
 }
 export function rememberProfile({playerId,nickname,avatarId}:PlayerProfile){
- save('guest',playerId)
- const saved=save(profileKey(playerId),encodeLocal({playerId,nickname,avatarId}))
+ if(retired)return
+ const linked=save('guest',playerId)
+ const saved=save(profileKey(playerId),encodeLocal({playerId,nickname,avatarId}))&&linked
  const value=encodeLocal({playerId,nickname,avatarId,unsaved:saved?undefined:true})
- try{
-  document.cookie='ep.profile='+encodeURIComponent(value)+'; Path='+basePath+'; SameSite=Lax; Max-Age=31536000'+(location.protocol==='https:'?'; Secure':'')
- }catch{}
+ // The backup never rides along on requests to the static host. Keep a
+ // legacy cookie only if persistent migration could not be completed.
+ try{sessionStorage.setItem('ep.profileBackup',value)}catch{}
+ if(saved)try{expireCookie()}catch{}
 }
 
 export function loadProfile(recoverSeat?:()=>string|undefined){
- const local=read('guest'),cookie=backup()
- const existing=validPlayerId(local)?local:cookie?.playerId
+ const local=read('guest'),recovery=backup()
+ const existing=validPlayerId(local)?local:recovery?.playerId
  const restored=existing?undefined:recoverSeat?.()
  const known=existing??(validPlayerId(restored)?restored:undefined)
  const playerId=known||crypto.randomUUID()
  const raw=read(profileKey(playerId))
  const stored=parse(raw)
- const fallback=cookie?.playerId===playerId?cookie:undefined
+ const fallback=recovery?.playerId===playerId?recovery:undefined
  if(stored?.playerId!==playerId){
   if(raw)remove(profileKey(playerId))
   // A flag alone cannot reconstruct a pending edit. Fetch the server copy
@@ -86,9 +103,45 @@ export function loadProfile(recoverSeat?:()=>string|undefined){
  }
  if(local!==playerId||read('preferences.'+playerId))remove('preferences')
  if(!known||restored||stored?.playerId===playerId||fallback||oldName||oldDog)rememberProfile(profile)
- const persistent=read('guest')===playerId||backup()?.playerId===playerId
+ const persistent=read('guest')===playerId||backup(true)?.playerId===playerId
  if(parse(read(profileKey(playerId)))?.playerId===playerId){remove('name');remove('dog')}
  return {profile,known:!!known,persistent,recovered}
+}
+
+// Never clear the whole origin. Other projects can share the same Pages
+// host, and another tab may already have created a different guest.
+export function clearGuestData(id:string){
+ let clean=true
+ try{
+  const owner=localStorage.getItem('ep.guest')
+  const own=!owner||owner===id
+  const prefixes=['profile','pendingProfile','preferences','pendingPreferences','presets','favoritePup','stats','active','rooms','left','resume','lease']
+  for(let i=localStorage.length-1;i>=0;i--){
+   const key=localStorage.key(i)
+   if(!key?.startsWith('ep.'))continue
+   const [,field,who]=key.split('.')
+   if(who===id&&prefixes.includes(field)||
+      key==='ep.activeGuest'&&localStorage.getItem(key)===id||
+      own&&['ep.name','ep.dog','ep.preferences','ep.mute','ep.volume','ep.customSounds','ep.awake','ep.handLayouts','ep.presets.','ep.favoritePup.'].includes(key))
+    localStorage.removeItem(key)
+  }
+  if(owner===id)localStorage.removeItem('ep.guest')
+ }catch{clean=false}
+ try{
+  const current=backup()?.playerId
+  if(!current||current===id)for(let i=sessionStorage.length-1;i>=0;i--){
+   const key=sessionStorage.key(i)
+   if(key==='ep.away'||key==='ep.profileBackup'||key?.startsWith('ep.steal.'))sessionStorage.removeItem(key)
+  }
+ }catch{clean=false}
+ try{
+  const active=read('guest')
+  if(!active||active===id||backup()?.playerId===id){
+   expireCookie()
+   if(legacyCookie())clean=false
+  }
+ }catch{clean=false}
+ return clean
 }
 
 // Returning browsers read synchronously. Serialize only first-time ID creation.
@@ -120,14 +173,15 @@ export class ProfileSession{
  }
  // A different tab may have edited the profile during a fetch or a match.
  latest(){
-  const cookie=backup()
-  if(cookie?.unsaved&&cookie.playerId===this.profile.playerId)return this.profile
+  const recovery=backup()
+  if(recovery?.unsaved&&recovery.playerId===this.profile.playerId)return this.profile
   const stored=parse(read(profileKey(this.profile.playerId)))
   if(stored?.playerId===this.profile.playerId&&!this.pending)this.profile=stored
   return this.profile
  }
  restoreLocal(){
   const {playerId}=this.profile
+  if(retired)return
   const guest=read('guest')
   if(guest!==playerId){
    if(validPlayerId(guest)||backup()?.playerId!==playerId)return
@@ -135,9 +189,9 @@ export class ProfileSession{
   }
   const stored=parse(read(profileKey(playerId)))
   if(stored?.playerId===playerId)return
-  const cookie=backup()
-  if(!this.pending&&cookie?.complete&&cookie.playerId===playerId){
-   this.profile={playerId,nickname:cookie.nickname,avatarId:cookie.avatarId}
+  const recovery=backup()
+  if(!this.pending&&recovery?.complete&&recovery.playerId===playerId){
+   this.profile={playerId,nickname:recovery.nickname,avatarId:recovery.avatarId}
   }
   if(this.pending||this.profile.nickname||this.profile.avatarId)rememberProfile(this.profile)
  }
@@ -151,7 +205,7 @@ export class ProfileSession{
   if(remote!==null){
    if(!supportedSchema(remote)||remote.playerId!==local.playerId||!validAvatar(remote.avatarId)||typeof remote.nickname!=='string')throw Error('Invalid profile')
    if(remote.nickname===local.nickname&&remote.avatarId===local.avatarId)return
-   // A tab can close between the cookie write and the network save. Losing
+   // A reload can interrupt the network save after a local edit. Losing
    // localStorage also loses the pending flag. Preserve that complete backup.
    const keepLocal=!!(local.nickname||local.avatarId)&&(recovered||!!read(profileKey(local.playerId)))
    if(!keepLocal){
@@ -182,7 +236,7 @@ export class ProfileSession{
  // Serialize writes so a slow response to an earlier keystroke cannot win.
  flush=async()=>{
   clearTimeout(this.timer)
-  if(this.saving||!this.pending)return
+  if(retired||this.saving||!this.pending)return
   this.saving=true
   const sent=this.profile
   try{

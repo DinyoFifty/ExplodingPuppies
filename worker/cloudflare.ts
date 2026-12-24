@@ -8,6 +8,7 @@ import {permitted,slowDown} from '../game/limits.ts'
 import {expiresAt,directorySeats,type Row} from '../game/lifecycle.ts'
 import {dispatch,failure,identity,layoutSlots,readPreferences,type Input,type RoomSync} from '../game/service.ts'
 import {allowedOrigin,gameResponse} from './origin.ts'
+import {eraseAccount,eraseSeat,retired} from './erasure.ts'
 import {ObjectDatabase} from './sqlite.ts'
 import {deliver,enabled,invariant,notice,receive,record,type TelemetryEnv} from './telemetry.ts'
 import type {Report,ServerEvent} from '../game/telemetry.ts'
@@ -27,8 +28,10 @@ const directory=(env:Env)=>env.DIRECTORY.getByName('players-v1')
 const intake=(env:Env,r:Report)=>env.DIRECTORY.getByName('telemetry-v1').ingest(r)
 const warn=(env:Env,ctx:Pick<ExecutionContext,'waitUntil'>,event:ServerEvent)=>
  invariant(env,ctx,event,tag,r=>intake(env,r))
-const globalActions=new Set(['profile','saveProfile','getPreferences','savePreferences','saved','stats','report','rate'])
+const globalActions=new Set(['deleteData','profile','saveProfile','getPreferences','savePreferences','saved','stats','report','rate'])
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Game-Build':tag}})
+const deleted=(pending:boolean)=>pending?json({error:'Deletion is in progress.'},409):
+ json({error:'This profile was deleted.',deleted:true},410)
 const missing=()=>json({error:'Room not found or expired. Check the code or choose Create room.'},404)
 
 // Only the Worker and bound room objects can invoke these RPC methods.
@@ -42,13 +45,26 @@ export class PlayerDirectory extends DurableObject<Env>{
   }
   return result!=='limited'
  }
+ private pending(guest:string){
+  return this.db.sql.exec('SELECT 1 FROM pending_erasure WHERE guest=? LIMIT 1',guest).toArray().length>0
+ }
  async admit(action:string,guest:string|undefined,ip:string|null,needsPreferences:boolean){
+  if(guest&&action!=='deleteData'&&retired(this.db.sql,guest))return {ok:false,deleted:true,pending:this.pending(guest)}
   if(!await permitted(this.db,action,guest,ip,Date.now()))return {ok:false}
   if(needsPreferences&&guest)return {ok:true,prefs:(await readPreferences(this.db,guest))?.reactions}
   return {ok:true}
  }
  async account(c:Input,guest:string):Promise<Response>{
   const now=Date.now()
+  if(c.action==='deleteData'){
+   // Persist a retry before revoking access. A closed tab or failed room
+   // call must not strand the only copy of a pending cleanup request.
+   await this.ensureRetry()
+   eraseAccount(this.ctx.storage,guest)
+   await this.drain(guest)
+   return this.pending(guest)?json({pending:true},202):json({deleted:true})
+  }
+  if(retired(this.db.sql,guest))return deleted(this.pending(guest))
   if(c.action!=='saved')return dispatch(this.db,c,guest,now)
   const rows=this.db.sql.exec<{code:string;summary:string;touched:number;expires:number}>(
    'SELECT code,summary,touched,expires FROM seats WHERE guest=? AND expires>? ORDER BY touched DESC',guest,now)
@@ -67,17 +83,47 @@ export class PlayerDirectory extends DurableObject<Env>{
   }
   return json({rooms,now,invites:[]})
  }
+ private async ensureRetry(){
+  if(await this.ctx.storage.getAlarm()===null)await this.ctx.storage.setAlarm(Date.now()+30000)
+ }
+ private async drain(subject?:string){
+  const sql=this.db.sql
+  const rows=sql.exec<{guest:string;code:string}>(
+   'SELECT guest,code FROM pending_erasure '+(subject?'WHERE guest=? ':'')+'ORDER BY rowid LIMIT 8',...(subject?[subject]:[])).toArray()
+  await Promise.all(rows.map(async({guest,code})=>{
+   try{
+    await this.env.ROOMS.getByName(code).erase(code,guest)
+    sql.exec('DELETE FROM pending_erasure WHERE guest=? AND code=?',guest,code)
+   }catch{
+    // Leave failed work durable, behind other guests awaiting cleanup.
+    sql.exec('UPDATE pending_erasure SET rowid=(SELECT max(rowid)+1 FROM pending_erasure) WHERE guest=? AND code=?',guest,code)
+    warn(this.env,this.ctx,'worker.sync')
+   }
+  }))
+ }
+ async alarm(){
+  await this.drain()
+  if(this.db.sql.exec('SELECT 1 FROM pending_erasure LIMIT 1').toArray().length)await this.ensureRetry()
+ }
  async publish(change:Change){
   const {code,seats,scores,touched,expires}=change
   const sql=this.db.sql
+  let retry=false
   this.ctx.storage.transactionSync(()=>{
    sql.exec('DELETE FROM seats WHERE code=?',code)
-   for(const {guest,summary} of seats)sql.exec('INSERT INTO seats VALUES(?,?,?,?,?)',code,guest,JSON.stringify({...summary,schemaVersion:1}),touched,expires)
+   for(const {guest,summary} of seats){
+    // A concurrent seat claim or delayed room sync can arrive after deletion.
+    if(retired(sql,guest)){
+     sql.exec('INSERT OR IGNORE INTO pending_erasure VALUES(?,?)',guest,code)
+     retry=true
+    }else sql.exec('INSERT INTO seats VALUES(?,?,?,?,?)',code,guest,JSON.stringify({...summary,schemaVersion:1}),touched,expires)
+   }
    // Replay after a crash is idempotent and preserves player feedback.
-   for(const s of scores)sql.exec(`INSERT OR IGNORE INTO results
+   for(const s of scores)if(!retired(sql,s.guest))sql.exec(`INSERT OR IGNORE INTO results
     (guest,match,win,score,draws,blasts,tricks,review,finished) VALUES(?,?,?,?,?,?,?,?,?)`,
     s.guest,s.match,s.win,s.score,s.draws,s.blasts,s.tricks,s.review,s.finished)
   })
+  if(retry)await this.ensureRetry()
  }
 }
 
@@ -172,6 +218,24 @@ export class GameRoom extends DurableObject<Env>{
    // A heartbeat may have extended the deadline since this alarm was set.
    await this.ctx.storage.setAlarm(row.expires_at)
    await this.flush(code,row)
+  })
+ }
+ async erase(code:string,guest:string){
+  return this.serial(async()=>{
+   if(!this.ctx.id.equals(this.env.ROOMS.idFromName(code)))throw Error('Wrong room')
+   const row=this.row()
+   if(row){
+    // Republish surviving seats outside the directory RPC. The ordinary
+    // alarm also purges an empty room and flushes other players' scores.
+    await this.ctx.storage.setAlarm(Math.min(row.expires_at??Infinity,Date.now()+1000))
+   }
+   eraseSeat(this.ctx.storage,row,guest,Date.now())
+   this.lastPublished=''
+   delete this.teamSync.privateTail
+   for(const ws of this.ctx.getWebSockets()){
+    const binding=(ws.deserializeAttachment() as Connection|null)?.binding
+    if(binding?.guest===guest)ws.close(4001,'Seat changed')
+   }
   })
  }
  async command(code:string,c:Input,guest:string):Promise<Response>{
@@ -305,10 +369,11 @@ async function route(request:Request,env:Env){
  if(request.method!=='POST')return json({error:'POST required.'},405)
  check(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()==='application/json','JSON required.')
  const c=await readCommand(request)
+ if(c.action==='deleteData'&&!allowedOrigin(request))return json({error:'Browser confirmation required.'},403)
  const guest=await identity(c)
  if(!['view','spectate'].includes(c.action)){
   const admission=await directory(env).admit(c.action,guest,ip,!c.prefs&&['create','join','rejoin'].includes(c.action))
-  if(!admission.ok)return slowDown()
+  if(!admission.ok)return admission.deleted?deleted(!!admission.pending):slowDown()
   if(admission.prefs)c.prefs=admission.prefs
  }
  if(globalActions.has(c.action))return directory(env).account(c,guest)

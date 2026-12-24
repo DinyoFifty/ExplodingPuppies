@@ -46,8 +46,8 @@ main{position:relative;isolation:isolate;min-height:100vh;min-height:100svh;disp
 .row,.nav,.modalHead,.picker,.turnline{justify-content:space-between;gap:12px}
 .nav{padding:clamp(16px,3.4vh,36px) 0 12px;color:var(--paper);width:100%;max-width:1680px}
 .navgroup{gap:11px}.glass{height:44px;padding:0 16px;color:#fff7df;border-radius:14px;background:#0926398a;border:2px solid #acdada47;box-shadow:0 3px 0 #061c3050;white-space:nowrap}
-.glass svg{width:20px;height:20px;color:#ffcf51}.glass.sound,.glass.settings,.glass[aria-label="How to play"]{padding:0;width:45px}
-.glass.sound svg,.glass.settings svg,.roomid svg{color:var(--cream)}
+.glass svg{width:20px;height:20px;color:#ffcf51}.glass.sound,.glass.about,.glass.settings,.glass[aria-label="How to play"]{padding:0;width:45px}
+.glass.sound svg,.glass.about svg,.glass.settings svg,.roomid svg{color:var(--cream)}
 .sorted{background:#12616b;border-color:#8acfc5}
 .roomid{letter-spacing:1.5px;font-size:1.1rem}
 .landing,section.lobby{width:100%;max-width:1040px;margin:auto;display:grid;align-items:center;justify-content:center;grid-template-columns:1.25fr 1fr;gap:clamp(45px,6vw,104px);padding:18px 0 clamp(35px,6vh,86px)}
@@ -533,7 +533,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 }
 @media(max-width:735px){
  main{padding:0 14px 22px}.nav{padding:14px 0 7px}.glass{font-size:.91rem;height:39px;padding:0 12px;border-radius:12px;gap:6px}
- .glass svg{width:18px;height:18px}.navgroup{gap:6px}.glass.sound,.glass.settings,.glass[aria-label="How to play"]{width:39px}
+ .glass svg{width:18px;height:18px}.navgroup{gap:6px}.glass.sound,.glass.about,.glass.settings,.glass[aria-label="How to play"]{width:39px}
  .landing{display:flex;flex-direction:column;gap:10px;padding:4px 0 14px}
  .hero{z-index:2}.hero .logoArt{transform:translateZ(0) rotate(-2deg)}
  .hero .logoArt::before{
@@ -1438,14 +1438,47 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
 }
 
 /* Keep the home actions in one row without shrinking touch targets. */
-@media(max-width:410px){
- main.home .nav{gap:4px}
- main.home .navgroup{gap:5px}
- main.home .nav .glass{padding-inline:7px;gap:4px}
+@media(max-width:480px){
+ main.home .nav{gap:4px;flex-wrap:nowrap}
+ main.home .navgroup{gap:4px}
+ main.home .nav .glass{padding-inline:5px;gap:3px;font-size:.82rem}
 }
-@media(max-width:357px){
+@media(max-width:383px){
  main.home .nav [aria-label="My stats"]{width:44px}
  main.home .nav [aria-label="My stats"] span{display:none}
+}
+@media(max-width:338px){
+ main.home .navgroup:first-child .glass{width:44px;font-size:0;gap:0}
+}
+.aboutPanel{overflow-wrap:anywhere}
+.aboutPanel h3{font-size:1.33rem;margin:18px 0 7px;color:var(--teal)}
+.aboutPanel p{font-size:1rem;line-height:1.47}
+.aboutList{display:grid;gap:9px}
+.aboutList button{
+ width:100%;display:grid;grid-template-columns:38px 1fr 18px;text-align:left;padding:10px 12px;
+ border:2px solid #ddd2b6;border-radius:15px;background:#fffaf0;gap:11px;font-size:1.07rem
+}
+.aboutList small{color:#475668;line-height:1.3;font-size:.89rem;margin-top:2px}
+.aboutList button>svg:first-child{width:38px;height:38px;padding:8px;border-radius:12px;background:#c7f1e9;color:#0b565d}
+.aboutList button>svg:last-child{width:18px;color:#506272}
+.aboutList .eraseRow,.erasePanel h3{color:#9d2e20}
+.aboutList .eraseRow>svg:first-child{background:#ffe0d3;color:#a22917}
+.aboutList button:is(:hover,:focus-visible){border-color:var(--teal)}
+.aboutBack,.creditLinks a{min-height:44px;color:#10555b}
+.aboutBack{gap:3px;margin:-9px 0 -6px -4px}
+.creditLinks{display:flex;flex-wrap:wrap;gap:0 20px}
+.creditLinks a{display:inline-flex;align-items:center;text-underline-offset:3px}
+.erasePanel label{display:block;margin:18px 0 6px;font-weight:950}
+.erasePanel input{width:100%;background:white;border:var(--stroke);padding:10px 12px;border-radius:12px;font-size:1rem}
+.erasePanel p[role]{margin:10px 0 0;color:#922e1e}
+.eraseActions{display:flex;gap:10px}
+.eraseActions .big{width:auto;font-size:1.13rem;padding-inline:10px}
+.eraseActions .eraseConfirm{flex:1;background:#a22d21;color:white}
+.aboutPanel :focus-visible{outline-color:#07626a}
+@media(max-width:355px){
+ .aboutList button{grid-template-columns:34px 1fr 14px;padding:9px;gap:8px}
+ .aboutList button>svg:first-child{width:34px;height:34px}
+ .eraseActions .big{font-size:1rem}
 }
 /* Reserve the same header clearance throughout a dialog's lifetime. */
 :root{--motion-ease:cubic-bezier(.2,.7,.3,1);--spring:cubic-bezier(.22,.85,.32,1.52)}

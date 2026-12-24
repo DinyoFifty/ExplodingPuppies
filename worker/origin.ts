@@ -12,6 +12,9 @@ export function allowedOrigin(request:Request){
 export function gameResponse(response:Response,origin:string|null){
  const result=new Response(response.body,response)
  result.headers.set('Vary','Origin')
+ if(!result.headers.has('Cache-Control'))result.headers.set('Cache-Control','no-store')
+ result.headers.set('X-Content-Type-Options','nosniff')
+ result.headers.set('Referrer-Policy','no-referrer')
  if(origin)result.headers.set('Access-Control-Allow-Origin',origin)
  if(response.status===204){
   result.headers.set('Access-Control-Allow-Methods','POST, OPTIONS')
