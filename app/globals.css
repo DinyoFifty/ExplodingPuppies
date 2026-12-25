@@ -362,7 +362,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .inhand .faceLabel,.discarded .faceLabel,.face[data-card=up] .faceLabel,.face .artFallback+.faceLabel{
  display:block;position:absolute;inset:auto 0 0;padding:3cqw 2cqw 4cqw;
  font:400 clamp(11px,13cqw,17px)/1.04 var(--display);text-align:center;text-wrap:balance;
- background:#091e32f5;color:white
+ background:rgb(36 39 44 / .75);color:white
 }
 .valueBadge{color:#ffda60;white-space:nowrap}
 .face[data-card=up] .faceLabel{background:#a61735}
