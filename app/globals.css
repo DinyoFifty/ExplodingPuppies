@@ -135,6 +135,8 @@ input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:
 [data-ripple]{position:relative;isolation:isolate;overflow:hidden;transition:transform .32s var(--spring)}
 [data-ripple]>i{pointer-events:none;position:absolute;z-index:-1;left:-1px;top:-1px;width:2px;height:2px;border-radius:50%;background:radial-gradient(closest-side,#fff7 60%,white 91%,#fff0);opacity:0}
 .start[data-ready]{animation:readyGlow 2s ease-in-out infinite}
+.lobbyScroll[data-scrolling] .start[data-ready],
+main.lobby:has(dialog[open]) .start[data-ready]{animation-play-state:paused}
 @keyframes readyGlow{
  50%{box-shadow:var(--button-shadow),0 2px 0 3px #ffe584,0 2px 20px 5px #ffbf29d9,inset 0 0 18px #fffb}
 }
@@ -310,12 +312,21 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 /* The print includes its own title, icon and border. Reserve its size before decode. */
 .cardArt{display:block;position:relative;width:39px;height:auto;aspect-ratio:5/7;flex:none;pointer-events:none}
 .cardArt>picture,.backArt>picture{display:contents}
-.cardMotion{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none;opacity:0}
+.cardMotion,.cardSurface{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.cardMotion{opacity:0}
 .cardMotion.playing{opacity:1}
+.cardSurface{transform:translateZ(0)}
+.cardSurface+.cardMotion{visibility:hidden}
 .motionStart{position:absolute;inset:0;pointer-events:none}
 /* Keep the decoded print in the same stack under both media layers.
    A video surface can briefly disappear when WebKit restores a tab. */
 .cardArt,.backArt{isolation:isolate}
+/* Each frame already clips its print. Keep the label and rounded edge
+   together while scrolling, without clipping shadows or the lifted hand. */
+:where(.face,.back){contain:layout paint}
+:where(.face,.back):has(.cardMotion){transform:translateZ(0)}
+.face>.cardArt,.back>.backArt{content-visibility:auto}
+.historyScroll,.extraList{contain:layout paint}
 .face .cardArt{background-color:var(--inkColor)}
 .backArt{background-color:#132871}
 :is(.cardArt,.backArt) :is(img,video){-webkit-backface-visibility:hidden;backface-visibility:hidden}
@@ -1292,7 +1303,7 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
 }
 @media(prefers-reduced-motion:no-preference){
  main:not(.calm) .tableplayers:not([data-instant]) .playerchip{
-  transition:opacity .18s ease-out,filter .18s ease-out
+  transition:opacity .18s ease-out
  }
 }
 .teamAvatar{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:50%;background:var(--team);border:2px solid var(--ink);box-shadow:0 0 0 1px var(--team);padding:1px;line-height:0}

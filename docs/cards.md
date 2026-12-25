@@ -122,6 +122,12 @@ the total stays within 24. Visible cards always play, even above 24.
 Older cards keep their place in the clip. Removing a card releases its
 player, and hiding the tab or disabling motion releases every player.
 
+Chromium can pace the entire page at 30 Hz when several videos are visible.
+During concurrent playback, a canvas presents each new decoded frame at
+the displayed pixel size, up to the original resolution. It moves with the
+card and preserves the native video clock. A failed draw or lost context
+restores native presentation. WebKit uses native video throughout.
+
 For a new public discard, the previous face keeps playing while the
 incoming movie decodes. Once the movie advances, the actual card moves
 from the player to the pile with that same video. The move uses only
@@ -152,8 +158,10 @@ the beginning, including the toast popping out in Attack of the Dead.
 After replacing a scene, run `node scripts/motion-starts.mjs` to refresh
 its matching opening frames.
 
-On room entry the client loads one common set of opening frames for all
-54 scenes and one small preview for resuming Hip Bat after its entrance. It
+Room rejoin starts immediately. The service worker update check and optional
+art warm-up wait for page load. The client fetches a common set of opening
+frames for all 54 scenes and one small preview for resuming Hip Bat after
+its entrance. Only needed previews are decoded. The common set
 contains no deal information. A newly displayed print can
 show up to 400 ms of its scene immediately while the full movie loads.
 Small secondary flights use just this opening. The full movie starts at the elapsed
@@ -184,7 +192,8 @@ puppy emblems were generated for this game and the NOW tag was drawn for
 these prints. Dig Deeper retains its original scene with the new digging
 emblem. Twins, Plus Plus and Tower of Power keep their original scenes and
 timing with new corner emblems. Reverse 2×, I’ll Take It From Here and Flip 4
-keep their original prints and animations.
+keep their original prints, videos and opening previews. The preview generator
+uses the original encoding settings for these three cards.
 
 The phone logo in `public/puppies-small.webp` is a 544-pixel copy of `public/puppies.webp`. The original title and avatar art first appeared in `4b617c3`. The project owner confirmed permission to publish the artwork in this game. That confirmation does not establish redistribution rights for other projects. The Zombie Defuse illustration shares elements of its composition with the reference card. Verify permissions for any reuse with the relevant rights holders.
 

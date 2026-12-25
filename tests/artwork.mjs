@@ -148,6 +148,22 @@ test('Every loop repeats its timeline without copying the video payload',async()
  }
 })
 
+test('Three retained cards match their original prints, clips and opening previews',()=>{
+ // One fingerprint per card from the last release before the artwork update (527741d).
+ const original={
+  flip4:'b825266e4e8e9d78eb9c60149deb3d443b1a8917186195e6977e21c374181728',
+  reverse2:'3384bc669901bf8c6c318953dbff068b7cd6b1c0d0a315ae9f781265f9f819be',
+  takeOver:'74e6fc30a1534805e4f00dbd1309ce8703cc204eee285870b91c0dcab19f7cae',
+ }
+ const starts=JSON.parse(readFileSync('app/motion-starts.json','utf8'))
+ for(const [key,expected] of Object.entries(original)){
+  const file=faceArt(key)
+  const hash=createHash('sha256').update(readFileSync('public/'+file))
+   .update(readFileSync('app/'+motionPath(file).slice(2))).update(starts[file])
+  assert.equal(hash.digest('hex'),expected,file)
+ }
+})
+
 test('Every animated print has a compact WebP opening, with just one blind back',()=>{
  const starts=JSON.parse(readFileSync('app/motion-starts.json','utf8'))
  const files=printGrid().cells.map(c=>c.file).filter(motionPath)
@@ -345,4 +361,66 @@ test('Cards keep a paused frame and fall back to the print during decoder loss o
  video.onwaiting=null
  paint(0,{mediaTime:.3})
  assert(!classes.has('playing'))
+})
+
+test('Concurrent card layers follow decoded frames, resize once and retire on failure',async t=>{
+ const {projectFrames}=await import('../app/card-motion.ts')
+ const original={ResizeObserver:globalThis.ResizeObserver,devicePixelRatio:globalThis.devicePixelRatio}
+ t.after(()=>Object.assign(globalThis,original))
+ let resize,removed=0,disconnected=0,lose,failed=false,id=0
+ const frames=new Map(),draws=[]
+ globalThis.devicePixelRatio=2
+ globalThis.ResizeObserver=class{
+  constructor(callback){resize=(width,height)=>callback([{contentRect:{width,height}}])}
+  observe(target){assert.equal(target,video)}
+  disconnect(){disconnected++}
+ }
+ const canvas={
+  getContext:()=>({drawImage:(...args)=>{
+   if(failed)throw Error('decoder lost')
+   draws.push(args)
+  }}),
+  addEventListener:(type,fn)=>{assert.equal(type,'contextlost');lose=fn},
+  remove:()=>{canvas.parentNode=null;removed++}
+ }
+ const video={
+  videoWidth:320,videoHeight:448,ownerDocument:{createElement:()=>canvas},
+  parentNode:{insertBefore:(item,node)=>{
+   assert.equal(node,video)
+   assert.equal(draws.length,1)
+   item.parentNode=node.parentNode
+  }},
+  requestVideoFrameCallback:fn=>{frames.set(++id,fn);return id},
+  cancelVideoFrameCallback:key=>frames.delete(key)
+ }
+ const advance=()=>{
+  assert.equal(frames.size,1)
+  const [[key,fn]]=frames
+  frames.delete(key)
+  fn()
+ }
+ projectFrames(video)
+ projectFrames(video)
+ resize(0,0)
+ assert.equal(frames.size,0)
+ resize(100,140)
+ assert.deepEqual(draws[0],[video,0,0,200,280])
+ advance()
+ resize(500,700)
+ assert.deepEqual(draws[2],[video,0,0,320,448])
+ failed=true
+ advance()
+ assert.equal(frames.size,0)
+ assert.equal(disconnected,1)
+ assert.equal(removed,1)
+ failed=false
+ draws.length=0
+ projectFrames(video)
+ resize(100,140)
+ const late=frames.get(id)
+ lose()
+ late()
+ assert.equal(frames.size,0)
+ assert.equal(removed,2)
+ assert.equal(draws.length,1)
 })

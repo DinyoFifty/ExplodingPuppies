@@ -117,11 +117,13 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  // Give Home the first paint. Load the table immediately for an invite or saved seat.
  const [table,setTable]=useState<typeof import('./play')>()
  const [tableFailed,setTableFailed]=useState(false)
+ const [loaded,setLoaded]=useState(()=>typeof document!=='undefined'&&document.readyState==='complete')
  const onHome=!!home&&!resume&&!r
+ const warmTable=onHome&&loaded
  const needsTable=!!r||resume
  const needsArt=needsTable||['create','join','rejoin','spectate'].includes(pendingAction)
  useEffect(()=>{
-  if(table||(!onHome&&!needsTable))return
+  if(table||(!needsTable&&!warmTable))return
   let active=true
   const load=()=>import('./play').then(module=>{
    if(active)setTable(module)
@@ -133,7 +135,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   if(needsTable)void load()
   else frame=requestAnimationFrame(()=>{timer=window.setTimeout(load,0)})
   return()=>{active=false;cancelAnimationFrame(frame);clearTimeout(timer)}
- },[onHome,needsTable,table])
+ },[warmTable,needsTable,table])
  const menuVisible=!!home&&!resume&&(!r||r.phase==='lobby')
  useEffect(()=>{
   if(menuVisible&&sound&&volume&&custom)void audio.prepareMenu()
@@ -463,12 +465,18 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
      updateRequired('client')
     }
    }
-   if(gameBuild!=='local'){
-    try{navigator.serviceWorker?.addEventListener('message',updated)}catch{}
+   // Listen immediately, but keep the update check, preview sheet and
+   // movie decoders out of the document load path. Rejoin starts below.
+   const ready=()=>{
+    setLoaded(true)
+    if(gameBuild==='local')return
     try{
      void navigator.serviceWorker.register(basePath+'sw.js?build='+gameBuild,{scope:basePath,updateViaCache:'none'}).catch(()=>{})
     }catch{}
    }
+   if(gameBuild!=='local')try{navigator.serviceWorker?.addEventListener('message',updated)}catch{}
+   if(document.readyState==='complete')ready()
+   else window.addEventListener('load',ready,{once:true})
    const muted=read('mute')==='1'
    const disposeAudio=audio.mount(!muted,savedVolume())
    const visibility=()=>{
@@ -585,6 +593,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    else void start(local)
    return()=>{
     live=false
+    window.removeEventListener('load',ready)
     try{navigator.serviceWorker?.removeEventListener('message',updated)}catch{}
     clearTimeout(retryTimer)
     stopWake?.()
@@ -621,7 +630,28 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   }
   inLobby.current=r?.phase==='lobby'
   const scroller=main.querySelector('.hand')?main:main.querySelector<HTMLElement>('.lobbyScroll')??main.closest<HTMLElement>('#game')
-  if(scroller)return preserveRoomScroll(scroller)
+  if(!scroller)return
+  const release=preserveRoomScroll(scroller)
+  if(!scroller.classList.contains('lobbyScroll'))return release
+  // Freeze the ready glow at its current frame during a swipe. No
+  // scroll geometry or React state is needed to resume it on idle.
+  let idle:number|undefined
+  const resume=()=>{
+   idle=undefined
+   delete scroller.dataset.scrolling
+  }
+  const scroll=()=>{
+   if(idle===undefined)scroller.dataset.scrolling=''
+   else window.clearTimeout(idle)
+   idle=window.setTimeout(resume,150)
+  }
+  scroller.addEventListener('scroll',scroll,{passive:true})
+  return ()=>{
+   scroller.removeEventListener('scroll',scroll)
+   window.clearTimeout(idle)
+   resume()
+   release?.()
+  }
  },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated])
  useEffect(()=>{
    if(!hasHome)return
@@ -917,7 +947,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   audio.toggle(!audible);save('mute',audible?'1':'0');setSound(!audible)
   if(!audible)audio.effect('toggle')
  }}
- return <CardSet active={needsArt} motion={cardMotion} match={r?.match} viewer={r?.me} revive={r?.revive} futureArt={table?.futureArt}>
+ return <CardSet active={loaded&&needsArt} motion={loaded&&cardMotion} match={r?.match} viewer={r?.me} revive={r?.revive} futureArt={table?.futureArt}>
   {!r&&!resume&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
   data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')}>

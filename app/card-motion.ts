@@ -9,17 +9,20 @@ export function motionPath(print:string){
  return match?'./motion/'+(match[1]||match[2])+'.mp4':undefined
 }
 
-type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number;settled?:boolean;resumeAt?:number}
+type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;list?:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number;settled?:boolean;resumeAt?:number}
 type Player={dispose:()=>void;pause:()=>boolean;resume:()=>void}
 const prints=new Map<HTMLElement,Print>(),players=new Map<Print,Player>()
+// Keep scroll work proportional to the visible hand, even with a long history.
+const inView=new Set<Print>()
 const parked=new Set<Print>()
 type Clip={source:Blob;movie:Blob}
 const clips=new Map<string,Promise<Clip>>()
 const reduced=typeof window!=='undefined'&&window.matchMedia('(prefers-reduced-motion: reduce)')
 let observer:IntersectionObserver|undefined
 let frame:number|undefined
+let listFrame:number|undefined,listTimer:number|undefined
 let autoplayBlocked=false
-const starts=new Map<string,HTMLImageElement>()
+const starts=new Map<string,string>()
 let warming=false
 
 // A small, identical set for every match. These are the actual opening
@@ -28,10 +31,10 @@ export function warmStarts(){
  if(warming||starts.size||blocked())return
  warming=true
  void import('./motion-starts.json').then(data=>{
-  // Prime WebKit's image cache before a move arrives. Keeping one detached
-  // image per print also avoids a blank paint when many cards land together.
-  for(const [file,src] of Object.entries(data.default))starts.set(file,prepare(src))
-  if(!blocked())for(const p of prints.values())if(p.visible&&!p.failed&&!p.node.querySelector('.playing'))opening(p)
+  // Cache the same bytes for everyone. Only decode an opening if a print
+  // actually needs it, rather than starting 55 animated images at rejoin.
+  for(const [file,src] of Object.entries(data.default))starts.set(file,src)
+  if(!blocked())for(const p of inView)if(players.has(p)&&!p.node.querySelector('.playing'))opening(p)
  })
   .catch(()=>{/* The full movies still work without the fast start. */})
   .finally(()=>{warming=false})
@@ -52,17 +55,16 @@ function opening(p:Print){
  // stretch the compact preview across a high-density discard.
  if(p.resumeAt!==undefined||p.node.closest('.discarded'))return
  const key=p.settled?p.file+'#loop':p.file
- const lead=starts.get(key)
- if(!lead||p.lead)return
+ const src=starts.get(key)
+ if(!src||p.lead)return
  // The compact opening is only 110px wide. A cached hand or enlarged
  // print should stay at full resolution while its video decodes.
  const print=p.node.querySelector('picture img')
  if(print instanceof HTMLImageElement&&print.complete&&print.naturalWidth&&
     p.node.closest('.face,.back')&&!p.node.closest('.flyingCard'))return
- starts.set(key,prepare(lead.src))
- p.lead=lead
+ p.lead=prepare(src)
  p.began=performance.now()
- p.node.appendChild(lead)
+ p.node.appendChild(p.lead)
 }
 function clearOpening(p:Print){
  p.lead?.remove()
@@ -94,9 +96,16 @@ function release(p:Print){
  players.delete(p)
  clearOpening(p)
 }
+function cancelListWait(){
+ if(listFrame!==undefined)cancelAnimationFrame(listFrame)
+ listFrame=undefined
+ window.clearTimeout(listTimer)
+ listTimer=undefined
+}
 function stop(){
  if(frame!==undefined)cancelAnimationFrame(frame)
  frame=undefined
+ cancelListWait()
  for(const p of prints.values())release(p)
 }
 function blocked(){
@@ -130,7 +139,7 @@ export function clipPosition(time:number,duration:number,entrance:number,copies:
 function update(){
  frame=undefined
  if(blocked())return stop()
- const active=visiblePrints(prints.values())
+ const active=visiblePrints(inView)
  if(!starts.size&&active.size)warmStarts()
  for(const [p,player] of players){
   if(active.has(p)){
@@ -145,7 +154,17 @@ function update(){
   if(parked.size<=limit)break
   release(p)
  }
- for(const p of active)if(!players.has(p))start(p)
+ // Resume parked frames immediately. Spread cold decoder starts over
+ // paints, giving a new discard or a short-lived prompt first priority.
+ let budget=2
+ for(const p of active){
+  if(players.has(p)||p.list&&(listFrame!==undefined||listTimer!==undefined))continue
+  if(!p.urgent){
+   if(!budget){schedule();continue}
+   budget--
+  }
+  start(p)
+ }
 }
 
 // Inside the first frame of a 30 fps clip. Starting at exactly zero
@@ -153,6 +172,7 @@ function update(){
 const firstFrame=.025
 let handoff=0
 function detach(video:HTMLVideoElement){
+ surfaces.get(video)?.()
  video.onwaiting=video.onseeking=null
  video.onerror=video.ontimeupdate=video.onended=video.onplaying=null
  video.pause()
@@ -201,16 +221,66 @@ export function whenPainted(video:HTMLVideoElement,minimum:number,valid:()=>bool
   requestAnimationFrame(check)
  }
 }
+// Chromium treats concurrent video surfaces as a conference, pacing even
+// unrelated transforms at the clips' 30 Hz. Present decoded frames on a
+// separate layer only in that case. Keep native playback as the fallback.
+const chromium=typeof navigator!=='undefined'&&/Chrom(?:e|ium)\//.test(navigator.userAgent)
+const surfaces=new WeakMap<HTMLVideoElement,()=>void>()
+function present(video:HTMLVideoElement){
+ video.classList.add('playing')
+ if(chromium&&players.size>1&&typeof video.requestVideoFrameCallback==='function')projectFrames(video)
+}
+export function projectFrames(video:HTMLVideoElement){
+ if(surfaces.has(video))return
+ const canvas=video.ownerDocument.createElement('canvas')
+ canvas.className='cardSurface'
+ const ctx=canvas.getContext('2d',{alpha:false,desynchronized:true})
+ if(!ctx)return
+ let next:number|undefined
+ function stopDrawing(){
+  if(surfaces.get(video)!==stopDrawing)return
+  size.disconnect()
+  if(next!==undefined)video.cancelVideoFrameCallback(next)
+  canvas.remove()
+  surfaces.delete(video)
+ }
+ const draw=()=>{
+  if(surfaces.get(video)!==stopDrawing)return
+  try{
+   // Use the decoder's current frame without asking the media element
+   // to paint itself. Never retain a decoder buffer between callbacks.
+   const decoded=typeof VideoFrame==='function'?new VideoFrame(video):undefined
+   try{ctx.drawImage(decoded??video,0,0,canvas.width,canvas.height)}
+   finally{decoded?.close()}
+   if(!canvas.parentNode)video.parentNode?.insertBefore(canvas,video)
+   next=video.requestVideoFrameCallback(draw)
+  }catch{stopDrawing()}
+ }
+ // Size the backing store to the displayed pixels, capped at the source.
+ // This avoids layout reads on the frame path, including during drag.
+ const size=new ResizeObserver(([{contentRect:{width,height}}])=>{
+  if(!width||!height)return
+  if(next!==undefined)video.cancelVideoFrameCallback(next)
+  canvas.width=Math.min(video.videoWidth,Math.ceil(width*devicePixelRatio))
+  canvas.height=Math.min(video.videoHeight,Math.ceil(height*devicePixelRatio))
+  draw()
+ })
+ surfaces.set(video,stopDrawing)
+ canvas.addEventListener('contextlost',stopDrawing,{once:true})
+ size.observe(video)
+}
+
 // Drop only a lost media layer, never the underlying print. A normal
 // pause on scroll keeps the already-composited frame and the same decoder.
 export function showFrame(video:HTMLVideoElement){
- video.classList.add('playing')
+ present(video)
  const recover=()=>{
   if(!video.seeking&&video.readyState>=2)return
   if(!video.classList.contains('playing'))return
+  surfaces.get(video)?.()
   video.classList.remove('playing')
   whenPainted(video,0,()=>video.isConnected&&video.onwaiting===recover,
-   ()=>video.classList.add('playing'))
+   ()=>present(video))
  }
  video.onwaiting=video.onseeking=recover
 }
@@ -305,6 +375,7 @@ function start(p:Print){
   src=url
   copies=movie===source?1:passes
   const requested=performance.now()
+  surfaces.get(video)?.()
   video.onwaiting=video.onseeking=null
   video.classList.remove('playing')
   video.src=url
@@ -396,31 +467,57 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
  }
  if(!observer){
   observer=new IntersectionObserver(entries=>{
+   let changed=false
+   let leavingList=false
    for(const entry of entries){
     const p=prints.get(entry.target as HTMLElement)
     if(!p)continue
-    p.visible=entry.isIntersecting&&entry.intersectionRatio>0
-    if(!p.visible&&!players.has(p))clearOpening(p)
+    const visible=entry.isIntersecting&&entry.intersectionRatio>0
+    if(p.visible===visible)continue
+    p.visible=visible
+    changed=true
+    if(visible)inView.add(p)
+    else{
+     inView.delete(p)
+     if(p.list)leavingList=true
+    }
    }
-   schedule()
+   // A fast swipe can expose dozens of deck or history thumbnails.
+   // Leave their sharp prints in place until the visible rows settle.
+   if(leavingList){
+    // Start the quiet period on the next paint. A slow frame can
+    // outlast the timer before the observer sees the next scroll step.
+    cancelListWait()
+    listFrame=requestAnimationFrame(()=>{
+     listFrame=undefined
+     listTimer=window.setTimeout(()=>{listTimer=undefined;schedule()},120)
+    })
+   }
+   // The observer already batches clipped rectangles after layout. Pause
+   // departing rows now, without waiting for another scroll paint.
+   if(changed){
+    if(frame!==undefined)cancelAnimationFrame(frame)
+    update()
+   }
   },{threshold:.001})
   reduced.addEventListener('change',schedule)
   document.addEventListener('visibilitychange',schedule)
   window.addEventListener('pagehide',stop)
   window.addEventListener('pageshow',schedule)
  }
- const urgent=!!node.closest('.discarded,.duelBacks,.pickerSlot,.readingCard,.actionDock,.journal,.orderline,.facepair,.reactionBar,.reactChoices')
- const p:Print={node,url,file,visible:urgent,urgent}
+ const immediate=node.isConnected&&!!node.closest('.discarded,.duelBacks,.readingCard')
+ const urgent=immediate||!!node.closest('.pickerSlot,.actionDock,.journal,.orderline,.facepair,.reactionBar,.reactChoices')
+ const list=!urgent&&!!node.closest('.decklist,.historyScroll,.extraList')
+ const p:Print={node,url,file,visible:immediate,urgent,list}
  prints.set(node,p)
- // Put the opening on the card before the first paint. Only fetch a full
- // clip for a long list once the observer has seen it inside its scroller.
- if(!blocked()&&node.isConnected){
-  if(urgent)start(p)
-  else if(!node.closest('details:not([open])')||node.closest('summary'))opening(p)
- }
+ if(immediate)inView.add(p)
+ // Prompt and discard openings are immediate. Long lists wait for the
+ // observer before decoding even the small animated preview.
+ if(immediate&&!blocked())start(p)
  observer.observe(node)
  const dispose=()=>{
   release(p)
+  inView.delete(p)
   prints.delete(p.node)
   if(prints.size)return schedule()
   stop()
@@ -440,7 +537,7 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
    prints.delete(p.node)
    const arrival=next.closest<HTMLElement>('.arrive')
    if(arrival)arrival.style.animation='none'
-   for(const media of p.node.querySelectorAll('.motionStart,.cardMotion'))next.appendChild(media)
+   for(const media of p.node.querySelectorAll('.motionStart,.cardSurface,.cardMotion'))next.appendChild(media)
    p.node=next
    prints.set(next,p)
    observer?.observe(next)
