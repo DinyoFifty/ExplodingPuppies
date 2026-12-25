@@ -12,6 +12,7 @@ import {cards,label,packList,pups,colors,botPaces,extraCards,presetFor,tableCoun
 const modules=register({namespace:'board-ui'})
 const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner,discardContent}=await modules.import('../app/play.tsx',import.meta.url)
 const {Pending,ActionButton}=await modules.import('../app/pending.tsx',import.meta.url)
+const {landCard}=await modules.import('../app/effects.tsx',import.meta.url)
 await modules.unregister()
 const {Header,Avatar,DeckList,Help,Modal,Lobby,Switch,CardSet,CardArt}=await tsImport('../app/ui.tsx',import.meta.url)
 const render=(component,props)=>renderToStaticMarkup(createElement(component,props))
@@ -55,6 +56,57 @@ test('Three consecutive Nopes still have separate flights and history entries',(
  const log=render(HistoryPanel,{r,section:'discard'})
  assert.equal(log.match(/class="historyRow"/g)?.length,3)
  assert.match(log,/Top now · Nope/)
+})
+
+test('A public card flies on its own painted layer once, with bounded fallback and cleanup',t=>{
+ const restore={window:globalThis.window,document:globalThis.document,matchMedia:globalThis.matchMedia}
+ t.after(()=>Object.assign(globalThis,restore))
+ const reduced=new EventTarget(),document=new EventTarget(),node=new EventTarget()
+ let timer,finished=0
+ const window={setTimeout:(fn,ms)=>{assert(ms>0&&ms<=500);timer=fn;return 1},clearTimeout:()=>{timer=undefined}}
+ Object.assign(globalThis,{window,document,matchMedia:()=>reduced})
+ const flights=[]
+ Object.assign(node,{
+  closest:()=>null,querySelector:()=>null,
+  parentElement:{getBoundingClientRect:()=>({left:0,top:0,width:86,height:120})},
+  animate(frames,options){
+   const flight={frames,options,cancel(){this.cancelled=true}}
+   flights.push(flight)
+   return flight
+  }
+ })
+ const ready=()=>node.dispatchEvent(new Event('cardpainted'))
+ const done=()=>{finished++}
+ const release=landCard(node,'hand',false,done)
+ assert.equal(flights.length,0)
+ ready()
+ ready()
+ assert.equal(timer,undefined)
+ assert.equal(flights.length,1)
+ assert.equal(flights[0].options.duration,300)
+ assert.equal(flights[0].frames.at(-1).opacity,1)
+ assert.match(flights[0].frames.at(-1).transform,/scale\(1\)$/)
+ flights[0].onfinish()
+ release()
+ assert.equal(finished,1)
+ assert(flights[0].cancelled)
+ const stale=landCard(node,'a',false,done)
+ stale()
+ ready()
+ assert.equal(timer,undefined)
+ assert.equal(flights.length,1)
+ const slow=landCard(node,'b',true,done)
+ timer()
+ ready()
+ assert.equal(flights.length,2)
+ assert.equal(flights[1].options.duration,120)
+ document.dispatchEvent(new Event('visibilitychange'))
+ assert.equal(finished,2)
+ slow()
+ reduced.matches=true
+ landCard(node,'a',false,done)
+ assert.equal(finished,3)
+ assert.equal(flights.length,2)
 })
 
 test('Only a newly completed win gets one decorative burst, including a shared win',()=>{

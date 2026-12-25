@@ -155,6 +155,57 @@ function ambientChange(audio:GameAudio,prev:View|null,v:View,continued:boolean){
  else if((continued||audio.customSounds===false)&&v.phase==='play'&&prev.turn!==v.turn)audio.chime([392],v.botTier===3)
 }
 
+function spot(board:Element,id:string){
+ const el=board.querySelector<HTMLElement>('[data-spot="'+CSS.escape(id)+'"]')
+ if(!el)return
+ const rect=el.getBoundingClientRect()
+ return [Math.max(20,Math.min(innerWidth-20,rect.left+rect.width/2)),
+   Math.max(28,Math.min(innerHeight-28,rect.top+rect.height/2))]
+}
+
+// Move the actual top face. The old video stays underneath while WebKit
+// decodes the new one. Only the visual transition waits for a frame.
+export function landCard(node:HTMLElement,from:string,fast:boolean,finish:()=>void){
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+ if(document.hidden||reduced.matches||!node.animate){finish();return}
+ const board=node.closest('.board')
+ const origin=board&&spot(board,from)
+ const box=node.parentElement!.getBoundingClientRect()
+ const x=origin?origin[0]-box.left-box.width/2:18
+ const y=origin?origin[1]-box.top-box.height/2:-12
+ // Undo the pile's tilt before translating in screen coordinates.
+ const pose=(dx:number,dy:number,angle:number,scale:number)=>
+  'rotate(-4deg) translate3d('+dx+'px,'+dy+'px,0) rotate('+angle+'deg) scale('+scale+')'
+ let flight:Animation|undefined
+ const start=()=>{
+  window.clearTimeout(timer)
+  node.removeEventListener('cardpainted',start)
+  flight=node.animate([
+   {opacity:0,transform:pose(x,y,x<0?-12:12,.48)},
+   {opacity:1,offset:.12},
+   {transform:pose(x*.46,y*.46-22,x<0?7:-7,.79),offset:.52},
+   {opacity:1,transform:pose(0,0,4,1)}
+  ],{duration:fast?120:300,fill:'both',easing:'cubic-bezier(.25,.6,.35,1)'})
+  flight.onfinish=finish
+ }
+ // Offline, blocked or very slow media must never hide a public play.
+ const timer=window.setTimeout(start,450)
+ node.addEventListener('cardpainted',start)
+ if(node.querySelector('.cardMotion.playing'))start()
+ reduced.addEventListener('change',finish)
+ document.addEventListener('visibilitychange',finish)
+ return ()=>{
+  window.clearTimeout(timer)
+  node.removeEventListener('cardpainted',start)
+  reduced.removeEventListener('change',finish)
+  document.removeEventListener('visibilitychange',finish)
+  if(flight){
+   flight.onfinish=null
+   flight.cancel()
+  }
+ }
+}
+
 // The animation layer never takes focus, changes layout or gates an action.
 // Incoming transfers stay face down, including on the recipient's screen.
 export function Flights({r,paused}:{r:View;paused:boolean}){
@@ -185,15 +236,11 @@ export function Flights({r,paused}:{r:View;paused:boolean}){
     if(r.prompt)return
    }
    if(paused||document.hidden||root.closest('[data-dragging]')||matchMedia('(prefers-reduced-motion: reduce)').matches||!root.animate)return
-   const spot=(id:string)=>{
-     const el=root.parentElement?.querySelector<HTMLElement>('[data-spot="'+(id===r.me?'hand':CSS.escape(id))+'"]')
-     if(!el)return
-     const rect=el.getBoundingClientRect()
-     return [Math.max(20,Math.min(innerWidth-20,rect.left+rect.width/2)),
-       Math.max(28,Math.min(innerHeight-28,rect.top+rect.height/2))]
-   }
-   const moves=fresh.slice(r.botTier===3?-1:-4).map(c=>{
-     const a=spot(c.from),b=spot(c.to)
+   const board=root.parentElement!
+   const point=(id:string)=>spot(board,id===r.me?'hand':id)
+   const landing=board.querySelector<HTMLElement>('[data-landing]')?.dataset.landing
+   const moves=fresh.slice(r.botTier===3?-1:-4).filter(c=>String(c.seq)!==landing).map(c=>{
+     const a=point(c.from),b=point(c.to)
      const card=root.querySelector<HTMLElement>('[data-event="'+c.seq+'"]')
      return {card,a,b}
    })

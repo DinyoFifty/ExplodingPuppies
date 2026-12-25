@@ -122,6 +122,13 @@ the total stays within 24. Visible cards always play, even above 24.
 Older cards keep their place in the clip. Removing a card releases its
 player, and hiding the tab or disabling motion releases every player.
 
+For a new public discard, the previous face keeps playing while the
+incoming movie decodes. Once the movie advances, the actual card moves
+from the player to the pile with that same video. The move uses only
+transform and opacity. The compact preview never covers the pile.
+After 450 ms without a frame the move proceeds with the print, so slow
+or blocked media cannot hide the card. Game actions never wait for video.
+
 When consecutive discards show the same artwork, the top card keeps
 playing from its current frame. Each play still has its own flight and
 history entry. When a curse hides or restores a hand, only the matching
@@ -149,7 +156,7 @@ On room entry the client loads one common set of opening frames for all
 54 scenes and one small preview for resuming Hip Bat after its entrance. It
 contains no deal information. A newly displayed print can
 show up to 400 ms of its scene immediately while the full movie loads.
-Short flights use just this opening. The full movie starts at the elapsed
+Small secondary flights use just this opening. The full movie starts at the elapsed
 time in the opening. The preview stays until the browser has a decoded
 frame ready for display. Both blind positions always use the same duel art.
 The normal print remains available if media is unavailable, still loading

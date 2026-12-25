@@ -48,8 +48,9 @@ function prepare(src:string){
  return lead
 }
 function opening(p:Print){
- // Never put a small opening over artwork already shown at full size.
- if(p.resumeAt!==undefined)return
+ // A landing uses the full movie from its first visible frame. Never
+ // stretch the compact preview across a high-density discard.
+ if(p.resumeAt!==undefined||p.node.closest('.discarded'))return
  const key=p.settled?p.file+'#loop':p.file
  const lead=starts.get(key)
  if(!lead||p.lead)return
@@ -57,7 +58,7 @@ function opening(p:Print){
  // print should stay at full resolution while its video decodes.
  const print=p.node.querySelector('picture img')
  if(print instanceof HTMLImageElement&&print.complete&&print.naturalWidth&&
-    p.node.closest('.face,.back'))return
+    p.node.closest('.face,.back')&&!p.node.closest('.flyingCard'))return
  starts.set(key,prepare(lead.src))
  p.lead=lead
  p.began=performance.now()
@@ -147,6 +148,9 @@ function update(){
  for(const p of active)if(!players.has(p))start(p)
 }
 
+// Inside the first frame of a 30 fps clip. Starting at exactly zero
+// can make WebKit replay the first few frames after a handoff.
+const firstFrame=.025
 let handoff=0
 function detach(video:HTMLVideoElement){
  video.onwaiting=video.onseeking=null
@@ -271,14 +275,14 @@ function start(p:Print){
     // Start directly. Preloading a paused standby can replay its first
     // frames when WebKit switches to the new player.
     next.src=src
-    next.currentTime=entrance+.025
+    next.currentTime=entrance+firstFrame
     p.node.appendChild(next)
     const deadline=performance.now()+250
     let painted=false
     whenPainted(next,entrance,()=>!signal.aborted&&standby===next,()=>{painted=true})
     function swap(){
      if(signal.aborted||standby!==next)return
-     if(!painted||next.currentTime<=entrance+.025||next.readyState<2||video.currentTime<boundary){
+     if(!painted||next.currentTime<=entrance+firstFrame||next.readyState<2||video.currentTime<boundary){
       if(performance.now()>=deadline)return cancel()
       requestAnimationFrame(swap)
       return
@@ -320,7 +324,9 @@ function start(p:Print){
   if(movie!==source)continueLoop()
   // Set the start before play. Seeking a playing movie during metadata
   // delivery can briefly discard the first decoded frame.
-  const elapsed=p.lead&&p.began!==undefined?Math.min(.4,(performance.now()-p.began)/1000):0
+  const landing=p.node.closest('[data-landing]')
+  const elapsed=p.node.closest('.discarded')?firstFrame:
+   p.lead&&p.began!==undefined?Math.min(.4,(performance.now()-p.began)/1000):0
   if(p.resumeAt!==undefined)video.currentTime=p.resumeAt
   else if(p.settled||elapsed)video.currentTime=(p.settled?entrance:0)+elapsed
   if(!video.parentNode)p.node.appendChild(video)
@@ -328,10 +334,13 @@ function start(p:Print){
    video.onplaying=null
    const valid=()=>!signal.aborted&&src===url
    // Allow a frame of rounding at 30 fps, never a replay of the entrance.
-   const minimum=Math.max(p.settled?entrance:0,(p.resumeAt??0)-.04)
+   // WebKit may report the initial frame while the clock is still at
+   // zero. Start the flight only once the movie has advanced.
+   const minimum=Math.max(p.settled?entrance:0,(p.resumeAt??0)-.04,landing?1/30:0)
    whenPainted(video,minimum,valid,()=>{
     leadMs=Math.min(100,Math.max(0,performance.now()-requested-55))
     showFrame(video)
+    landing?.dispatchEvent(new Event('cardpainted'))
     // Keep the moving preview underneath for the first composited paint.
     if(p.lead)requestAnimationFrame(()=>{if(valid())clearOpening(p)})
    })

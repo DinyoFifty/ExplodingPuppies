@@ -401,6 +401,9 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .pile:not([data-depth="0"]) :is(.back,.face){box-shadow:0 2px var(--ink)}
 @media(hover:hover) and (pointer:fine){:where(main:not(.stillCards)) .topdeck.ready:hover{transform:rotate(-1deg) translateY(-6px)}}
 .discarded{transform:translateZ(0) rotate(4deg);transition:none}
+.underDiscard{position:absolute;inset:0;pointer-events:none}
+.discarded>[data-landing]{position:relative;opacity:0;pointer-events:none;will-change:transform,opacity}
+.discarded:has(>[data-landing]){z-index:9}
 .empty{align-items:center;justify-content:center;flex-direction:column;gap:10px;border:2px dashed #ffffff57;background:#07263940;color:#c2e2df9e;box-shadow:none}
 .empty svg{width:37%;height:auto;transform:rotate(-15deg)}
 .counter{display:inline-block;vertical-align:bottom;overflow:hidden;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -481,7 +484,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 @media(hover:hover){.inhand:hover{z-index:1;filter:none}:where(main:not(.stillCards)) .inhand:hover{transform:translateY(-10px) rotate(2deg)}}
 .nohand{padding:25px}
 .arrive{animation:deal .18s var(--motion-ease)}
-@keyframes deal{from{opacity:.3;transform:translate(18px,-12px) rotate(12deg)}to{opacity:1;transform:none}}
+@keyframes deal{from{transform:translate3d(18px,-12px,0) rotate(12deg)}to{transform:translate3d(0,0,0)}}
 .intro p{flex:1;margin:0}.decision .intro{margin-bottom:17px}
 .timebar{height:8px;border-radius:4px;margin-bottom:12px;background:#ecd8af;overflow:hidden}.timebar i{display:block;height:100%;background:#e75939;transition:transform .1s linear;transform-origin:left}
 

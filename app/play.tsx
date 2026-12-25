@@ -12,7 +12,7 @@ import type {Draft,Steal} from '../game/model'
 import type {GameAudio} from './audio'
 import {Scoreboard} from './scoreboard'
 import {RoundAwards} from './awards'
-import {Chain,Flights} from './effects'
+import {Chain,Flights,landCard} from './effects'
 import {GripHorizontal,Search} from 'lucide-react'
 import {useHandOrder} from './use-hand-order'
 import {ActionButton,Pending} from './pending'
@@ -916,11 +916,44 @@ const DiscardFace=memo(function DiscardFace({card,revive,animate}:{card:Key;revi
  const [enter]=useState(animate)
  return <div className={enter?'arrive':undefined}><Face k={card} revive={revive}/></div>
 })
-export function discardContent(r:View,cardMotion:boolean){
+type PileFace=Pick<View,'top'|'revive'|'revivalsOver'|'botTier'>
+const pilePrint=(r:PileFace)=>r.top?faceArt(r.top,zombieFaces(r)):null
+export function discardContent(r:PileFace,cardMotion:boolean){
  if(!r.top)return <div className="empty"><PawPrint/><span>Empty</span></div>
  // The board is scoped to a match. Keep the same player through consecutive
  // copies of a print, including aliases. Flights still track each play.
- return <DiscardFace key={faceArt(r.top,zombieFaces(r))} card={r.top} revive={zombieFaces(r)} animate={cardMotion&&r.botTier!==3}/>
+ return <DiscardFace key={pilePrint(r)} card={r.top} revive={zombieFaces(r)} animate={cardMotion&&r.botTier!==3}/>
+}
+
+type Landing={under:PileFace;seq:number;from:string;fast:boolean}
+// Retain only the public face underneath a new play. Keying both layers
+// by print lets React keep the moving video mounted when it lands.
+function DiscardStack({r,moving}:{r:View;moving:boolean}){
+ const {top,revive,revivalsOver,botTier}=r
+ const face={top,revive,revivalsOver,botTier}
+ const seq=r.cues?.at(-1)?.seq??0
+ const [pile,setPile]=useState<{face:PileFace;seq:number;landing?:Landing}>({face,seq})
+ const current=discardContent(face,moving&&!pile.landing)
+ const changed=current.key!==pilePrint(pile.face)
+ if(changed||pile.seq!==seq||!moving&&pile.landing){
+  const cue=r.cues?.findLast(c=>c.seq>pile.seq&&c.to==='discard'&&c.k===top)
+  const landing=!changed?pile.landing:top&&cue?
+   {under:pile.face,seq:cue.seq,from:cue.from===r.me?'hand':cue.from,fast:botTier===3}:undefined
+  setPile({face,seq,landing:moving?landing:undefined})
+ }
+ const {landing}=pile
+ const ref=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{
+  if(!landing||!ref.current)return
+  return landCard(ref.current,landing.from,landing.fast,()=>{
+   setPile(p=>p.landing===landing?{face:p.face,seq:p.seq}:p)
+  })
+ },[landing])
+ const under=landing&&discardContent(landing.under,moving)
+ return <>
+  {under&&<div key={under.key??'empty'} className="underDiscard" aria-hidden="true">{under}</div>}
+  <div key={current.key??'empty'} ref={ref} data-landing={landing?.seq}>{current}</div>
+ </>
 }
 
 // Hand selection and local drag feedback do not change the seats.
@@ -1073,12 +1106,13 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const claim=active.claim
  const transfer=claim&&!r.waiting?(claim.remaining&&(claim.remaining>2||current)&&claim.remaining>1?claim.remaining+' draws → '+receiver(r,claim.by):
    (mine?'Your next draw goes to ':active.name+'’s next draw goes to ')+receiver(r,claim.by)+', even if it explodes.'):''
+ const pauseFlights=dragging||covered||r.botTier===3&&!!r.prompt
  const winnerTurn=r.waiting|| (mine?'Your turn':active.name+'’s turn')
  const deadCards=Array.from(new Set(tiles.filter(t=>t.available).map(t=>t.k)))
  const afterlife=deadCards.length?'Still playable while out · '+deadCards.map(k=>label(k,zombieFaces(r))).join(', '):r.revivalsOver?'You’re out for this round.':'You’re out. A Zombie Defuse can bring you back.'
  const sub=me.cursed?(me.dead?(zombieFaces(r)?'Your hand stays hidden through revival.':'You’re out for this round.'):own?(r.up?'Face-up Imploding Puppy! A draw will kill you.':'Draw safely to break the curse.'):'Your hand is hidden. Blind plays are random.'):me.dead?(r.revive?afterlife:'You’re out. Follow the rest of the round.'):own?(r.up?'Face-up Imploding Puppy! Avoid drawing.':'Play teal or match gold.'):r.waiting?'Finishing this move.':tips?'Tap a card to read its effect.':'Tap a card to select it.'
  return <><section className="board" data-history-reaction={historyReaction||undefined} data-dragging={dragging||undefined}>
-  {cardMotion&&<Flights r={r} paused={dragging||covered||r.botTier===3&&!!r.prompt}/>}
+  {cardMotion&&<Flights r={r} paused={pauseFlights}/>}
   <PlayerStrip r={r} show={show} instant={instant}/>
   <div className="turnSlot">
    {r.pending?<Reactions r={r} docked={docked}/>:<div className={'turnline '+(own?'my':'')}><div className="turncopy" aria-live="polite"><h2>{winnerTurn}{current&&!r.waiting&&<span className="turnTeam"> · {teamName(r,current)}</span>}</h2><p>{sel.length===2&&r.hand[sel[0]].k==='bark'?'Both puppies play together. Tap either to clear the pair.':sel.length?'Tap a selected card to remove it. Clear your selection to draw.':transfer||sub}</p></div>
@@ -1092,7 +1126,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
     <div className="pilecount"><span>Draw pile</span><b>{pileCount}</b></div>
     </div>
     <div className="stack">
-    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,zombieFaces(r)):'Empty')+'. View discard pile'}>{discardContent(r,cardMotion)}</button>
+    <button data-depth={pileDepth(r.discard)} data-spot="discard" className="pile discarded" onClick={()=>show('discard')} aria-label={(r.top?spokenCard(r.top,zombieFaces(r)):'Empty')+'. View discard pile'}><DiscardStack r={r} moving={cardMotion&&!pauseFlights}/></button>
     <div className="pilecount"><span>Discard</span><b>{discardCount}</b></div>
     </div>
     </div>
