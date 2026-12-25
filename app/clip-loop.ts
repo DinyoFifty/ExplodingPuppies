@@ -7,11 +7,8 @@ export const passes=16
 // Seconds to the independently decodable frame after a one-time entrance.
 // The same marks drive the index, the replacement player and scroll resumes.
 export const loopStarts:Readonly<Record<string,number>>={
- 'cards/haunt.webp':1.6,
- 'cards/heck.webp':4,
- 'cards/favor.webp':3.6,
+ // The bat enters once. Keep the dog grounded and the bat attached on repeat.
  'cards/hipBat.webp':4.6,
- 'cards/zombie.webp':6,
 }
 export async function extendedClip(source:Blob,entrance=0):Promise<Blob>{
  const copies=passes

@@ -14,7 +14,7 @@ for(const path of globSync('app/motion/*.mp4').sort()){
   const filter=mark?'fps=10,scale=65:91:flags=lanczos':'fps=12.5,scale=110:154:flags=lanczos'
   const bytes=execFileSync('ffmpeg',[
    '-v','error','-ss',String(mark),'-i',path,'-t','0.4','-vf',filter,
-   '-an','-c:v','libwebp_anim','-quality',mark?'30':'51','-loop','1','-f','webp','pipe:1'
+   '-an','-c:v','libwebp_anim','-compression_level','6','-quality',mark?'30':'33','-loop','1','-f','webp','pipe:1'
   ])
   starts[file+(mark?'#loop':'')]='data:image/webp;base64,'+bytes.toString('base64')
  }

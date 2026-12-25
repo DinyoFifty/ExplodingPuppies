@@ -31,6 +31,8 @@ test('All 52 game keys resolve to a reviewed print, color and readable name',()=
  assert.equal(cardPrint('zombie',true).name,'Zombie Defuse')
  assert.equal(cardPrint('zombie',true).heading,'Zombie\nDefuse')
  assert.equal(cardPrint('zombie',false).name,'Defuse')
+ assert.equal(cardPrint('dog4',true).name,'Pup-Kin')
+ assert.equal(cardPrint('see',true).badge,'3×')
 })
 
 test('Every dealt, mat, orientation and saved-game ID has a reviewed illustration',()=>{
@@ -101,7 +103,7 @@ test('Card motion follows the visible print, including aliases and both blind po
 test('Every loop repeats its timeline without copying the video payload',async()=>{
  const unknown=new Blob(['unsupported layout'])
  assert.equal(await extendedClip(unknown),unknown)
- assert.deepEqual(Object.keys(loopStarts).sort(),['favor','haunt','heck','hipBat','zombie'].map(k=>'cards/'+k+'.webp'))
+ assert.deepEqual(loopStarts,{'cards/hipBat.webp':4.6})
  for(const file of globSync('app/motion/*.mp4')){
   const bytes=readFileSync(file)
   const mark=loopStarts[file.replace('app/motion/','cards/').replace('.mp4','.webp')]??0
@@ -111,6 +113,9 @@ test('Every loop repeats its timeline without copying the video payload',async()
   const frames=field(bytes,'stsz',12),chunks=field(data,'stco',8)
   const intro=Math.round(mark*field(bytes,'mdhd',16)/field(bytes,'stts',16))
   const repeat=frames-intro,samples=intro+repeat*chunks
+  assert(repeat>0,file+' must have frames after its entrance')
+  assert.equal(field(bytes,'mdhd',16),30*field(bytes,'stts',16),file+' must stay at 30 fps')
+  if(mark)assert.equal(intro,138,'the first frame with a repeatable bite starts at 4.6 s')
   const payload=data.indexOf('mdat')+4
   assert.equal(chunks,16,file)
   assert.equal(field(data,'stsz',12),samples,file)

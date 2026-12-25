@@ -29,7 +29,7 @@ full table and how older saved rounds differ.
 | --- | --- | --- | --- | --- |
 | 1.1 | Base / Zombie | `boom` | Exploding Puppy | Shared hazard count across Base, Imploding and Streaking |
 | 1.2 | Base / Zombie | `defuse` | Defuse | Compatibility ID only, outside new deals |
-| 1.3 | Base / Zombie | `zombie` | Zombie Defuse | Same ID and scene when revivals are off, labeled Defuse |
+| 1.3 | Base / Zombie | `zombie` | Zombie Defuse | Same ID when revivals are off, with the regular Defuse print and scene |
 | 1.4 | Base / Zombie | `attack` | Attack (2×) |  |
 | 1.5 | Base / Zombie | `haunt` | Attack of the Dead | Requires revival and 3+ players |
 | 1.7 | Base / Zombie | `skip` | Skip |  |
@@ -88,12 +88,13 @@ the regular Defuse illustration and name for `zombie` without changing the deal.
 
 The Extra Puppies switch uses `public/setup/extra-puppies.webp` only in the lobby. This cover has no game key and stays outside the 53 fronts, two backs and card guide.
 
-ImageMagick exported the original 500 × 700 WebP images at quality 89, method 6, with
-metadata stripped. Attack and Zombie Defuse had their outer black padding
-trimmed before scaling. The seven new 500 × 700 WebP fronts use quality 88.
-They follow Potluck’s frame, emblem and margins. The title starts at about
-(128, 49) and the illustration panel at (45, 153). Keep all 55 card images in the hash list.
-The Twins front uses an original conjoined-puppy illustration with the reference title and emblem. Hidden Twins use the regular blue back.
+The 500 × 700 WebP prints use the reviewed Puppy Panic artwork. Match the
+corner emblem, title and frame in each still, animation and opening preview.
+Shuffle, Clairvoyance, Feed the Dead and Alter the Future NOW use a white
+paw on a pink collar tag. See the Future shows either 3× or 5×.
+Keep all 55 card images in the hash list.
+Twins uses the original conjoined-puppy scene with a matching pair of puppies
+in the corner emblem. Hidden Twins use the regular blue back.
 The guide and game use the same prints. Small hand and discard cards add a
 readable caption. The image retry and offline recovery paths remain shared.
 
@@ -105,9 +106,8 @@ The player's own visible hand, authorized future prompts, public face-up draw ca
 
 ## Card animation
 
-The 53 face animations and the shared duel back in `app/motion/` use the
-approved art, including the latest Zombie Defuse with a stationary branch. Each file
-is silent H.264 at 320 × 448, with its metadata before the video data.
+The 53 face animations and the shared duel back in `app/motion/` use silent
+H.264 at 320 × 448 and 30 fps with metadata before the video data.
 The regular back uses a diagonal CSS reflection. The setup-only Extra
 Puppies cover animates the two stars beside the mask.
 
@@ -138,21 +138,15 @@ replacement advances. Staggering this across passes 12 through 15 spreads
 the work across the hand. The native loop stays available if the handoff
 fails. An unsupported index falls back to the original clip.
 
-Attack of the Dead, Raising Heck, Hip Bat, Zombie Defuse and Favor play
-their entrance once per displayed card. After the toast lands, for
-example, only the smoke sequence repeats. The first chunk contains the
-whole scene. Each later chunk starts at the second keyframe. A card that
-has finished its entrance resumes at that point when scrolled back into
-view. On the original clip, the player seeks there at the end.
-
-Continuous actions like Super Skip stay in stride. Franken Dog and Nope
-cross the edges of the illustration. Skip remounts after each fall, Flip 4
-closes his fist and lowers his arm, and both Potluck stacks topple and rebuild.
+Only Hip Bat has a one-time entrance. The bat flies in once and stays attached
+from the repeat point at 4.6 seconds. The first chunk contains the whole scene.
+Each later chunk starts at the second keyframe. All other scenes repeat from
+the beginning, including the toast popping out in Attack of the Dead.
 After replacing a scene, run `node scripts/motion-starts.mjs` to refresh
 its matching opening frames.
 
 On room entry the client loads one common set of opening frames for all
-54 scenes and five small previews for resuming after an entrance. It
+54 scenes and one small preview for resuming Hip Bat after its entrance. It
 contains no deal information. A newly displayed print can
 show up to 400 ms of its scene immediately while the full movie loads.
 Short flights use just this opening. The full movie starts at the elapsed
@@ -177,6 +171,13 @@ playback, inspection, drag, scroll, reduced motion and both duel
 positions on mobile and desktop. Home should load no animation files.
 
 ## Sources and permissions
+
+The owner selected the third Puppy Panic art review for this deck. The new
+puppy emblems were generated for this game and the NOW tag was drawn for
+these prints. Dig Deeper retains its original scene with the new digging
+emblem. Twins, Plus Plus and Tower of Power keep their original scenes and
+timing with new corner emblems. Reverse 2×, I’ll Take It From Here and Flip 4
+keep their original prints and animations.
 
 The phone logo in `public/puppies-small.webp` is a 544-pixel copy of `public/puppies.webp`. The original title and avatar art first appeared in `4b617c3`. The project owner confirmed permission to publish the artwork in this game. That confirmation does not establish redistribution rights for other projects. The Zombie Defuse illustration shares elements of its composition with the reference card. Verify permissions for any reuse with the relevant rights holders.
 
