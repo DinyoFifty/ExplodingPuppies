@@ -10,7 +10,7 @@ import {cards,label,packList,pups,colors,botPaces,extraCards,presetFor,tableCoun
 
 // The board and test provider must share the same React context.
 const modules=register({namespace:'board-ui'})
-const {Board,Reveals,HistoryPanel,ReactionTray,Spectator,Winner,discardContent}=await modules.import('../app/play.tsx',import.meta.url)
+const {Board,Reveals,pileRow,HistoryPanel,ReactionTray,Spectator,Winner,discardContent}=await modules.import('../app/play.tsx',import.meta.url)
 const {Pending,ActionButton}=await modules.import('../app/pending.tsx',import.meta.url)
 const {landCard}=await modules.import('../app/effects.tsx',import.meta.url)
 await modules.unregister()
@@ -182,6 +182,28 @@ test('Clairvoyance shares the position row with face-up cards but keeps the draw
  assert.doesNotMatch(board({watchedBooms}),/>Face up</)
  assert.doesNotMatch(board({}),/faceUpStrip/)
  assert.doesNotMatch(render(Spectator,{r:{...table,spectator:true,watchedBooms,revealed}}),/watchLabel/)
+})
+test('Draws update positions without restarting surviving face-up and Clairvoyance animations',()=>{
+ const revealed=[{at:1,k:'boom'},{at:26,k:'up'},{at:29,k:'boom'}]
+ let row=pileRow({pile:52,revealed,watchedBooms:[2,33,51]})
+ const ids=markers=>markers.map(m=>m.id)
+ const faces=ids(row.faces),watched=ids(row.watched)
+ assert.equal(new Set(faces).size,3)
+ assert.equal(new Set(watched).size,3)
+ row=pileRow({pile:51,revealed,watchedBooms:[2,33]},row) // Draw from the Bottom
+ assert.deepEqual(ids(row.watched),watched.slice(0,2))
+ for(let n=1;n<=3;n++){
+  const positions=revealed.filter(c=>c.at>=n).map(({at,k})=>({at:at-n,k}))
+  const watchedBooms=[2,33].filter(at=>at>=n).map(at=>at-n)
+  row=pileRow({pile:51-n,revealed:positions,watchedBooms},row)
+  assert.deepEqual(ids(row.faces),faces.slice(n>=2?1:0))
+  assert.deepEqual(ids(row.watched),watched.slice(n>=3?1:0,2))
+  assert.deepEqual(row.faces.map(m=>m.at),positions.map(m=>m.at))
+  assert.deepEqual(row.watched.map(m=>m.at),watchedBooms)
+ }
+ assert.deepEqual(pileRow({pile:48,spectator:true,watchedBooms:[30]},row).watched,[])
+ const adjacent=pileRow({pile:12,watchedBooms:[0,1]})
+ assert.equal(pileRow({pile:11,watchedBooms:[0]},adjacent).watched[0].id,adjacent.watched[1].id)
 })
 test('Only public God Dog holders have the labeled flame back on their seat',()=>{
  const html=board({players:[human,{...bots[0],god:true},bots[1]]})

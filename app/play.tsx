@@ -1015,17 +1015,48 @@ function DrawFace({r}:{r:View}){
  const k=visibleTop(r)
  return k?<Face k={k} revive={zombieFaces(r)}/>:<Back/>
 }
+type PileMarker={at:number;k:Key;id:number}
+type PileRow={pile:number;faces:PileMarker[];watched:PileMarker[]}
+export function pileRow(r:Pick<View,'pile'|'revealed'|'watchedBooms'|'spectator'>,previous?:PileRow):PileRow{
+ const shift=(previous?.pile??r.pile)-r.pile
+ // Positions are labels, not video identities. Match a top draw by its
+ // shift, a bottom draw by unchanged positions. Keep the two audiences separate.
+ function match(cards:{at:number;k:Key}[],old:PileMarker[]=[]){
+  const samePrefix=cards.length<=old.length&&cards.every(({at,k},i)=>old[i].at===at&&old[i].k===k)
+  if(samePrefix&&cards.length===old.length)return old
+  if(samePrefix&&old[cards.length].at>=r.pile)return old.slice(0,cards.length)
+  const available=new Map(old.map(m=>[m.at,m]))
+  let next=old.reduce((n,m)=>Math.max(n,m.id+1),0)
+  return cards.map(({at,k})=>{
+   const moved=available.get(at+shift)
+   const prior=moved?.k===k?moved:available.get(at)
+   if(prior?.k!==k)return {at,k,id:next++}
+   available.delete(prior.at)
+   return {at,k,id:prior.id}
+  })
+ }
+ const faces=match(r.revealed??[],previous?.faces)
+ const watched=match(r.spectator?[]:r.watchedBooms?.map(at=>({at,k:'boom'}))??[],previous?.watched)
+ if(previous&&faces===previous.faces&&watched===previous.watched&&!shift)return previous
+ return {pile:r.pile,faces,watched}
+}
 function RevealedCards({r}:{r:View}){
- const watched=r.spectator?undefined:r.watchedBooms
- if(!r.revealed?.length&&!watched?.length)return null
- const marker=(at:number,k:Key)=><span key={at} title={label(k,zombieFaces(r))}>
+ if(!r.revealed?.length&&(r.spectator||!r.watchedBooms?.length))return null
+ return <PositionRow r={r}/>
+}
+function PositionRow({r}:{r:View}){
+ const [previous,remember]=useState(()=>pileRow(r))
+ const row=pileRow(r,previous)
+ if(row!==previous)remember(row)
+ const {faces,watched}=row
+ const marker=({at,k,id}:PileMarker)=><span key={id} title={label(k,zombieFaces(r))}>
   <CardArt k={k} revive={zombieFaces(r)}/><b>#{at+1}</b><span className="handAssist">{label(k,zombieFaces(r))}</span>
  </span>
  return <div className="faceUpStrip" role="region" aria-label="Known positions in the draw pile" tabIndex={0}>
-  {!!r.revealed?.length&&<strong>Face up</strong>}
-  {r.revealed?.map(({at,k})=>marker(at,k))}
-  {!!watched?.length&&<strong className="watchLabel"><LockKeyhole size={14} aria-hidden="true"/>Clairvoyance</strong>}
-  {watched?.map(at=>marker(at,'boom'))}
+  {!!faces.length&&<strong>Face up</strong>}
+  {faces.map(marker)}
+  {!!watched.length&&<strong className="watchLabel"><LockKeyhole size={14} aria-hidden="true"/>Clairvoyance</strong>}
+  {watched.map(marker)}
  </div>
 }
 // Speed acknowledgements update the HUD without rendering the table again.
