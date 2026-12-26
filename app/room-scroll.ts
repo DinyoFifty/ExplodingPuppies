@@ -239,14 +239,37 @@ export function allowsBoardPull(room:import('../game/model').View){
   (!room.prompt||room.prompt.kind==='block'&&!!room.pending)
 }
 
+// A presentation hint on this history entry only. Never stash a hand,
+// snapshot or seat credential to paint the next document.
+export function reloadBoard(){
+ try{
+  const {history,location}=window
+  const previous=history.state
+  history.replaceState({...previous,puppyReload:Date.now()},'')
+  try{location.reload()}catch{history.replaceState(previous,'');return false}
+  return true
+ }catch{return false}
+}
+export function takeBoardReload(){
+ try{
+  const {history}=window
+  if(!history.state?.puppyReload)return false
+  const {puppyReload,...rest}=history.state
+  history.replaceState(rest,'')
+  const age=Date.now()-puppyReload
+  return Number.isFinite(puppyReload)&&age>=0&&age<30000
+ }catch{return false}
+}
+
+export type BoardRefresh=Promise<void>|{reload:()=>void}
 // Observe the browser's own pan. Never capture a pointer or cancel a swipe.
-export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Promise<void>|undefined){
+export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>BoardRefresh|undefined){
  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
  const listeners=new AbortController()
  const options={passive:true,signal:listeners.signal}
  const deadZone=12,threshold=88
  let start:Pick<Touch,'identifier'|'clientX'|'clientY'>|undefined,timer:number|undefined
- let checkScroll=false
+ let uninterrupted=false
  function available(){
   return scroller&&scroller.scrollTop<=0&&!document.hidden&&
    (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],[data-dragging]')
@@ -258,24 +281,27 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
   puppy.style.removeProperty('--stretch')
  }
  function cancel(){
-  checkScroll=false
+  uninterrupted=false
   if(start)clear()
  }
- function finish(){
+ function finish(reload?:()=>void){
   clear()
   // Recheck after the read and the flight. Never probe by scrolling, reset
   // the document or change a board the player has already started using.
-  if(!checkScroll)return
-  checkScroll=false
-  if(!main.isConnected||main.scrollTop!==0||!available()||!main.matches('main.play:has(.hand)'))return
-  const viewport=window.visualViewport
-  if(viewport)fitBoardViewport(main,viewport)
-  // Only restore a stale inline lock on the normally auto-scrolling board.
-  if(main.style.overflowY==='hidden'||main.style.overflowY==='clip')
-   main.style.removeProperty('overflow-y')
+  if(!uninterrupted)return
+  uninterrupted=false
+  if(!main.isConnected||!available()||!main.matches('main.play:has(.hand)'))return
+  if(scroller===main&&main.scrollTop===0){
+   const viewport=window.visualViewport
+   if(viewport)fitBoardViewport(main,viewport)
+   // Only restore a stale inline lock on the normally auto-scrolling board.
+   if(main.style.overflowY==='hidden'||main.style.overflowY==='clip')
+    main.style.removeProperty('overflow-y')
+  }
+  reload?.()
  }
  for(const event of ['pointerdown','touchstart','wheel','keydown']){
-  window.addEventListener(event,()=>{checkScroll=false},{...options,capture:true})
+  window.addEventListener(event,()=>{uninterrupted=false},{...options,capture:true})
  }
  main.addEventListener('touchstart',e=>{
   cancel()
@@ -308,16 +334,20 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
   if(e.touches.length||last?.identifier!==start.identifier||puppy.dataset.pull!=='ready'||
      last.clientY-start.clientY<threshold||!available())return cancel()
   start=undefined
-  const read=request()
-  if(!read)return clear()
+  const refresh=request()
+  if(!refresh)return clear()
   puppy.dataset.pull='syncing'
-  checkScroll=scroller===main
-  // Start the exit on release. Keep repeat pulls locked until both the flight and read finish.
+  uninterrupted=true
+  // Finish the flight before navigating. A stuck poll must not delay reload.
+  if('reload' in refresh){
+   timer=window.setTimeout(()=>finish(refresh.reload),520)
+   return
+  }
   const hideAfter=performance.now()+520
   const settle=()=>{
    if(!listeners.signal.aborted)timer=window.setTimeout(finish,Math.max(0,hideAfter-performance.now()))
   }
-  void read.then(settle,settle)
+  void refresh.then(settle,settle)
  },options)
  main.addEventListener('touchcancel',cancel,options)
  window.addEventListener('orientationchange',cancel,options)

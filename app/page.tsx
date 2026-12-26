@@ -17,7 +17,7 @@ import {guardClicks,showPress,stopRepeat} from './input'
 import {MovingRows} from './row-motion'
 import {rememberTrigger} from './modal'
 import {PullPuppy} from './pull-puppy'
-import {allowsBoardPull,bindBoardPull,preserveRoomScroll} from './room-scroll'
+import {allowsBoardPull,bindBoardPull,preserveRoomScroll,reloadBoard,takeBoardReload,type BoardRefresh} from './room-scroll'
 
 import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
@@ -34,6 +34,7 @@ function watchReducedMotion(update:()=>void){
  return()=>reduced.removeEventListener('change',update)
 }
 const fastReadMs=1200
+const puppyReload=takeBoardReload()
 function savedVolume(){
  const raw=read('volume')
  const value=raw.trim()===''?1:Number(raw)
@@ -121,7 +122,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const [loaded,setLoaded]=useState(()=>typeof document!=='undefined'&&document.readyState==='complete')
  const onHome=!!home&&!resume&&!r
  const warmTable=onHome&&loaded
- const needsTable=!!r||resume
+ const needsTable=!!r||resume||puppyReload&&!home
  const needsArt=needsTable||['create','join','rejoin','spectate'].includes(pendingAction)
  useEffect(()=>{
   if(table||(!needsTable&&!warmTable))return
@@ -621,12 +622,12 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const roomCode=r?.code
  const screen=useRef<HTMLElement>(null)
  const puppy=useRef<HTMLDivElement>(null)
- const pullRead=useRef<()=>Promise<void>|undefined>(undefined)
+ const pullRefresh=useRef<()=>BoardRefresh|undefined>(undefined)
  const canPull=!!table&&!!r&&allowsBoardPull(r)&&
   !modal&&!blocked&&!busy&&!speedPending&&!mirror&&!outdated
  useLayoutEffect(()=>{
   if(canPull&&screen.current&&puppy.current)
-   return bindBoardPull(screen.current,puppy.current,()=>pullRead.current?.())
+   return bindBoardPull(screen.current,puppy.current,()=>pullRefresh.current?.())
  },[canPull,roomCode,r?.match])
  const inLobby=useRef(false)
  useLayoutEffect(()=>{
@@ -736,21 +737,38 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   const channel=socket.current=new RoomSocket(roomCode)
   let stop=false,timer:ReturnType<typeof setTimeout>,inFlight:AbortController|undefined,failures=0,hidden=false,full=true,recover=false
   let requestedVersion=0
-  // One full view through the existing poller. Aborting an in-flight
-  // socket read would close the connection, so queue behind it instead.
+  // Storage-restricted tabs may not be able to reclaim their seat on reload.
+  // In that case keep the socket and queue a full view behind any current read.
   let pendingPull:(()=>void)|undefined
   function finishPull(){
    pendingPull?.()
    pendingPull=undefined
   }
-  pullRead.current=()=>{
-   const room=current.current
-   if(!room||!allowsBoardPull(room)||
-      stop||hidden||recover||failures||pendingPull||lock.current||speedLock.current||revoked.current)return
+  function readInPlace(){
    return new Promise<void>(resolve=>{
     pendingPull=resolve
     if(!inFlight)void poll()
    })
+  }
+  function refreshable(){
+   const room=current.current
+   if(!room||room.code!==roomCode||!allowsBoardPull(room)||lost(room)||!navigator.onLine||
+      stop||hidden||recover||failures||pendingPull||lock.current||speedLock.current)return
+   return room
+  }
+  function savedSeat(room:View){
+   return location.search==='?room='+room.code&&read('guest')===playerId.current&&
+    !!room.leaseEpoch&&rooms.current?.credentials(room.code)?.resumeEpoch===room.leaseEpoch
+  }
+  pullRefresh.current=()=>{
+   const room=refreshable()
+   if(!room)return
+   if(!savedSeat(room))return readInPlace()
+   return {reload:()=>{
+    const latest=refreshable()
+    if(!latest||latest.match!==room.match)return
+    if(!savedSeat(latest)||!reloadBoard())void readInPlace()
+   }}
   }
   // A hint can land while a local write owns the room. If the reply
   // already includes that version, no additional read is necessary.
@@ -894,7 +912,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   window.addEventListener('ep-pace',paceChanged)
   window.addEventListener('ep-resync',resync)
   return()=>{
-   stop=true;checkUpdates.current=null;pullRead.current=undefined;cancelPoll();channel.stop()
+   stop=true;checkUpdates.current=null;pullRefresh.current=undefined;cancelPoll();channel.stop()
    if(socket.current===channel)socket.current=null
    document.removeEventListener('visibilitychange',visible)
    document.removeEventListener('freeze',hide)
@@ -969,6 +987,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   <button className="big plain" onClick={reset}>Back to home</button>
   {error&&<p role="alert">{error}</p>}
  </section></main>
+ // Keep the felt and recovery controls mounted while a pull restores the seat.
+ const refreshing=puppyReload&&(!home||resume||r?.phase==='play'&&!table&&!tableFailed)
  const saveVolume=(level:number)=>{audio.setVolume(level);save('volume',String(level));setVolume(level)}
  // Show the saved speaker choice even before Safari unlocks audio on the first tap.
  const audible=sound&&volume>0
@@ -978,13 +998,14 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   if(!audible)audio.effect('toggle')
  }}
  return <CardSet active={loaded&&needsArt} motion={loaded&&cardMotion} match={r?.match} viewer={r?.me} revive={r?.revive} futureArt={table?.futureArt}>
-  {!r&&!resume&&<Scene home/>}
+  {!r&&!resume&&!refreshing&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
   data-sending={r?.phase==='play'&&!blocked&&(busy&&pendingAction!=='arrange'||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')}>
   <Pending.Provider value={blocked?null:sending}><Recovery room={r}>
-  {r&&home&&!resume&&<Scene home={false}/>}
+  {(refreshing||r&&home&&!resume)&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
-  {!r?home&&!resume?<Landing preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
+  {refreshing?<span className="handAssist" role="status">Refreshing game…</span>:
+   !r?home&&!resume?<Landing preview={breed=>audio.menuEffect(breed,'tap',false)} taken={(code,ctl)=>request<{taken:number[];playing:boolean}>({action:'pups',code},ctl)} send={send} name0={home.nickname} dog0={home.avatarId} edit={change=>identity.current!.edit(change)} initial={home.initial} saved={saved} retry={loadFailed?()=>setRefresh(n=>n+1):undefined} error={error} busy={unavailable} back={()=>{setError('');replaceUrl(basePath)}}/>:<div className="connecting"><Logo/><p>{resume?'Rejoining room…':'Shuffling…'}</p></div>:
     !r.spectator&&r.pausedAt!=null?<Paused r={r} send={send} busy={unavailable} home={backHome} show={show}/>:
     !r.spectator&&r.phase==='lobby'?<Lobby r={r} readRoom={readRoom} send={send} busy={unavailable}
       savingBots={!blocked&&(pendingAction==='bot'||pendingAction==='kick')} savingSetup={!blocked&&['preset','pack','revive','curse','extraPuppies','meter','combos','quick','full','untimed','reaction','first'].includes(pendingAction)} show={show}/>:

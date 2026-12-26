@@ -2124,6 +2124,69 @@ test('A board pull tracks the finger through bouncing scroll readings and leaves
  assert.equal(reads,1)
 })
 
+test('The puppy reload hint is consumed once without changing the URL or storing a board',async()=>{
+ const {reloadBoard,takeBoardReload}=await import('../app/room-scroll.ts')
+ env()
+ let count=0
+ const history=window.history={state:{keep:true},replaceState(state,title,url){
+  assert.equal(url,undefined)
+  this.state=state
+ }}
+ window.location={reload(){count++}}
+ assert(!takeBoardReload())
+ assert(reloadBoard())
+ assert.equal(count,1)
+ assert.deepEqual(Object.keys(history.state),['keep','puppyReload'])
+ assert(takeBoardReload())
+ assert.deepEqual(history.state,{keep:true})
+ assert(!takeBoardReload())
+ history.state.puppyReload=Date.now()-60000
+ assert(!takeBoardReload())
+ assert.deepEqual(history.state,{keep:true})
+ window.location.reload=()=>{throw Error('Navigation disabled')}
+ assert(!reloadBoard())
+ assert.deepEqual(history.state,{keep:true})
+ history.replaceState=()=>{throw Error('History disabled')}
+ assert(!reloadBoard())
+ assert.equal(count,1)
+})
+
+test('A full puppy reload waits for the flight and yields to new input or a changed board',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ const fire=env()
+ let timer,blocked=false,reloads=0
+ globalThis.getComputedStyle=()=>({overflowY:'visible'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.setTimeout=(fn,ms)=>{assert.equal(ms,520);timer=fn;return 1}
+ window.clearTimeout=()=>{timer=undefined}
+ const page=document.scrollingElement={scrollTop:0}
+ const board=Object.assign(new EventTarget(),{isConnected:true,matches:()=>true,
+  closest:()=>null,querySelector:()=>blocked?{}:null})
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}}}
+ const stop=bindBoardPull(board,puppy,()=>({reload(){reloads++}}))
+ t.after(stop)
+ function pull(){
+  for(const [type,y] of [['start',0],['move',128],['end',128]]){
+   const point={identifier:1,clientX:10,clientY:y}
+   assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{
+    touches:type==='end'?[]:[point],changedTouches:[point]})))
+  }
+  assert.equal(puppy.dataset.pull,'syncing')
+ }
+ for(const event of ['pointerdown','touchstart','orientationchange','pagehide']){
+  pull();await fire(event);timer()
+ }
+ pull();blocked=true;timer();blocked=false
+ pull();page.scrollTop=90;timer();page.scrollTop=0
+ pull();board.isConnected=false;timer();board.isConnected=true
+ pull()
+ assert.equal(reloads,0)
+ timer()
+ assert.equal(reloads,1)
+ pull();stop()
+ assert.equal(timer,undefined)
+})
+
 test('Puppy refresh repairs stale Safari board bounds only after an uninterrupted pull',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  const fire=env()
