@@ -36,7 +36,7 @@ export function Presets({r,apply,locked,applying}:{
   <summary>Saved setups{rows.length?' ('+rows.length+')':''}</summary>
   <div className="setupBody">
   <small>Save the deck, rules and Nope timer on this browser. First player stays with this room.</small>
-  <form className="row" onSubmit={e=>{
+  <form className="row" data-keyboard-anchor="" onSubmit={e=>{
    e.preventDefault()
    if(!locked&&name&&(replacing||rows.length<limit))
     write([{name,setup:current},...rows.filter(p=>p.name!==name)],'Saved '+name+'.')

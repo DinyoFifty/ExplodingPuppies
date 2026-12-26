@@ -4,7 +4,7 @@ import {GameAudio} from '../app/audio.ts'
 import {diagnostics,RoomSocket,validView} from '../app/transport.ts'
 import {bindDialogFocus,containDialogScroll,depthThumb,sliderEvents,guardClicks,showPress,stopRepeat} from '../app/input.ts'
 import {switchQueue,pendingToggle} from '../app/setup.ts'
-import {bindHomeKeyboard,bindDeleteKeyboard,bindEditor} from '../app/home-keyboard.ts'
+import {bindHomeKeyboard,bindDeleteKeyboard,bindEditor,keyboardFrame} from '../app/home-keyboard.ts'
 import {bindPlayerScroll,revealHandPrompt,preserveRoomScroll,revealExtraCards,watchExtraInput} from '../app/room-scroll.ts'
 
 function env(){
@@ -206,6 +206,12 @@ test('iPhone Home tracks pan once, animates both boxes and keeps the header pinn
  assert.equal(home.styles.get('--name-pan'),'17px')
  assert.equal(panel.styles.get('--entry-space'),'280px')
  assert.equal(moves.length,2)
+ // Expanding and then retracting the suggestion bar cannot drop the panel.
+ for(const height of [350,398,350,398]){
+  viewport.height=height
+  viewport.dispatchEvent(new Event('resize'))
+  assert.equal(panel.styles.get('--entry-space'),'232px')
+ }
  focused=false
  panel.dispatchEvent(new Event('focusout'))
  frame()
@@ -239,6 +245,111 @@ test('iPhone Home tracks pan once, animates both boxes and keeps the header pinn
  assert.deepEqual(scrolls,[{top:80,behavior:'instant'}])
  stop()
  assert(moves.every(m=>m.canceled))
+})
+
+test('Pick your pup moves as one panel and separates the room buttons before they share a row',()=>{
+ env()
+ let editing=false,focused=false,frame
+ Object.assign(window,{innerWidth:393,innerHeight:740,scrollY:0,
+  visualViewport:Object.assign(new EventTarget(),{height:740,offsetTop:0,scale:1}),
+  matchMedia:q=>({matches:q.includes('coarse')}),CSS:{supports:()=>true},
+  getComputedStyle:()=>({getPropertyValue:()=>''}),requestAnimationFrame:f=>{frame=f;return 1},cancelAnimationFrame(){}})
+ const style={setProperty(){},removeProperty(){}}
+ const home={style,offsetTop:0,setAttribute(){},removeAttribute(){}}
+ function item(classes,rest,small){
+  return {classList:{contains:c=>classes.includes(c)},querySelector:()=>null,getAnimations:()=>[],
+   getBoundingClientRect(){
+    const [left,top,width,height]=editing?small:rest
+    return {left,top,width,height,right:left+width}
+   },
+   animate(keys,timing){this.keys=keys;this.timing=timing;return {cancel(){}}}}
+ }
+ const form=item([],[10,290,370,410],[10,120,370,280])
+ const box=item([],[30,510,330,46],[30,280,330,44])
+ const title=item(['pickTitle'],[30,310,330,32],[30,135,330,26])
+ const pup=item(['portrait'],[154,360,82,82],[174,170,42,42])
+ const create=item(['big','gold'],[30,570,330,48],[30,335,160,44])
+ const join=item(['big','mint'],[30,630,330,48],[200,335,160,44])
+ form.querySelector=()=>({parentElement:box})
+ form.querySelectorAll=()=>[title,pup,create,join]
+ const panel=Object.assign(new EventTarget(),{style,offsetTop:110,closest:s=>s==='main.home'?home:null,
+  querySelector:s=>s==='.entry'?form:s==='input:focus'&&focused?box:null,hasAttribute:()=>false,
+  setAttribute:()=>{editing=true},removeAttribute:()=>{editing=false}})
+ const stop=bindHomeKeyboard(panel)
+ for(const opening of [true,false]){
+  focused=opening
+  panel.dispatchEvent(new Event(opening?'focusin':'focusout'))
+  if(!opening)frame()
+  for(const part of [title,pup,box,create,join]){
+   assert.deepEqual(part.timing,form.timing)
+   assert(part.keys.every(k=>k.transform&&k.opacity==null))
+   assert.notEqual(part.keys[0].transform,part.keys.at(-1).transform)
+  }
+  const sizes=el=>el.keys.map(k=>el.getBoundingClientRect().width*Number(k.transform.match(/scale\(([^,]+)/)[1]))
+  const widths=sizes(create)
+  assert.deepEqual(widths,sizes(join))
+  assert.equal(widths[0],opening?330:160)
+  assert.equal(widths.at(-1),opening?160:330)
+  assert(widths.some(w=>w>160&&w<330))
+  for(let i=0;i<widths.length;i++){
+   const y=el=>el.getBoundingClientRect().top+Number(el.keys[i].transform.match(/px,([^p]+)px/)[1])
+   if(widths[i]>170)assert(y(join)>y(create))
+  }
+ }
+ stop()
+})
+
+test('Keyboard geometry clamps stale pan, ignores zoom and counts a resized layout only once',()=>{
+ const view={height:400,offsetTop:95,scale:1}
+ assert.deepEqual(keyboardFrame(740,view),{height:400,inset:340,pan:95,open:true})
+ assert.deepEqual(keyboardFrame(400,view,740),{height:400,inset:0,pan:0,open:true})
+ assert.equal(keyboardFrame(740,{...view,offsetTop:-8}).pan,0)
+ assert.equal(keyboardFrame(740,{...view,offsetTop:510}).pan,340)
+ assert.equal(keyboardFrame(740,{...view,scale:2}),null)
+ assert.equal(keyboardFrame(740,{...view,height:0}),null)
+})
+
+test('Saved setup keeps the safe header and field aligned through Safari pan and dismissal',t=>{
+ env()
+ let frame
+ const viewport=Object.assign(new EventTarget(),{height:730,offsetTop:0,scale:1})
+ Object.assign(window,{innerWidth:393,innerHeight:730,visualViewport:viewport,CSS:{supports:()=>true},
+  matchMedia:()=>({matches:true}),requestAnimationFrame:fn=>{frame=fn;return 1},cancelAnimationFrame(){}})
+ globalThis.getComputedStyle=()=>({overflowY:'auto',getPropertyValue:()=>'59px'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ const attrs=new Set(),styles=new Map()
+ const style={setProperty:(k,v)=>styles.set(k,v),getPropertyValue:k=>styles.get(k),removeProperty:k=>styles.delete(k)}
+ const pan=()=>parseFloat(styles.get('--setup-pan'))||0
+ const nav={getBoundingClientRect:()=>({bottom:125+pan()})}
+ const lobby={style,hasAttribute:k=>attrs.has(k),setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k),querySelector:()=>nav}
+ const surface=Object.assign(new EventTarget(),{style,closest:()=>lobby,scrollTop:0,
+  getBoundingClientRect:()=>({top:pan(),bottom:pan()+730})})
+ const field=Object.assign(new EventTarget(),{closest:s=>s==='dialog'?null:surface,
+  getBoundingClientRect:()=>({top:610+pan()-surface.scrollTop,bottom:664+pan()-surface.scrollTop})})
+ const stop=bindEditor(field)
+ document.activeElement=field
+ field.dispatchEvent(new Event('focus'));frame()
+ assert.equal(styles.get('--setup-safe'),'59px')
+ viewport.height=398
+ for(const offset of [102,32,0,0]){
+  viewport.offsetTop=offset
+  viewport.dispatchEvent(new Event(offset===102?'resize':'scroll'))
+  viewport.dispatchEvent(new Event('scroll'))
+  frame()
+  assert.equal(pan(),offset)
+  assert.equal(field.getBoundingClientRect().bottom-offset,390)
+ }
+ surface.scrollTop=540
+ viewport.dispatchEvent(new Event('scroll'));frame()
+ assert.equal(field.getBoundingClientRect().top,nav.getBoundingClientRect().bottom+8)
+ document.activeElement=null
+ field.dispatchEvent(new Event('blur'));frame()
+ assert(attrs.has('data-setup-keyboard'))
+ viewport.offsetTop=24
+ viewport.height=706
+ viewport.dispatchEvent(new Event('resize'));frame()
+ assert.equal(attrs.size+styles.size,0)
+ stop()
 })
 
 test('Search sheet fits a panned viewport once and clears stale geometry on tab return',()=>{

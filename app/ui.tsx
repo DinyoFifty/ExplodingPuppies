@@ -332,9 +332,9 @@ export function Landing({taken,send,error,busy,initial,name0,dog0,back,saved,ret
    </div></>}
    {warning&&<div id="entryWarning" role="alert" className="warning">{warning}</div>}
    {watchOnly?<p>This browser has no seat here. Reopen the original tab or watch until the next round.</p>:
-    <button className="big gold" data-ripple="" disabled={busy||full&&!playing} type="submit"><i aria-hidden="true"/>{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':playing?'Resume game':join?'Join room':'Create room'}</button>}
+    <button className="big gold" data-ripple="" disabled={busy||full&&!playing} type="submit"><i aria-hidden="true"/><span className="roomAction">{join?<KeyRound/>:<Plus/>}{busy?'Connecting…':playing?'Resume game':join?'Join room':'Create room'}</span></button>}
    {playing&&<button type="button" disabled={busy} className="big mint" onClick={()=>send({action:'spectate',code})}><Eye/>Watch game</button>}
-   {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><KeyRound/> Join room</button>}
+   {!join&&<button type="button" className="big mint" disabled={busy} onClick={()=>{setJoin(true);setWarn('');back()}}><span className="roomAction"><KeyRound/> Join room</span></button>}
   </form>
  </section>
 }
