@@ -1868,3 +1868,60 @@ test('Large animated tables avoid full-screen backdrop blur during a decision',a
  assert.match(css,/main\.play:not\(\.stillCards\) dialog\.shade:has\(\.decision\)\s*\{[^}]*backdrop-filter:none/)
  assert.match(css,/main\.play:has\(\.hand\)\s*\{[^}]*min\(100dvh,var\(--board-viewport,100dvh\)\)/)
 })
+
+test('Board pull waits for a deliberate top-edge release, coalesces repeats and leaves native gestures alone',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.visualViewport={scale:1}
+ let settle
+ Object.assign(window,{setTimeout:fn=>{settle=fn;return 1},clearTimeout:()=>{settle=undefined}})
+ let excluded=false,modal=false,reads=0,finish
+ const board=Object.assign(new EventTarget(),{scrollTop:0,closest:()=>excluded?board:null,querySelector:()=>modal?{}:null})
+ const paw={dataset:{},style:{setProperty(){},removeProperty(){}}}
+ const stop=bindBoardPull(board,paw,()=>{reads++;return new Promise(resolve=>{finish=resolve})})
+ t.after(stop)
+ function touch(type,y=0,x=0,count=1){
+  const point={identifier:1,clientX:x,clientY:y}
+  const event=Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:Array(count).fill(point),changedTouches:[point]})
+  assert(board.dispatchEvent(event))
+ }
+ function pull(){
+  touch('start');touch('move',120);touch('end',120)
+ }
+ board.scrollTop=20
+ touch('start');board.scrollTop=0;touch('move',150);touch('end',150)
+ excluded=true;pull();excluded=false
+ modal=true;pull();modal=false
+ window.visualViewport.scale=2;pull();window.visualViewport.scale=1
+ for(const [y,x,count] of [[-40,0,1],[18,55,1],[100,0,2]]){
+  touch('start');touch('move',y,x,count);touch('move',130);touch('end',130)
+ }
+ touch('start');touch('move',45);touch('end',45)
+ touch('start');touch('move',125);touch('move',20);touch('end',20)
+ touch('start');touch('move',125);touch('cancel');touch('end',125)
+ touch('start');touch('move',125);modal=true;touch('end',125);modal=false
+ assert.equal(reads,0)
+ touch('start');touch('move',125)
+ assert.equal(paw.dataset.pull,'ready')
+ assert.equal(reads,0)
+ touch('end',125)
+ assert.equal(paw.dataset.pull,'syncing')
+ pull()
+ assert.equal(reads,1)
+ finish()
+ await Promise.resolve()
+ settle()
+ assert.equal(paw.dataset.pull,undefined)
+ pull()
+ assert.equal(reads,2)
+ stop()
+ finish()
+ await Promise.resolve()
+ assert.equal(settle,undefined)
+ assert.equal(paw.dataset.pull,undefined)
+ pull()
+ assert.equal(reads,2)
+})

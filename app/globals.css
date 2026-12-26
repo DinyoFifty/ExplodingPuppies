@@ -1896,3 +1896,28 @@ button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;co
 .achievements .row small{flex:none}
 .achievements small{color:var(--teal)}
 .achievements progress{display:block;margin-top:6px;width:100%;height:10px;accent-color:var(--teal)}
+
+/* Keep native panning, but leave the board's top edge to the room refresh. */
+@media(any-pointer:coarse){
+ html:has(main.play .board .hand),main.play:has(.board .hand){overscroll-behavior-y:contain}
+}
+.pullPaw{
+ position:fixed;z-index:14;top:calc(var(--hud-height) + 9px);inset-inline:0;margin:auto;
+ width:44px;height:44px;border:var(--stroke);border-radius:50%;box-shadow:0 3px 0 var(--ink);
+ display:grid;place-items:center;pointer-events:none;background:var(--cream);color:var(--ink);
+ visibility:hidden;opacity:0;transform:translateY(-14px) scale(.72)
+}
+.pullPaw[data-pull]{visibility:visible;opacity:var(--pull);transform:translateY(0) scale(1)}
+.pullPaw:is([data-pull=ready],[data-pull=syncing]){background:var(--gold)}
+.pullPaw:not([data-pull=syncing]) .handAssist{display:none}
+@media(prefers-reduced-motion:no-preference){
+ main:not(.calm) .pullPaw{transition:opacity .15s,transform .15s,visibility .15s}
+ main:not(.calm) .pullPaw[data-pull=pulling]{
+  transition:none;transform:translateY(calc((var(--pull) - 1)*16px)) scale(calc(.65 + .35*var(--pull)))
+ }
+ main:not(.calm) .pullPaw[data-pull=syncing] svg{animation:pawSync .62s ease-in-out infinite}
+}
+@keyframes pawSync{
+ 0%,100%{transform:rotate(-12deg)}
+ 50%{transform:translateY(-3px) rotate(12deg) scale(1.1)}
+}

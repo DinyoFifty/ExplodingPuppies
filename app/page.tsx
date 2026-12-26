@@ -16,7 +16,8 @@ import {GameAudio} from './audio'
 import {guardClicks,showPress,stopRepeat} from './input'
 import {MovingRows} from './row-motion'
 import {rememberTrigger} from './modal'
-import {preserveRoomScroll} from './room-scroll'
+import {bindBoardPull,preserveRoomScroll} from './room-scroll'
+import {PawPrint} from 'lucide-react'
 
 import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
@@ -619,6 +620,14 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const hasHome=!!home
  const roomCode=r?.code
  const screen=useRef<HTMLElement>(null)
+ const paw=useRef<HTMLDivElement>(null)
+ const pullRead=useRef<()=>Promise<void>|undefined>(undefined)
+ const canPull=!!table&&r?.phase==='play'&&!r.spectator&&r.pausedAt==null&&!r.prompt&&
+  !modal&&!blocked&&!busy&&!speedPending&&!mirror&&!outdated
+ useLayoutEffect(()=>{
+  if(canPull&&screen.current&&paw.current)
+   return bindBoardPull(screen.current,paw.current,()=>pullRead.current?.())
+ },[canPull,roomCode,r?.match])
  const inLobby=useRef(false)
  useLayoutEffect(()=>{
   const main=screen.current
@@ -727,6 +736,22 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   const channel=socket.current=new RoomSocket(roomCode)
   let stop=false,timer:ReturnType<typeof setTimeout>,inFlight:AbortController|undefined,failures=0,hidden=false,full=true,recover=false
   let requestedVersion=0
+  // One full view through the existing poller. Aborting an in-flight
+  // socket read would close the connection, so queue behind it instead.
+  let pendingPull:(()=>void)|undefined
+  function finishPull(){
+   pendingPull?.()
+   pendingPull=undefined
+  }
+  pullRead.current=()=>{
+   const room=current.current
+   if(!room||room.phase!=='play'||room.spectator||room.pausedAt!=null||room.prompt||
+      stop||hidden||recover||failures||pendingPull||lock.current||speedLock.current||revoked.current)return
+   return new Promise<void>(resolve=>{
+    pendingPull=resolve
+    if(!inFlight)void poll()
+   })
+  }
   // A hint can land while a local write owns the room. If the reply
   // already includes that version, no additional read is necessary.
   checkUpdates.current=()=>{
@@ -754,6 +779,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    if(!old)return
    const seq=sequence.current
    const started=performance.now()
+   const pulled=!!pendingPull
+   if(pulled)full=true
    const read=inFlight=new AbortController()
    try{
     if((recover||!lock.current)&&!document.hidden){
@@ -806,18 +833,21 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
     // A superseded read must never unlock or reschedule the new poll.
     if(inFlight===read&&!stop&&seq===sequence.current){
      inFlight=undefined
+     if(pulled||failures||lock.current)finishPull()
      const room=current.current
      if(!hidden&&!revoked.current&&room&&failures<retryLimit){
       const playing=!room.spectator&&room.phase==='play'&&room.pausedAt==null
       const pace=room.spectator?1500:playing?botPace(room).poll:1250
       const elapsed=playing&&room.botTier?performance.now()-started:0
-      const interval=failures?retryDelay(failures-1):requestedVersion>(room.version??0)&&!lock.current?0:pace
+      const urgent=pendingPull||requestedVersion>(room.version??0)&&!lock.current
+      const interval=failures?retryDelay(failures-1):urgent?0:pace
       timer=setTimeout(poll,Math.max(0,interval-elapsed))
      }
     }
    }
   }
   function cancelPoll(){
+   finishPull()
    clearTimeout(timer)
    inFlight?.abort();inFlight=undefined
   }
@@ -864,7 +894,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   window.addEventListener('ep-pace',paceChanged)
   window.addEventListener('ep-resync',resync)
   return()=>{
-   stop=true;checkUpdates.current=null;cancelPoll();channel.stop()
+   stop=true;checkUpdates.current=null;pullRead.current=undefined;cancelPoll();channel.stop()
    if(socket.current===channel)socket.current=null
    document.removeEventListener('visibilitychange',visible)
    document.removeEventListener('freeze',hide)
@@ -990,6 +1020,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    {table&&r&&modal==='players'&&<table.TeamRoster r={r}/>}
   </Modal>}
   {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
+  {canPull&&<div className="pullPaw" ref={paw} role="status">
+   <PawPrint aria-hidden="true" size={23} fill="currentColor"/><span className="handAssist">Refreshing game…</span>
+  </div>}
   <MovingRows scope={screen} selector=".toast" sequence={notice?'shown':'hidden'} disabled={!uiMotion} depart>
    {notice&&<div className="toast" role="status">{notice}</div>}
   </MovingRows>

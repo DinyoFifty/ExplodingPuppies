@@ -228,3 +228,67 @@ export function revealHandPrompt(panel:HTMLElement|null){
  const instant=main.classList.contains('calm')||window.matchMedia('(prefers-reduced-motion: reduce)').matches
  scroller.scrollBy({top:delta,behavior:instant?'instant':'smooth'})
 }
+
+// Observe the browser's own pan. Never capture a pointer or cancel a swipe.
+export function bindBoardPull(main:HTMLElement,paw:HTMLElement,request:()=>Promise<void>|undefined){
+ const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
+ const listeners=new AbortController()
+ const options={passive:true,signal:listeners.signal}
+ const threshold=88
+ let start:Pick<Touch,'identifier'|'clientX'|'clientY'>|undefined,timer:number|undefined
+ function available(){
+  return scroller&&scroller.scrollTop<=0&&!document.hidden&&
+   (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],.reactionTray,[data-dragging]')
+ }
+ function clear(){
+  start=undefined
+  delete paw.dataset.pull
+  paw.style.removeProperty('--pull')
+ }
+ function cancel(){
+  if(start)clear()
+ }
+ main.addEventListener('touchstart',e=>{
+  cancel()
+  if(paw.dataset.pull||e.touches.length!==1||!available())return
+  if((e.target as Element).closest('.hand,.nav,.tableplayers,.actionDock,button,input,select,textarea,[role=button],a,dialog'))return
+  const {identifier,clientX,clientY}=e.touches[0]
+  start={identifier,clientX,clientY}
+ },options)
+ main.addEventListener('touchmove',e=>{
+  if(!start)return
+  const point=e.touches[0]
+  if(e.touches.length!==1||point.identifier!==start.identifier)return cancel()
+  const dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
+  if(!paw.dataset.pull&&Math.max(dx,Math.abs(dy))<12)return
+  if(dy<=0||dx>dy*.65||scroller&&scroller.scrollTop>0)return cancel()
+  paw.style.setProperty('--pull',String(Math.min(1,dy/threshold)))
+  const state=dy>=threshold?'ready':'pulling'
+  if(paw.dataset.pull!==state)paw.dataset.pull=state
+ },options)
+ main.addEventListener('touchend',e=>{
+  if(!start)return
+  const last=e.changedTouches[0]
+  if(e.touches.length||last?.identifier!==start.identifier||paw.dataset.pull!=='ready'||
+     last.clientY-start.clientY<threshold||!available())return cancel()
+  start=undefined
+  const read=request()
+  if(!read)return clear()
+  paw.dataset.pull='syncing'
+  // Even a cached local response should leave time to see the paw.
+  const hideAfter=performance.now()+480
+  const settle=()=>{
+   if(!listeners.signal.aborted)timer=window.setTimeout(clear,Math.max(0,hideAfter-performance.now()))
+  }
+  void read.then(settle,settle)
+ },options)
+ main.addEventListener('touchcancel',cancel,options)
+ window.addEventListener('orientationchange',cancel,options)
+ window.addEventListener('pagehide',cancel,options)
+ document.addEventListener('visibilitychange',cancel,options)
+ return ()=>{
+  listeners.abort()
+  window.clearTimeout(timer)
+  clear()
+ }
+}
