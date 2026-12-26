@@ -980,6 +980,23 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   /* Exclude the field from Safari's initial pan calculation only during
      the synchronous focus call. Restore it before the next paint. */
   main.home .landing[data-focusing] .inbox input{opacity:0}
+  /* Keep Home's fixed shell independent of Safari's changing toolbar.
+     Follow keyboard pan without moving any dialog in the same main. */
+  .scene+main.home[data-name-keyboard]{
+   height:calc(100svh - 2 * var(--home-edge));max-height:none
+  }
+  main.home[data-name-keyboard]>.nav{
+   margin-top:max(var(--safe-top),var(--name-safe,0px))
+  }
+  main.home[data-name-keyboard]>:is(.nav,.landing){
+   translate:0 var(--name-pan,0px)
+  }
+  main.home[data-name-keyboard] .landing[data-editing]{
+   flex:none;height:var(--entry-space,100%);max-height:none
+  }
+  /* Keep the field measurable between blur and the reverse animation,
+     even when the short landscape layout normally hides inactive fields. */
+  main.home[data-name-keyboard] .landing[data-editing]:not([data-join]) .entry .inbox{display:flex}
   /* Only the hidden outer canvas aligns the artwork behind Safari's bars. */
   html:has(.scene){
    --menu-top:80px;--toolbar:min(180px,30svh);
