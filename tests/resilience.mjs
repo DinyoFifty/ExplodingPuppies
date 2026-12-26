@@ -1927,7 +1927,7 @@ test('Safari hand follows the visible height through toolbar changes and rotatio
  const styles=new Map()
  const board=Object.assign(new EventTarget(),{clientWidth:440,clientHeight:1136,scrollHeight:1136,scrollTop:0,
   matches:selector=>selector==='main.play:has(.hand)',
-  style:{setProperty:(key,v)=>styles.set(key,v),removeProperty:key=>styles.delete(key)}})
+  style:{getPropertyValue:key=>styles.get(key)||'',setProperty:(key,v)=>styles.set(key,v),removeProperty:key=>styles.delete(key)}})
  const stop=preserveRoomScroll(board)
  const check=h=>assert.equal(styles.get('--board-viewport'),h+'px')
  check(848)
@@ -2003,6 +2003,80 @@ test('A board pull tracks the finger through bouncing scroll readings and leaves
  assert(heights[4]<heights[5]&&heights[5]>heights[6])
  touch('end',100)
  assert.equal(reads,1)
+})
+
+test('Puppy refresh repairs stale Safari board bounds only after an uninterrupted pull',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ const fire=env()
+ const viewport=window.visualViewport={scale:1,height:748.5}
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ let timer,resolve,blocked=false
+ window.setTimeout=fn=>{timer=fn;return 1}
+ window.clearTimeout=()=>{timer=undefined}
+ const writes=[],styles=new Map()
+ const board=Object.assign(new EventTarget(),{
+  isConnected:true,scrollTop:0,matches:s=>s==='main.play:has(.hand)',
+  closest:()=>null,querySelector:()=>blocked?{}:null,
+  style:{
+   getPropertyValue:k=>styles.get(k)||'',
+   setProperty(k,v){writes.push([k,v]);styles.set(k,v)},
+   removeProperty(k){writes.push([k]);styles.delete(k)},
+   get overflowY(){return styles.get('overflow-y')||''}
+  }
+ })
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}}}
+ const stop=bindBoardPull(board,puppy,()=>new Promise(done=>{resolve=done}))
+ t.after(stop)
+ function pull(){
+  for(const [type,y] of [['start',0],['move',120],['end',120]]){
+   const point={identifier:1,clientX:10,clientY:y}
+   const event=Object.assign(new Event('touch'+type,{cancelable:true}),{
+    touches:type==='end'?[]:[point],changedTouches:[point]})
+   assert(board.dispatchEvent(event))
+  }
+  assert.equal(puppy.dataset.pull,'syncing')
+ }
+ async function finish(){
+  resolve()
+  await Promise.resolve()
+  assert.deepEqual(writes,[])
+  timer()
+  assert.equal(puppy.dataset.pull,undefined)
+ }
+ const key='--board-viewport'
+ styles.set(key,'956px')
+ pull()
+ await finish()
+ assert.deepEqual(writes.splice(0),[[key,'748px']])
+ pull()
+ await finish()
+ assert.deepEqual(writes,[])
+ styles.set('overflow-y','hidden')
+ pull()
+ await finish()
+ assert.deepEqual(writes.splice(0),[['overflow-y']])
+ styles.set(key,'956px')
+ for(const type of ['pointerdown','touchstart','wheel','keydown','orientationchange','pagehide']){
+  pull()
+  await fire(type)
+  await finish()
+  assert.deepEqual(writes,[],type)
+ }
+ pull();board.scrollTop=85
+ await finish()
+ assert.equal(board.scrollTop,85)
+ board.scrollTop=0
+ pull();blocked=true
+ await finish()
+ blocked=false
+ pull();viewport.scale=2
+ await finish()
+ viewport.scale=1
+ pull();stop();resolve()
+ await Promise.resolve()
+ assert.equal(timer,undefined)
+ assert.deepEqual(writes,[])
 })
 
 test('Board pull waits for a deliberate top-edge release, coalesces repeats and leaves native gestures alone',async t=>{

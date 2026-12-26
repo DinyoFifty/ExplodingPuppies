@@ -137,6 +137,15 @@ export function bindPlayerScroll(strip:HTMLElement,center:()=>void){
  return {follow,dispose(){listeners.abort();cancelReturn()}}
 }
 
+// Cap only the inner board. Safari can keep 100dvh at its expanded value
+// while its bars cover the last row. Leave the outer artwork extended.
+function fitBoardViewport(el:HTMLElement,viewport:VisualViewport){
+ if(viewport.scale!==1||!(viewport.height>0))return
+ const size=Math.floor(viewport.height)+'px'
+ if(el.style.getPropertyValue('--board-viewport')!==size)
+  el.style.setProperty('--board-viewport',size)
+}
+
 // A temporary viewport expansion can clamp the hand or lobby all the way
 // to the top. Keep the pre-resize offset while Safari settles.
 const settleMs=1200
@@ -144,15 +153,9 @@ export function preserveRoomScroll(el:HTMLElement){
  if(getComputedStyle(el).overflowY!=='auto')return
  const listeners=new AbortController()
  const options={passive:true,signal:listeners.signal}
- // Safari can keep 100dvh at its expanded value while its bars cover the
- // last row. Cap only the inner board, leaving the outer artwork extended.
  const viewport=window.visualViewport
  const board=viewport&&el.matches('main.play:has(.hand)')
- function fitBoard(){
-  if(board&&viewport.scale===1&&viewport.height>0)
-   el.style.setProperty('--board-viewport',Math.floor(viewport.height)+'px')
- }
- fitBoard()
+ if(board)fitBoardViewport(el,viewport)
  let width=el.clientWidth,height=el.clientHeight,top=el.scrollTop
  let until=0,clamped:number|undefined
 
@@ -183,7 +186,7 @@ export function preserveRoomScroll(el:HTMLElement){
   top=Math.max(0,y)
  }
  function transition(){
-  fitBoard()
+  if(board)fitBoardViewport(el,viewport)
   until=performance.now()+settleMs
   check()
  }
@@ -243,6 +246,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
  const options={passive:true,signal:listeners.signal}
  const deadZone=12,threshold=88
  let start:Pick<Touch,'identifier'|'clientX'|'clientY'>|undefined,timer:number|undefined
+ let checkScroll=false
  function available(){
   return scroller&&scroller.scrollTop<=0&&!document.hidden&&
    (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],[data-dragging]')
@@ -254,7 +258,24 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
   puppy.style.removeProperty('--stretch')
  }
  function cancel(){
+  checkScroll=false
   if(start)clear()
+ }
+ function finish(){
+  clear()
+  // Recheck after the read and the flight. Never probe by scrolling, reset
+  // the document or change a board the player has already started using.
+  if(!checkScroll)return
+  checkScroll=false
+  if(!main.isConnected||main.scrollTop!==0||!available()||!main.matches('main.play:has(.hand)'))return
+  const viewport=window.visualViewport
+  if(viewport)fitBoardViewport(main,viewport)
+  // Only restore a stale inline lock on the normally auto-scrolling board.
+  if(main.style.overflowY==='hidden'||main.style.overflowY==='clip')
+   main.style.removeProperty('overflow-y')
+ }
+ for(const event of ['pointerdown','touchstart','wheel','keydown']){
+  window.addEventListener(event,()=>{checkScroll=false},{...options,capture:true})
  }
  main.addEventListener('touchstart',e=>{
   cancel()
@@ -290,10 +311,11 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
   const read=request()
   if(!read)return clear()
   puppy.dataset.pull='syncing'
+  checkScroll=scroller===main
   // Start the exit on release. Keep repeat pulls locked until both the flight and read finish.
   const hideAfter=performance.now()+520
   const settle=()=>{
-   if(!listeners.signal.aborted)timer=window.setTimeout(clear,Math.max(0,hideAfter-performance.now()))
+   if(!listeners.signal.aborted)timer=window.setTimeout(finish,Math.max(0,hideAfter-performance.now()))
   }
   void read.then(settle,settle)
  },options)
