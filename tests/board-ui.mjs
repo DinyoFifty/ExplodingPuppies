@@ -446,6 +446,23 @@ test('Host sees three speed steps, including both saved Fast tiers, while alive,
  assert.doesNotMatch(board({...group,revive:false}),/aria-label="Increase bot speed"[^>]* disabled/)
  assert.match(board({...group,revive:false}),/class="botSpeed"/)
 })
+test('Saving hand order keeps only otherwise available Draw and speed controls visually active',()=>{
+ function controls(change={},action='arrange'){
+  const r={...table,active:'me',players:[{...human,dead:false},...bots],botTier:1,...change}
+  const html=renderToStaticMarkup(createElement(Pending.Provider,{value:{action}},createElement(Board,{r,busy:true})))
+  const buttons=html.match(/<button [^>]*(?:bot speed"|class="big draw )[^>]*>/g)
+  assert.equal(buttons.length,3)
+  for(const button of buttons)assert.match(button,/ disabled=""/)
+  return buttons.map(b=>b.includes('data-order-lock="true"'))
+ }
+ assert.deepEqual(controls(),[true,true,true])
+ assert.deepEqual(controls({botTier:0}),[false,true,true])
+ assert.deepEqual(controls({botTier:3}),[true,false,true])
+ assert.deepEqual(controls({active:'a'}),[true,true,false])
+ assert.deepEqual(controls({waiting:true}),[true,true,false])
+ assert.deepEqual(controls({},'draw'),[false,false,false])
+})
+
 test('Decision popups keep Close and leave saving to the room header',()=>{
  const players=[{...human,dead:false},...bots]
  const prompt={kind:'give',title:'Potluck',desc:'Choose one card.',options:[{v:'0',label:'Skip',card:'skip'},{v:'1',label:'Dig Deeper',card:'dig'}]}
