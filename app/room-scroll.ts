@@ -151,6 +151,7 @@ function fitBoardViewport(el:HTMLElement,viewport:VisualViewport){
 // A temporary viewport expansion can clamp the hand or lobby all the way
 // to the top. Keep the pre-resize offset while Safari settles.
 const settleMs=1200
+const coastMs=700
 export function preserveRoomScroll(el:HTMLElement){
  if(getComputedStyle(el).overflowY!=='auto')return
  const listeners=new AbortController()
@@ -159,9 +160,10 @@ export function preserveRoomScroll(el:HTMLElement){
  const board=viewport&&el.matches('main.play:has(.hand)')
  if(board)fitBoardViewport(el,viewport)
  let width=el.clientWidth,height=el.clientHeight,top=el.scrollTop
- let until=0,clamped:number|undefined
+ let until=0,panUntil=0,clamped:number|undefined
 
- function release(){
+ function release(event:Event){
+  panUntil=event.type==='touchmove'?performance.now()+coastMs:0
   until=0
   clamped=undefined
   top=Math.max(0,el.scrollTop)
@@ -176,8 +178,10 @@ export function preserveRoomScroll(el:HTMLElement){
   const y=el.scrollTop
   if(top>y&&y>=0&&performance.now()<until){
    const end=Math.max(0,el.scrollHeight-height)
-   // The previous bottom can be mid-page on the next resize.
-   if(y===0||y===clamped||Math.abs(y-end)<1){
+   // Toolbar resize can coincide with a flick reaching the top. If the
+   // scroll range still exists, don't scroll back against that momentum.
+   const coasting=y===0&&end>0&&performance.now()<panUntil
+   if(!coasting&&(y===0||y===clamped||Math.abs(y-end)<1)){
     const target=Math.min(top,end)
     if(target>y)el.scrollTop=target
     clamped=target
@@ -187,7 +191,8 @@ export function preserveRoomScroll(el:HTMLElement){
   clamped=undefined
   top=Math.max(0,y)
  }
- function transition(){
+ function transition(event:Event){
+  if(event.type!=='resize')panUntil=0
   if(board)fitBoardViewport(el,viewport)
   until=performance.now()+settleMs
   check()
@@ -271,10 +276,49 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  const options={passive:true,signal:listeners.signal}
  const deadZone=12,faceAt=88,threshold=176
  let start:{identifier:number,clientX:number,clientY:number,peak:number,low:number,notified:boolean,
-  short:HTMLElement|null,lifting:boolean,hand:boolean}|undefined
+  short:HTMLElement|null,lifting:boolean,hand:boolean,button:boolean,
+  flick?:{edgeY?:number,y:number,time:number,fast:boolean,stretch:number}}|undefined
  let timer:number|undefined
  let uninterrupted=false
  let draggedButton=false,release:(()=>void)|undefined
+ let coastUntil=0,peek:Animation|undefined
+ function stopPeek(){
+  coastUntil=0
+  if(!peek)return
+  peek.onfinish=null
+  peek.cancel()
+  peek=undefined
+  delete puppy.dataset.peek
+  puppy.style.removeProperty('--peek-scale')
+ }
+ // Only the native scroller can complete a flick. The animation never
+ // owns a touch, sets a pull state, fires feedback or calls request().
+ // Use the short side so small phones and landscape keep the same proportions.
+ function peekHeight(){
+  const viewport=window.visualViewport
+  const side=Math.min(viewport?.width??main.clientWidth,viewport?.height??main.clientHeight)
+  return Math.round(Math.max(16,Math.min(26,side*.049)))
+ }
+ function showPeek(time:number,from=0){
+  if(!coastUntil)return
+  if(time>coastUntil){coastUntil=0;return}
+  if(!scroller||scroller.scrollTop>0)return
+  coastUntil=0
+  if(!canTrack())return
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||main.matches('.calm'))return
+  const inner=scroller===main
+  const strip=inner?puppy:puppy.querySelector<HTMLElement>('.pullEdge')
+  if(!strip)return
+  // The artwork has a 6px paw overhang and 48px from ears to ledge, plus clearance.
+  const peak=peekHeight()
+  puppy.style.setProperty('--peek-scale',String(peak/50))
+  const frame=(y:number)=>inner?{height:y+6+'px'}:{transform:'translateY('+y+'px)'}
+  const closed=frame(inner?0:-6)
+  puppy.dataset.peek=''
+  peek=strip.animate([{...(from?frame(from):closed),easing:'cubic-bezier(.16,.65,.32,1)'},
+   {...frame(peak),offset:.32,easing:'cubic-bezier(.4,0,.25,1)'},closed],510)
+  peek.onfinish=stopPeek
+ }
  // Only the top edge needs to suppress native rubber-banding. Let the
  // Safari scrollport handle momentum and bottom bounce, including on cards.
  function edge(){
@@ -287,9 +331,14 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   edge()
   main.addEventListener('scroll',edge,options)
  }
- function available(){
-  return scroller&&scroller.scrollTop<=0&&!document.hidden&&
+ const scrollTarget=scroller===main?main:window
+ scrollTarget.addEventListener('scroll',e=>showPeek(e.timeStamp),options)
+ function canTrack(){
+  return !document.hidden&&
    (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],[data-dragging],[data-arranging]')
+ }
+ function available(){
+  return scroller&&scroller.scrollTop<=0&&canTrack()
  }
  function clear(){
   if(start?.lifting&&start.short){
@@ -302,6 +351,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   puppy.style.removeProperty('--stretch')
  }
  function cancel(){
+  stopPeek()
   uninterrupted=false
   if(start)clear()
  }
@@ -322,31 +372,56 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   reload?.()
  }
  for(const event of ['pointerdown','touchstart','wheel','keydown']){
-  window.addEventListener(event,()=>{uninterrupted=false},{...options,capture:true})
+  window.addEventListener(event,()=>{uninterrupted=false;stopPeek()},{...options,capture:true})
  }
  main.addEventListener('touchstart',e=>{
   cancel()
   release?.()
   draggedButton=false
-  if(puppy.dataset.pull||e.touches.length!==1||!available())return
+  if(puppy.dataset.pull||e.touches.length!==1||!scroller||!canTrack())return
   const target=e.target as Element
   if(target.closest('.actionDock,.reactionTray,input,select,textarea,a,dialog'))return
   const short=scroller===main&&main.scrollHeight<=main.clientHeight?main.querySelector<HTMLElement>('.board'):null
-  const hand=!!target.closest('.hand')
+  const offset=scroller.scrollTop
+  // A swipe from lower in the hand can scroll to the edge. A held card
+  // still belongs to the reorder gesture, which claims its touchmove.
+  const hand=offset<=0&&!!target.closest('.hand')
   if(hand&&!short)return
   const {identifier,clientX,clientY}=e.touches[0]
-  start={identifier,clientX,clientY,peak:0,low:0,notified:false,short,lifting:false,hand}
+  start={identifier,clientX,clientY,peak:0,low:0,notified:false,short,lifting:false,hand,
+   button:!hand&&!!target.closest('button,[role=button]'),
+   flick:offset>0?{edgeY:clientY+offset,y:clientY,time:e.timeStamp,fast:false,stretch:0}:undefined}
  },options)
  main.addEventListener('touchmove',e=>{
   if(!start)return
   const point=e.touches[0]
-  if(e.touches.length!==1||point.identifier!==start.identifier)return cancel()
-  const dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
+  if(e.defaultPrevented||e.touches.length!==1||point.identifier!==start.identifier)return cancel()
+  let dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
   if(!puppy.dataset.pull&&!start.lifting){
    if(Math.max(dx,Math.abs(dy))<deadZone)return
-   // A button can begin a pull. Protect its release even if the finger
-   // reverses and the pull is cancelled before touchend.
-   draggedButton=!start.hand&&!!(e.target as Element).closest('button,[role=button]')
+   // Protect the button even if the pull reverses before touchend.
+   draggedButton=start.button
+  }
+  const offset=scroller?.scrollTop??0
+  const flick=start.flick
+  if(flick?.edgeY!==undefined){
+   if(dy<=0||dx>dy*.65)return cancel()
+   flick.fast=point.clientY-flick.y>.3*Math.max(8,e.timeStamp-flick.time)
+   flick.y=point.clientY
+   flick.time=e.timeStamp
+   if(offset>0){
+    flick.edgeY=point.clientY+offset
+    return
+   }
+   if(!canTrack())return cancel()
+   // Count only the part of this move beyond the edge. A coalesced
+   // scroll sample can reveal the face but cannot arm a reload by itself.
+   dy=Math.max(0,Math.min(faceAt,point.clientY-flick.edgeY))
+   dx=0
+   start.clientY=point.clientY-dy
+   start.clientX=point.clientX
+   flick.edgeY=undefined
+   if(dy<deadZone)return
   }
   // With no scroll range Safari has no bottom edge to spring back from.
   // Lift just the board, never the HUD, a held card or the scroll position.
@@ -358,13 +433,16 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
    start.short.style.setProperty('--lift',-160*pull/(320+pull)+'px')
    return
   }
-  const offset=scroller?.scrollTop??0
   if(start.lifting||start.hand||dy<=0||dx>dy*.65||offset>0)return cancel()
   const distance=Math.max(0,dy-deadZone)
   const progress=Math.min(1,distance/(faceAt-deadZone))
   // Safari's scroll offset can lag or snap to zero mid-pull. Use it only
   // for eligibility. Keep the original reveal, wink at 105px of yellow.
   const stretch=progress*50+Math.max(0,dy-faceAt)*.625
+  if(flick){
+   if(stretch<flick.stretch||progress===1)start.flick=undefined
+   else flick.stretch=stretch
+  }
   puppy.style.setProperty('--pull',String(progress))
   puppy.style.setProperty('--stretch',Math.min(180,stretch)+'px')
   // A deliberate reversal disarms even a deep pull. Ignore finger jitter
@@ -391,7 +469,16 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
   if(!start)return
   const last=e.changedTouches[0]
-  if(e.touches.length||last?.identifier!==start.identifier||!start.peak||!available())return cancel()
+  if(e.defaultPrevented||e.touches.length||last?.identifier!==start.identifier)return cancel()
+  const flick=start.flick
+  if(flick?.fast&&e.timeStamp-flick.time<100&&last.clientY>=flick.y&&canTrack()){
+   if(flick.stretch>=peekHeight())return cancel()
+   clear()
+   coastUntil=e.timeStamp+coastMs
+   showPeek(e.timeStamp,flick.stretch)
+   return
+  }
+  if(!start.peak||!available())return cancel()
   const dy=last.clientY-start.clientY
   if(dy<threshold||start.peak-dy>=deadZone||Math.abs(last.clientX-start.clientX)>dy*.65)return cancel()
   start=undefined
@@ -416,6 +503,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  document.addEventListener('visibilitychange',cancel,options)
  return ()=>{
   listeners.abort()
+  stopPeek()
   window.clearTimeout(timer)
   release?.()
   delete puppy.dataset.scrolled

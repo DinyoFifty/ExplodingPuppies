@@ -1606,6 +1606,7 @@ test('Safari keeps the board scrollable across prompts and both pinned controls 
  assert.match(css,/main\.play:has\(\.hand\)\s*\{[^}]*overflow-y:\s*auto/)
  assert.doesNotMatch(css,/main\.play:has\(\.hand\):has\([^{}]*dialog[^{}]*\)\s*\{[^}]*overflow-y:\s*hidden/)
  assert.match(css,/main\.play:has\(\.hand\)\s*>\s*\.nav\s*\{[^}]*position:\s*sticky/)
+ assert.match(css,/main\.play:has\(\.hand\)>.nav\s*\{[^}]*--hud-glass:var\(--table-edge\);--hud-blur:none/)
  assert.match(css,/main\.play\s*>\s*\.reactionTray\s*\{[^}]*position:\s*sticky/)
  assert.match(css,/\.board\s*\+\s*\.reactionTray\s*\{[^}]*overscroll-behavior-y:\s*auto/)
  // The pull rule must outrank the normal board's overscroll containment.
@@ -2176,6 +2177,135 @@ test('Board buttons accept a pull without clicking on release, and keep real tap
  assert.equal(reloads,0)
  timers.get(520)()
  assert.equal(reloads,1)
+})
+
+test('Safari toolbar resizing during a flick does not restore the previous offset at the top',async t=>{
+ const fire=env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ globalThis.ResizeObserver=class{observe(){} disconnect(){}}
+ t.after(()=>{delete globalThis.getComputedStyle;delete globalThis.ResizeObserver})
+ const board=Object.assign(new EventTarget(),{clientWidth:393,clientHeight:780,scrollHeight:1060,scrollTop:235})
+ t.after(preserveRoomScroll(board))
+ await fire('touchmove')
+ board.scrollTop=96
+ board.dispatchEvent(new Event('scroll'))
+ board.clientHeight=714
+ await fire('resize')
+ board.scrollTop=0
+ board.dispatchEvent(new Event('scroll'))
+ assert.equal(board.scrollTop,0)
+})
+
+test('A flick that coasts to the top peeks once without arming, vibrating or refreshing',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ const fire=env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ let blocked=false,peeks=0,cancels=0,animation,height=19
+ window.clearTimeout=()=>{}
+ window.matchMedia=()=>({matches:false})
+ const unexpected=()=>assert.fail('momentum activated refresh feedback or reload')
+ window.navigator={vibrate:unexpected}
+ const board=Object.assign(new EventTarget(),{scrollTop:260,scrollHeight:960,clientHeight:700,clientWidth:393,
+  closest:s=>s==='.hand'?board:null,matches:()=>false,querySelector:()=>blocked?board:null})
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}},animate(frames){
+  assert.deepEqual(frames.map(f=>f.height),['6px',height+6+'px','6px'])
+  peeks++
+  return animation={cancel(){cancels++}}
+ }}
+ const stop=bindBoardPull(board,puppy,unexpected,unexpected)
+ t.after(stop)
+ function event(type,ms,y=0){
+  const point={identifier:7,clientX:100,clientY:y}
+  const e=Object.assign(new Event(type,{cancelable:true}),{touches:type==='touchend'?[]:[point],changedTouches:[point]})
+  Object.defineProperty(e,'timeStamp',{value:ms})
+  assert(board.dispatchEvent(e))
+ }
+ function fling(end=95,at=115){
+  board.scrollTop=260
+  event('touchstart',0)
+  board.scrollTop=178
+  event('touchmove',50,95)
+  board.scrollTop=at
+  event('touchmove',88,166)
+  event('touchend',end,166)
+ }
+ function coast(time=204){
+  board.scrollTop=0
+  event('scroll',time)
+ }
+ coast()
+ fling(320);coast()
+ fling();coast(1300)
+ fling();await fire('pointerdown');coast()
+ fling();await fire('orientationchange');coast()
+ fling();blocked=true;coast();blocked=false
+ assert.equal(peeks,0)
+ fling()
+ assert.equal(peeks,0)
+ coast();coast()
+ assert.equal(peeks,1)
+ assert.equal(puppy.dataset.pull,undefined)
+ assert.equal(board.scrollTop,0)
+ animation.onfinish()
+ assert.deepEqual(puppy.dataset,{})
+ fling(95,0)
+ assert.equal(peeks,2)
+ await fire('touchstart')
+ assert.equal(cancels,2)
+ for(const [width,h,expected] of [[320,568,16],[440,908,22],[932,390,19],[1024,768,26]]){
+  window.visualViewport={width,height:h,scale:1}
+  height=expected
+  fling();coast()
+  assert.equal(puppy.dataset.peek,'')
+  animation.onfinish()
+ }
+ assert.deepEqual(puppy.dataset,{})
+})
+
+test('One swipe can scroll from the hand into a pull, counting only travel past the top',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ window.matchMedia=()=>({matches:true})
+ let held=false,reads=0,signals=0
+ const board=Object.assign(new EventTarget(),{scrollTop:260,scrollHeight:960,clientHeight:700,
+  closest:s=>s==='.hand'?board:null,querySelector:s=>held&&s.includes('[data-arranging]')?board:null})
+ const styles=new Map()
+ const puppy={dataset:{},style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)}}
+ t.after(bindBoardPull(board,puppy,()=>{reads++;return new Promise(()=>{})},()=>signals++))
+ function touch(type,y,offset,x=0){
+  board.scrollTop=offset
+  const point={identifier:7,clientX:x,clientY:y}
+  assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})))
+ }
+ function scroll(){
+  touch('start',0,260);touch('move',90,170);touch('move',225,35)
+  assert.equal(puppy.dataset.pull,undefined)
+ }
+ scroll();touch('end',225,35)
+ board.scrollTop=0;board.dispatchEvent(new Event('scroll'))
+ assert.equal(puppy.dataset.pull,undefined)
+ touch('start',0,260);touch('move',15,260,80);touch('move',340,0);touch('move',550,0);touch('end',550,0)
+ touch('start',0,260);held=true;touch('move',320,0);held=false;touch('move',550,0);touch('end',550,0)
+ assert.equal(signals,0)
+ scroll();touch('move',310,0)
+ assert.equal(puppy.dataset.pull,'pulling')
+ assert.equal(styles.get('--pull'),'0.5')
+ touch('move',435,-5)
+ assert.equal(signals,0)
+ touch('move',436,0)
+ assert.equal(puppy.dataset.pull,'ready')
+ touch('move',400,0);touch('end',400,0)
+ assert.equal(reads,0)
+ scroll();touch('move',260,0);touch('move',350,0);touch('move',436,0)
+ assert.equal(signals,2)
+ assert.equal(reads,0)
+ touch('end',436,0)
+ assert.equal(reads,1)
 })
 
 test('Safari leaves bottom bounce native, including swipes starting on cards and restored scroll offsets',async t=>{

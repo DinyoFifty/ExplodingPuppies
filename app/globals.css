@@ -1079,8 +1079,6 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
      Safari's own spring without handing the swipe to the outer page. */
   main.play:has(.board .hand):has(>.pullPuppy){overscroll-behavior-y:none}
   main.play:has(.board .hand):has(>.pullPuppy[data-scrolled]){overscroll-behavior-y:contain}
-  /* At the top there are no cards behind the header to blur. */
-  main.play:has(>.pullPuppy[data-pull])>.nav{--hud-blur:none}
   main.play:has(.hand)>.pullPuppy{
    position:relative;order:-1;flex:none;top:var(--safe-top);width:100vw;contain:paint;
    height:calc(6px + var(--reveal,0px));margin-bottom:-6px;transition:height var(--return,0s)
@@ -1088,10 +1086,12 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main.play:has(.hand)>.pullPuppy .pullEdge{
    bottom:6px;transform:none;visibility:hidden;transition:visibility var(--return,0s)
   }
-  main.play:has(.hand)>.pullPuppy:is([data-pull=pulling],[data-pull=ready]) .pullEdge{visibility:visible}
+  main.play:has(.hand)>.pullPuppy:is([data-pull=pulling],[data-pull=ready],[data-peek]) .pullEdge{visibility:visible}
   /* Fixed controls route swipes to the locked outer canvas. Keep both
      bars pinned inside the board's scroller, including during turn changes. */
   main.play:has(.hand)>.nav{
+   /* Keep bright panels passing underneath from flashing through the icons. */
+   --hud-glass:var(--table-edge);--hud-blur:none;
    position:sticky;inset-inline:auto;margin-inline:0;flex:none;width:calc(100vw - 2 * var(--hud-inset))
   }
   main.play .board{position:relative}
@@ -1983,7 +1983,9 @@ button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;co
 .pullPuppy:not([data-pull=syncing]) .handAssist{display:none}
 .pullPuppy:is([data-pull=pulling],[data-pull=ready]){--reveal:54px}
 @media(prefers-reduced-motion:no-preference){
- main:not(.calm) .pullPuppy:not([data-pull]){--return:.18s ease-out}
+ main:not(.calm) .pullPuppy:not([data-pull],[data-peek]){--return:.18s ease-out}
+ .pullPuppy[data-peek]{--pull:1}
+ main:not(.calm) .pullPuppy[data-peek] .pullPeek>svg{transform:scale(var(--peek-scale))}
  main:not(.calm) .pullPuppy:is([data-pull=pulling],[data-pull=ready]){--reveal:var(--stretch)}
  main:not(.calm) .pullPeek>svg{
   transform-origin:36px 48px;transform:scale(max(.42,var(--pull,0)))
