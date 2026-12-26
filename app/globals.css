@@ -1054,6 +1054,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
+  /* Safari pulls its sticky header down with the table. */
+  main.play:has(.hand)>.pullPuppy{top:var(--safe-top)}
   /* Fixed controls route swipes to the locked outer canvas. Keep both
      bars pinned inside the board's scroller, including during turn changes. */
   main.play:has(.hand)>.nav{
@@ -1918,23 +1920,67 @@ button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;co
 @media(any-pointer:coarse){
  html:has(main.play .board .hand),main.play:has(.board .hand){overscroll-behavior-y:contain}
 }
-.pullPaw{
- position:fixed;z-index:14;top:calc(var(--hud-height) + 9px);inset-inline:0;margin:auto;
- width:44px;height:44px;border:var(--stroke);border-radius:50%;box-shadow:0 3px 0 var(--ink);
- display:grid;place-items:center;pointer-events:none;background:var(--cream);color:var(--ink);
- visibility:hidden;opacity:0;transform:translateY(-14px) scale(.72)
+/* Slide a strip out from the top without resizing the board or taking touch input. */
+.pullPuppy{
+ position:fixed;z-index:14;top:var(--hud-height);inset-inline:0;height:186px;
+ overflow:hidden;pointer-events:none
 }
-.pullPaw[data-pull]{visibility:visible;opacity:var(--pull);transform:translateY(0) scale(1)}
-.pullPaw:is([data-pull=ready],[data-pull=syncing]){background:var(--gold)}
-.pullPaw:not([data-pull=syncing]) .handAssist{display:none}
+.pullEdge{
+ position:absolute;inset:auto 0 100%;height:180px;transform:translateY(-6px);
+ background:linear-gradient(#fff036,#ffdf22);box-shadow:0 2px 0 var(--ink)
+}
+.pullPeek{position:absolute;inset:0;overflow:hidden}
+.pullPaws{bottom:-6px}
+.pullPeek>svg{position:absolute;inset:auto 0 -24px;margin:auto;width:72px;height:72px}
+.pullPaws>svg{bottom:-18px}
+.pullCape{display:none}
+.pullWink,.pullTongue{opacity:0}
+.pullPuppy[data-pull=ready] :is(.pullWink,.pullTongue){opacity:1}
+.pullPuppy[data-pull=ready] .pullEye{opacity:0}
+.pullPuppy:not([data-pull=syncing]) .handAssist{display:none}
+.pullPuppy:is([data-pull=pulling],[data-pull=ready]) .pullEdge{transform:translateY(54px)}
 @media(prefers-reduced-motion:no-preference){
- main:not(.calm) .pullPaw{transition:opacity .15s,transform .15s,visibility .15s}
- main:not(.calm) .pullPaw[data-pull=pulling]{
-  transition:none;transform:translateY(calc((var(--pull) - 1)*16px)) scale(calc(.65 + .35*var(--pull)))
+ main:not(.calm) .pullEdge{transition:transform .18s ease-out}
+ main:not(.calm) .pullPuppy:is([data-pull=pulling],[data-pull=ready]) .pullEdge{
+  transform:translateY(var(--stretch));transition:transform 55ms linear
  }
- main:not(.calm) .pullPaw[data-pull=syncing] svg{animation:pawSync .62s ease-in-out infinite}
+ main:not(.calm) .pullPeek>svg{
+  transform-origin:36px 48px;transform:scale(max(.42,var(--pull,0)));transition:transform 55ms linear
+ }
+ main:not(.calm) .pullDog{
+  transform:translateY(max(0px,calc(64px - var(--pull,0)*150px)));transition:transform 55ms linear
+ }
+ main:not(.calm) .pullPuppy[data-pull=ready] .pullTongue{
+  transform-origin:42px 35px;animation:puppyTongue .18s ease-out both
+ }
+ /* Lift off the ledge first, then let the strip close behind the cape. */
+ main:not(.calm) .pullPuppy[data-pull=syncing] .pullEdge{transition:transform .45s cubic-bezier(.55,0,.48,1)}
+ main:not(.calm) .pullPuppy[data-pull=syncing] .pullPeek>svg{
+  overflow:visible;animation:puppyLaunch .44s cubic-bezier(.42,0,.57,1) both
+ }
+ main:not(.calm) .pullPuppy[data-pull=syncing] .pullChest{
+  transform-origin:36px 43px;animation:puppyLeap .13s ease-out both
+ }
+ main:not(.calm) .pullPuppy[data-pull=syncing] .pullCape{
+  display:block;transform-origin:36px 42px;animation:puppyCape .44s ease-in-out both
+ }
 }
-@keyframes pawSync{
- 0%,100%{transform:rotate(-12deg)}
- 50%{transform:translateY(-3px) rotate(12deg) scale(1.1)}
+@keyframes puppyTongue{
+ from{opacity:0;transform:scale(.15)}
+ 70%{opacity:1;transform:scale(1.2)}
+ to{opacity:1;transform:scale(1)}
+}
+@keyframes puppyLeap{
+ from{transform:scaleY(.22)}
+ to{transform:scaleY(1)}
+}
+@keyframes puppyLaunch{
+ from{transform:translateY(0)}
+ to{transform:translateY(calc(-65px - var(--stretch)*.5))}
+}
+@keyframes puppyCape{
+ 0%{transform:scaleY(.06)}
+ 35%{transform:rotate(-9deg) scaleY(.9)}
+ 65%{transform:rotate(8deg) scaleY(1.08)}
+ 100%{transform:rotate(-5deg) scaleY(1)}
 }

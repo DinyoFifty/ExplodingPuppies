@@ -230,11 +230,11 @@ export function revealHandPrompt(panel:HTMLElement|null){
 }
 
 // Observe the browser's own pan. Never capture a pointer or cancel a swipe.
-export function bindBoardPull(main:HTMLElement,paw:HTMLElement,request:()=>Promise<void>|undefined){
+export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Promise<void>|undefined){
  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
  const listeners=new AbortController()
  const options={passive:true,signal:listeners.signal}
- const threshold=88
+ const deadZone=12,threshold=88
  let start:Pick<Touch,'identifier'|'clientX'|'clientY'>|undefined,timer:number|undefined
  function available(){
   return scroller&&scroller.scrollTop<=0&&!document.hidden&&
@@ -242,15 +242,16 @@ export function bindBoardPull(main:HTMLElement,paw:HTMLElement,request:()=>Promi
  }
  function clear(){
   start=undefined
-  delete paw.dataset.pull
-  paw.style.removeProperty('--pull')
+  delete puppy.dataset.pull
+  puppy.style.removeProperty('--pull')
+  puppy.style.removeProperty('--stretch')
  }
  function cancel(){
   if(start)clear()
  }
  main.addEventListener('touchstart',e=>{
   cancel()
-  if(paw.dataset.pull||e.touches.length!==1||!available())return
+  if(puppy.dataset.pull||e.touches.length!==1||!available())return
   if((e.target as Element).closest('.hand,.nav,.tableplayers,.actionDock,button,input,select,textarea,[role=button],a,dialog'))return
   const {identifier,clientX,clientY}=e.touches[0]
   start={identifier,clientX,clientY}
@@ -260,23 +261,29 @@ export function bindBoardPull(main:HTMLElement,paw:HTMLElement,request:()=>Promi
   const point=e.touches[0]
   if(e.touches.length!==1||point.identifier!==start.identifier)return cancel()
   const dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
-  if(!paw.dataset.pull&&Math.max(dx,Math.abs(dy))<12)return
-  if(dy<=0||dx>dy*.65||scroller&&scroller.scrollTop>0)return cancel()
-  paw.style.setProperty('--pull',String(Math.min(1,dy/threshold)))
+  if(!puppy.dataset.pull&&Math.max(dx,Math.abs(dy))<deadZone)return
+  const offset=scroller?.scrollTop??0
+  if(dy<=0||dx>dy*.65||offset>0)return cancel()
+  const distance=Math.max(0,dy-deadZone)
+  const progress=Math.min(1,distance/(threshold-deadZone))
+  // Safari exposes the rubber-band distance. Other engines clamp scrollTop to zero.
+  const stretch=offset<0?Math.max(-offset,progress*50):distance*.68
+  puppy.style.setProperty('--pull',String(progress))
+  puppy.style.setProperty('--stretch',Math.min(180,stretch)+'px')
   const state=dy>=threshold?'ready':'pulling'
-  if(paw.dataset.pull!==state)paw.dataset.pull=state
+  if(puppy.dataset.pull!==state)puppy.dataset.pull=state
  },options)
  main.addEventListener('touchend',e=>{
   if(!start)return
   const last=e.changedTouches[0]
-  if(e.touches.length||last?.identifier!==start.identifier||paw.dataset.pull!=='ready'||
+  if(e.touches.length||last?.identifier!==start.identifier||puppy.dataset.pull!=='ready'||
      last.clientY-start.clientY<threshold||!available())return cancel()
   start=undefined
   const read=request()
   if(!read)return clear()
-  paw.dataset.pull='syncing'
-  // Even a cached local response should leave time to see the paw.
-  const hideAfter=performance.now()+480
+  puppy.dataset.pull='syncing'
+  // Start the exit on release. Keep repeat pulls locked until both the flight and read finish.
+  const hideAfter=performance.now()+520
   const settle=()=>{
    if(!listeners.signal.aborted)timer=window.setTimeout(clear,Math.max(0,hideAfter-performance.now()))
   }

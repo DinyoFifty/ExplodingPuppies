@@ -16,8 +16,8 @@ import {GameAudio} from './audio'
 import {guardClicks,showPress,stopRepeat} from './input'
 import {MovingRows} from './row-motion'
 import {rememberTrigger} from './modal'
+import {PullPuppy} from './pull-puppy'
 import {bindBoardPull,preserveRoomScroll} from './room-scroll'
-import {PawPrint} from 'lucide-react'
 
 import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
@@ -620,13 +620,13 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const hasHome=!!home
  const roomCode=r?.code
  const screen=useRef<HTMLElement>(null)
- const paw=useRef<HTMLDivElement>(null)
+ const puppy=useRef<HTMLDivElement>(null)
  const pullRead=useRef<()=>Promise<void>|undefined>(undefined)
  const canPull=!!table&&r?.phase==='play'&&!r.spectator&&r.pausedAt==null&&!r.prompt&&
   !modal&&!blocked&&!busy&&!speedPending&&!mirror&&!outdated
  useLayoutEffect(()=>{
-  if(canPull&&screen.current&&paw.current)
-   return bindBoardPull(screen.current,paw.current,()=>pullRead.current?.())
+  if(canPull&&screen.current&&puppy.current)
+   return bindBoardPull(screen.current,puppy.current,()=>pullRead.current?.())
  },[canPull,roomCode,r?.match])
  const inLobby=useRef(false)
  useLayoutEffect(()=>{
@@ -1020,8 +1020,9 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    {table&&r&&modal==='players'&&<table.TeamRoster r={r}/>}
   </Modal>}
   {(r||resume)&&exhausted&&!disconnected&&<Modal title="Connection lost" priority={4}><p>The room is unavailable.</p> <button className="pill" onClick={()=>window.dispatchEvent(new Event('ep-retry'))}>Retry</button> <button className="pill" onClick={()=>resume?window.dispatchEvent(new Event('ep-cancel-resume')):reset()}>Home</button></Modal>}
-  {canPull&&<div className="pullPaw" ref={paw} role="status">
-   <PawPrint aria-hidden="true" size={23} fill="currentColor"/><span className="handAssist">Refreshing game…</span>
+  {canPull&&<div className="pullPuppy" ref={puppy} role="status">
+   <PullPuppy/>
+   <span className="handAssist">Refreshing game…</span>
   </div>}
   <MovingRows scope={screen} selector=".toast" sequence={notice?'shown':'hidden'} disabled={!uiMotion} depart>
    {notice&&<div className="toast" role="status">{notice}</div>}
