@@ -1610,6 +1610,7 @@ test('Safari keeps the board scrollable across prompts and both pinned controls 
  assert.match(css,/\.board\s*\+\s*\.reactionTray\s*\{[^}]*overscroll-behavior-y:\s*auto/)
  // The pull rule must outrank the normal board's overscroll containment.
  assert.match(css,/main\.play:has\(\.board \.hand\):has\(>\.pullPuppy\)\s*\{[^}]*overscroll-behavior-y:\s*none/)
+ assert.match(css,/main\.play:has\(\.board \.hand\):has\(>\.pullPuppy\[data-scrolled\]\)\s*\{[^}]*overscroll-behavior-y:\s*contain/)
  assert.match(css,/main\.play:has\(\.hand\)>\.pullPuppy\s*\{[^}]*position:relative[^}]*height:[^;]*var\(--reveal/)
  assert.match(css,/main\.play:has\(\.hand\)>\.pullPuppy \.pullEdge\s*\{[^}]*transform:none/)
 })
@@ -2105,7 +2106,7 @@ test('A board pull tracks the finger through bouncing scroll readings and leaves
    touches:type==='end'?[]:[point],changedTouches:[point]})
   assert(board.dispatchEvent(event))
  }
- touch('start',0);touch('move',120);touch('end',120)
+ touch('start',0);touch('move',200);touch('end',200)
  assert.equal(reads,0)
  onTray=false
  touch('start',0)
@@ -2115,13 +2116,120 @@ test('A board pull tracks the finger through bouncing scroll readings and leaves
   touch('move',y)
   heights.push(parseFloat(styles.get('--stretch')))
  }
- assert.equal(puppy.dataset.pull,'ready')
+ assert.equal(puppy.dataset.pull,'pulling')
  assert(heights[0]<heights[1]&&heights[1]<heights[2])
  assert.equal(heights[2],heights[3])
  assert.equal(heights[3],heights[4])
  assert(heights[4]<heights[5]&&heights[5]>heights[6])
  touch('end',100)
+ assert.equal(reads,0)
+ touch('start',0);touch('move',180);board.scrollTop=-45;touch('end',180)
  assert.equal(reads,1)
+})
+
+test('Safari leaves bottom bounce native, including swipes starting on cards and restored scroll offsets',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ const board=Object.assign(new EventTarget(),{scrollTop:260,scrollHeight:960,clientHeight:700,
+  closest:()=>board,querySelector:()=>null})
+ const puppy={dataset:{},style:{removeProperty(){}}}
+ const stop=bindBoardPull(board,puppy,()=>assert.fail('unexpected refresh'))
+ assert.equal(puppy.dataset.scrolled,'')
+ for(const y of [330,286,260,60,0,-30,0,10]){
+  board.scrollTop=y
+  board.dispatchEvent(new Event('scroll'))
+  assert.equal('scrolled' in puppy.dataset,y>0)
+  assert.equal(board.scrollTop,y)
+ }
+ stop()
+ assert.deepEqual(puppy.dataset,{})
+})
+
+test('A short hand yields to upward swipes without refreshing, moving a held card or changing scroll range',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ let dragging=false
+ const styles=new Map()
+ const section={dataset:{},style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)}}
+ const board=Object.assign(new EventTarget(),{scrollTop:0,scrollHeight:900,clientHeight:900,
+  closest:s=>s==='.hand'?section:null,
+  querySelector:s=>s==='.board'||dragging&&s.includes('[data-arranging]')?section:null})
+ const puppy={dataset:{},style:{removeProperty(){}}}
+ const stop=bindBoardPull(board,puppy,()=>assert.fail('hand triggered a refresh'))
+ t.after(stop)
+ function touch(type,dy=0){
+  const point={identifier:1,clientX:120,clientY:440+dy}
+  assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})))
+ }
+ touch('start');touch('move',205);touch('end',205)
+ touch('start');dragging=true;touch('move',-120);dragging=false
+ assert.equal(styles.size,0)
+ touch('start');touch('move',-92)
+ assert.equal(styles.get('--lift'),'-32px')
+ touch('move',-172)
+ assert(parseFloat(styles.get('--lift'))<-32&&parseFloat(styles.get('--lift'))>-64)
+ touch('end',-172)
+ assert.equal(styles.size,0)
+ assert.deepEqual(section.dataset,{})
+ touch('start');touch('move',-72);touch('cancel')
+ assert.equal(styles.size,0)
+ touch('start');touch('move',-72);board.scrollHeight=920;touch('move',-96)
+ assert.equal(styles.size,0)
+ assert.equal(board.scrollTop,0)
+ assert.deepEqual(puppy.dataset,{})
+})
+
+test('The puppy signals once at 105px of reveal, disarms on a slow reversal and checks release position',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ const signals=[],styles=new Map()
+ window.navigator={vibrate:ms=>{signals.push(ms);return true}}
+ const board=Object.assign(new EventTarget(),{scrollTop:0,closest:()=>null,querySelector:()=>null})
+ const puppy={dataset:{},style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)}}
+ let reads=0
+ t.after(bindBoardPull(board,puppy,()=>{reads++;return new Promise(()=>{})},()=>signals.push('tap')))
+ function touch(type,dy){
+  const point={identifier:7,clientX:90,clientY:200+dy}
+  assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})))
+ }
+ for(const dy of [88,120,160,175]){
+  touch('start',0);touch('move',dy)
+  assert.equal(puppy.dataset.pull,'pulling')
+  touch('end',dy)
+ }
+ assert.deepEqual(signals,[])
+ touch('start',0);touch('move',176)
+ assert.equal(styles.get('--stretch'),'105px')
+ assert.equal(puppy.dataset.pull,'ready')
+ for(let i=177;i<=211;i++)touch('move',i)
+ for(let i=210;i>=196;i--)touch('move',i)
+ assert.equal(puppy.dataset.pull,'pulling')
+ touch('end',196)
+ assert.deepEqual(signals,[14])
+ delete window.navigator.vibrate
+ touch('start',0);touch('move',180);touch('move',175)
+ assert.equal(puppy.dataset.pull,'pulling')
+ touch('end',175)
+ touch('start',0);touch('move',206);touch('end',190)
+ touch('start',0);touch('move',176);touch('end',175)
+ assert.equal(reads,0)
+ window.navigator.vibrate=()=>{throw Error('Blocked')}
+ touch('start',0);touch('move',190);touch('move',125);touch('move',180)
+ assert.equal(puppy.dataset.pull,'ready')
+ touch('end',179)
+ assert.equal(reads,1)
+ assert.deepEqual(signals,[14,'tap','tap','tap','tap'])
 })
 
 test('The puppy reload hint is consumed once without changing the URL or storing a board',async()=>{
@@ -2166,7 +2274,7 @@ test('A full puppy reload waits for the flight and yields to new input or a chan
  const stop=bindBoardPull(board,puppy,()=>({reload(){reloads++}}))
  t.after(stop)
  function pull(){
-  for(const [type,y] of [['start',0],['move',128],['end',128]]){
+  for(const [type,y] of [['start',0],['move',192],['end',192]]){
    const point={identifier:1,clientX:10,clientY:y}
    assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{
     touches:type==='end'?[]:[point],changedTouches:[point]})))
@@ -2211,7 +2319,7 @@ test('Puppy refresh repairs stale Safari board bounds only after an uninterrupte
  const stop=bindBoardPull(board,puppy,()=>new Promise(done=>{resolve=done}))
  t.after(stop)
  function pull(){
-  for(const [type,y] of [['start',0],['move',120],['end',120]]){
+  for(const [type,y] of [['start',0],['move',192],['end',192]]){
    const point={identifier:1,clientX:10,clientY:y}
    const event=Object.assign(new Event('touch'+type,{cancelable:true}),{
     touches:type==='end'?[]:[point],changedTouches:[point]})
@@ -2282,15 +2390,15 @@ test('Board pull waits for a deliberate top-edge release, coalesces repeats and 
   assert(board.dispatchEvent(event))
  }
  function pull(){
-  touch('start');touch('move',120);touch('end',120)
+  touch('start');touch('move',192);touch('end',192)
  }
  board.scrollTop=20
- touch('start');board.scrollTop=0;touch('move',150);touch('end',150)
+ touch('start');board.scrollTop=0;touch('move',200);touch('end',200)
  excluded=true;pull();excluded=false
  modal=true;pull();modal=false
  window.visualViewport.scale=2;pull();window.visualViewport.scale=1
  for(const [y,x,count] of [[-40,0,1],[18,55,1],[100,0,2]]){
-  touch('start');touch('move',y,x,count);touch('move',130);touch('end',130)
+  touch('start');touch('move',y,x,count);touch('move',200);touch('end',200)
  }
  touch('start');touch('move',11)
  assert.equal(puppy.dataset.pull,undefined)
@@ -2303,9 +2411,11 @@ test('Board pull waits for a deliberate top-edge release, coalesces repeats and 
  assert.equal(styles.has('--pull'),false)
  assert.equal(styles.has('--stretch'),false)
  touch('start');touch('move',88)
+ assert.equal(puppy.dataset.pull,'pulling')
+ touch('move',176)
  assert.equal(puppy.dataset.pull,'ready')
  window.dispatchEvent(new Event('orientationchange'))
- touch('end',88)
+ touch('end',176)
  assert.equal(puppy.dataset.pull,undefined)
  touch('start');board.scrollTop=-95;touch('move',160)
  assert.equal(styles.get('--stretch'),'95px')
@@ -2314,15 +2424,15 @@ test('Board pull waits for a deliberate top-edge release, coalesces repeats and 
  board.scrollTop=0;touch('move',20)
  assert.equal(puppy.dataset.pull,'pulling')
  touch('end',20)
- touch('start');touch('move',125);touch('cancel');touch('end',125)
- touch('start');touch('move',125);modal=true;touch('end',125);modal=false
+ touch('start');touch('move',190);touch('cancel');touch('end',190)
+ touch('start');touch('move',190);modal=true;touch('end',190);modal=false
  assert.equal(reads,0)
- touch('start');touch('move',125)
+ touch('start');touch('move',190)
  assert.equal(puppy.dataset.pull,'ready')
  assert.equal(reads,0)
  assert.equal(styles.get('--pull'),'1')
  const launchHeight=styles.get('--stretch')
- touch('end',125)
+ touch('end',190)
  assert.equal(puppy.dataset.pull,'syncing')
  assert.equal(styles.get('--stretch'),launchHeight)
  pull()

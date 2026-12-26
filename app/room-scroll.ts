@@ -263,18 +263,36 @@ export function takeBoardReload(){
 
 export type BoardRefresh=Promise<void>|{reload:()=>void}
 // Observe the browser's own pan. Never capture a pointer or cancel a swipe.
-export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>BoardRefresh|undefined){
+export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>BoardRefresh|undefined,tap?:()=>void){
  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
  const listeners=new AbortController()
  const options={passive:true,signal:listeners.signal}
- const deadZone=12,threshold=88
- let start:Pick<Touch,'identifier'|'clientX'|'clientY'>|undefined,timer:number|undefined
+ const deadZone=12,faceAt=88,threshold=176
+ let start:{identifier:number,clientX:number,clientY:number,peak:number,low:number,notified:boolean,
+  short:HTMLElement|null,lifting:boolean,hand:boolean}|undefined
+ let timer:number|undefined
  let uninterrupted=false
+ // Only the top edge needs to suppress native rubber-banding. Let the
+ // Safari scrollport handle momentum and bottom bounce, including on cards.
+ function edge(){
+  const away=main.scrollTop>0
+  if(away===('scrolled' in puppy.dataset))return
+  if(away)puppy.dataset.scrolled=''
+  else delete puppy.dataset.scrolled
+ }
+ if(scroller===main){
+  edge()
+  main.addEventListener('scroll',edge,options)
+ }
  function available(){
   return scroller&&scroller.scrollTop<=0&&!document.hidden&&
-   (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],[data-dragging]')
+   (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],[data-dragging],[data-arranging]')
  }
  function clear(){
+  if(start?.lifting&&start.short){
+   delete start.short.dataset.lifting
+   start.short.style.removeProperty('--lift')
+  }
   start=undefined
   delete puppy.dataset.pull
   puppy.style.removeProperty('--pull')
@@ -306,33 +324,62 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  main.addEventListener('touchstart',e=>{
   cancel()
   if(puppy.dataset.pull||e.touches.length!==1||!available())return
-  if((e.target as Element).closest('.hand,.nav,.tableplayers,.actionDock,.reactionTray,button,input,select,textarea,[role=button],a,dialog'))return
+  const target=e.target as Element
+  if(target.closest('.nav,.tableplayers,.actionDock,.reactionTray,button:not(.inhand),input,select,textarea,[role=button],a,dialog'))return
+  const short=scroller===main&&main.scrollHeight<=main.clientHeight?main.querySelector<HTMLElement>('.board'):null
+  const hand=!!target.closest('.hand')
+  if(hand&&!short)return
   const {identifier,clientX,clientY}=e.touches[0]
-  start={identifier,clientX,clientY}
+  start={identifier,clientX,clientY,peak:0,low:0,notified:false,short,lifting:false,hand}
  },options)
  main.addEventListener('touchmove',e=>{
   if(!start)return
   const point=e.touches[0]
   if(e.touches.length!==1||point.identifier!==start.identifier)return cancel()
   const dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
-  if(!puppy.dataset.pull&&Math.max(dx,Math.abs(dy))<deadZone)return
+  if(!puppy.dataset.pull&&!start.lifting&&Math.max(dx,Math.abs(dy))<deadZone)return
+  // With no scroll range Safari has no bottom edge to spring back from.
+  // Lift just the board, never the HUD, a held card or the scroll position.
+  if(start.short&&dy<0&&!puppy.dataset.pull){
+   if(dx>-dy*.65||!available()||main.scrollHeight>main.clientHeight)return cancel()
+   const pull=Math.max(0,-dy-deadZone)
+   if(!start.lifting)start.short.dataset.lifting=''
+   start.lifting=true
+   start.short.style.setProperty('--lift',-160*pull/(320+pull)+'px')
+   return
+  }
   const offset=scroller?.scrollTop??0
-  if(dy<=0||dx>dy*.65||offset>0)return cancel()
+  if(start.lifting||start.hand||dy<=0||dx>dy*.65||offset>0)return cancel()
   const distance=Math.max(0,dy-deadZone)
-  const progress=Math.min(1,distance/(threshold-deadZone))
+  const progress=Math.min(1,distance/(faceAt-deadZone))
   // Safari's scroll offset can lag or snap to zero mid-pull. Use it only
-  // for eligibility. Reveal the full face at the threshold, then resist.
-  const stretch=progress*50+Math.max(0,dy-threshold)*.625
+  // for eligibility. Keep the original reveal, wink at 105px of yellow.
+  const stretch=progress*50+Math.max(0,dy-faceAt)*.625
   puppy.style.setProperty('--pull',String(progress))
   puppy.style.setProperty('--stretch',Math.min(180,stretch)+'px')
-  const state=dy>=threshold?'ready':'pulling'
+  // A deliberate reversal disarms even a deep pull. Ignore finger jitter
+  // until the player pulls down again, and signal at most once per touch.
+  if(start.peak&&(dy<threshold||start.peak-dy>=deadZone)){
+   start.peak=0
+   start.low=dy
+  }
+  start.low=Math.min(start.low,dy)
+  if(dy>=threshold&&dy-start.low>=deadZone)start.peak=Math.max(start.peak,dy)
+  const state=start.peak?'ready':'pulling'
   if(puppy.dataset.pull!==state)puppy.dataset.pull=state
+  if(start.peak&&!start.notified){
+   start.notified=true
+   let buzz=false
+   try{buzz=window.navigator?.vibrate?.(14)}catch{/* Vibration may be blocked. */}
+   if(!buzz)tap?.()
+  }
  },options)
  main.addEventListener('touchend',e=>{
   if(!start)return
   const last=e.changedTouches[0]
-  if(e.touches.length||last?.identifier!==start.identifier||puppy.dataset.pull!=='ready'||
-     last.clientY-start.clientY<threshold||!available())return cancel()
+  if(e.touches.length||last?.identifier!==start.identifier||!start.peak||!available())return cancel()
+  const dy=last.clientY-start.clientY
+  if(dy<threshold||start.peak-dy>=deadZone||Math.abs(last.clientX-start.clientX)>dy*.65)return cancel()
   start=undefined
   const refresh=request()
   if(!refresh)return clear()
@@ -356,6 +403,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  return ()=>{
   listeners.abort()
   window.clearTimeout(timer)
+  delete puppy.dataset.scrolled
   clear()
  }
 }

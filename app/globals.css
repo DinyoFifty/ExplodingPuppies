@@ -1075,9 +1075,10 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
-  /* Give Safari one moving edge. The strip opens space above the sticky
-     controls instead of racing an independent rubber-band animation. */
+  /* At the top only the puppy strip moves. Away from the top, allow
+     Safari's own spring without handing the swipe to the outer page. */
   main.play:has(.board .hand):has(>.pullPuppy){overscroll-behavior-y:none}
+  main.play:has(.board .hand):has(>.pullPuppy[data-scrolled]){overscroll-behavior-y:contain}
   /* At the top there are no cards behind the header to blur. */
   main.play:has(>.pullPuppy[data-pull])>.nav{--hud-blur:none}
   main.play:has(.hand)>.pullPuppy{
@@ -1094,6 +1095,12 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    position:sticky;inset-inline:auto;margin-inline:0;flex:none;width:calc(100vw - 2 * var(--hud-inset))
   }
   main.play .board{position:relative}
+  /* A short hand has no native scroll range. Keep fixed card effects in
+     viewport coordinates by offsetting the board without a transform. */
+  @media(prefers-reduced-motion:no-preference){
+   main.play:not(.calm)>.board:not([data-dragging]){top:0;transition:top .42s cubic-bezier(.2,.8,.24,1)}
+   main.play:not(.calm)>.board[data-lifting]:not([data-dragging]){top:var(--lift);transition:none}
+  }
   main.play .board:has(+.reactionTray){padding-bottom:10px}
   main.play>.reactionTray{
    position:sticky;inset-inline:auto;flex:none;margin:auto 0 calc(10px + var(--safe-bottom));

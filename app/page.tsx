@@ -627,8 +627,8 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   !modal&&!blocked&&!busy&&!speedPending&&!mirror&&!outdated
  useLayoutEffect(()=>{
   if(canPull&&screen.current&&puppy.current)
-   return bindBoardPull(screen.current,puppy.current,()=>pullRefresh.current?.())
- },[canPull,roomCode,r?.match])
+   return bindBoardPull(screen.current,puppy.current,()=>pullRefresh.current?.(),()=>audio.effect('tap'))
+ },[canPull,roomCode,r?.match,audio])
  const inLobby=useRef(false)
  useLayoutEffect(()=>{
   const main=screen.current
