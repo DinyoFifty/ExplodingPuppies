@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {globSync,readFileSync} from 'node:fs'
 import {cards,label,counts,packList} from '../game/model.ts'
 import {inks,cardPrint,faceArt,backArt,explosions,explosionEdition,printGrid} from '../app/artwork.ts'
-import {clipPosition,holdDiscard,motionPath,parkedLimit,visiblePrints,whenPainted} from '../app/card-motion.ts'
+import {clipPosition,fitsCompact,holdDiscard,motionPath,parkedLimit,visiblePrints,whenPainted} from '../app/card-motion.ts'
 import {extendedClip,loopStarts} from '../app/clip-loop.ts'
 test('All 52 game keys resolve to a reviewed print, color and readable name',()=>{
  const hashes=new Set()
@@ -98,6 +98,27 @@ test('Card motion follows the visible print, including aliases and both blind po
   hashes.add(createHash('sha256').update(bytes).digest('hex'))
  }
  assert.equal(hashes.size,54)
+})
+
+test('Compact prints never upscale at selection and preserve every source frame and loop point',async()=>{
+ assert(fitsCompact(80,112,3))
+ assert(fitsCompact(119,167,2))
+ for(const [w,h] of [[84,112],[80,117],[0,0]])assert(!fitsCompact(w,h,3))
+ const originals=globSync('app/motion/*.mp4')
+ assert.equal(globSync('app/compact/*.mp4').length,originals.length)
+ for(const file of originals){
+  const full=readFileSync(file),small=readFileSync(file.replace('/motion/','/compact/'))
+  assert(small.length<full.length&&!small.subarray(0,small.indexOf('mdat')).includes('soun'),file)
+  const codec=small.indexOf('avc1',small.indexOf('stsd'))
+  assert.equal(small.readUInt16BE(codec+28),250,file)
+  assert.equal(small.readUInt16BE(codec+30),350,file)
+  const field=(buf,box,offset)=>buf.readUInt32BE(buf.indexOf(box)+offset)
+  assert.equal(field(small,'mdhd',16),30*field(small,'stts',16),file)
+  assert.equal(field(small,'stsz',12),field(full,'stsz',12),file)
+  const mark=loopStarts[file.replace('app/motion/','cards/').replace('.mp4','.webp')]??0
+  const source=new Blob([small])
+  assert.notEqual(await extendedClip(source,mark),source,file)
+ }
 })
 
 test('Every loop repeats its timeline without copying the video payload',async()=>{
@@ -264,6 +285,16 @@ test('Scroll and open prompts keep every intersecting card active, including dup
  const after=visiblePrints(all)
  assert.equal(after.size,active.length)
  assert(!after.has(hand[0])&&after.has(hidden)&&active.slice(1).every(p=>after.has(p)))
+})
+
+test('Only cards entirely behind opaque paper park, including during prompt and hand overlap',()=>{
+ const row=(left,top,right,bottom)=>({visible:true,node:{isConnected:true,getBoundingClientRect:()=>({left,top,right,bottom})}})
+ const covered=row(45,125,130,245),prompt=row(45,125,130,245)
+ const edge=row(45,99,130,220),corner=row(12,101,80,196)
+ const paper={contains:node=>node===prompt.node,getBoundingClientRect:()=>({left:10,top:100,right:350,bottom:520})}
+ const cards=[covered,prompt,edge,corner]
+ assert.deepEqual([...visiblePrints(cards,paper)],[prompt,edge,corner])
+ assert.deepEqual([...visiblePrints(cards)],cards)
 })
 
 test('Preview crops cover every public print exactly once, including the shared blind back',()=>{

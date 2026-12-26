@@ -32,6 +32,8 @@ if((process.env.VITE_BACKEND_URL||!home.includes('Multiplayer is offline'))&&!ho
  throw Error('The configured client must be able to open the table')
 const board=readFileSync('out/'+table,'utf8')
 const clips=globSync('assets/*.mp4',{cwd:'out'})
+const compact=globSync('assets/compact/*.mp4',{cwd:'out'})
+if(compact.length!==54)throw Error('Missing compact card animations')
 const motion=scripts.find(file=>file.startsWith('assets/card-motion-'))
 if(!motion||head.includes(motion)||clips.length!==54)
  throw Error('Card animation assets must be separate from Home')
@@ -39,7 +41,7 @@ const manifest=readFileSync('out/'+motion,'utf8')
 const openings=scripts.find(file=>file.startsWith('assets/motion-starts-'))
 if(!openings||!manifest.includes(openings.split('/')[1])||head.includes(openings)||home.includes(openings.split('/')[1]))
  throw Error('Only card motion should load the animated openings')
-for(const file of clips){
+for(const file of [...clips,...compact]){
  // Relative builds resolve each URL from the JS chunk that imports it.
  const clip=posix.relative(posix.dirname(motion),file)
  if(!manifest.includes(clip)||head.includes(clip)||home.includes(clip)||board.includes(clip))

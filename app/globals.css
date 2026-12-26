@@ -135,7 +135,7 @@ input::placeholder{color:#53616a;opacity:1;font-weight:750}select,.manual{width:
 .start:disabled[data-saving-setup]{opacity:1}
 [data-ripple]{position:relative;isolation:isolate;overflow:hidden;transition:transform .32s var(--spring)}
 [data-ripple]>i{pointer-events:none;position:absolute;z-index:-1;left:-1px;top:-1px;width:2px;height:2px;border-radius:50%;background:radial-gradient(closest-side,#fff7 60%,white 91%,#fff0);opacity:0}
-.start[data-ready]{animation:readyGlow 2s ease-in-out infinite}
+.start[data-ready]{animation:readyGlow 2s ease-in-out both}
 .lobbyScroll[data-scrolling] .start[data-ready],
 main.lobby:has(dialog[open]) .start[data-ready]{animation-play-state:paused}
 @keyframes readyGlow{
@@ -348,6 +348,10 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
   animation:extraSpark 1.75s ease-in-out infinite
  }
  .cardArt[data-extra-shine]::after{left:80%;top:35.5%;animation-delay:-.8s}
+ .lobbyScroll .cardArt[data-extra-shine]::before,.lobbyScroll .cardArt[data-extra-shine]::after{
+  animation-iteration-count:1;animation-fill-mode:both
+ }
+ .lobbyScroll .cardArt[data-extra-shine]::after{animation-delay:.25s}
  /* Clip the moving layer directly. WebKit can lose the outer card's
     overflow clip inside a scrolling picker. */
  main:not(.stillCards) .back[data-back=deck] .backArt:not(.artFallback){
@@ -1453,12 +1457,10 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
   background:var(--table-dots) var(--panel-glass);-webkit-backdrop-filter:var(--panel-blur);backdrop-filter:var(--panel-blur)
  }
 }
-/* Re-blurring the entire animated table on each frame can starve the
-   decision card on laptops. Keep the existing tinted backdrop instead. */
-@media(min-width:736px) and (min-height:501px){
- main.play:not(.stillCards) dialog.shade:has(.decision){
-  background:var(--shade-fallback);-webkit-backdrop-filter:none;backdrop-filter:none
- }
+/* Avoid re-blurring the entire animated table on each video frame. */
+main.play:not(.stillCards) dialog.shade,
+main.play:not(.stillCards) dialog.shade:has(.decision){
+ background:var(--shade-fallback);-webkit-backdrop-filter:none;backdrop-filter:none
 }
 dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:var(--decision-surface)}
 .reactionTray .turnStrip{margin-bottom:6px;line-height:1.15;padding:7px}
@@ -1659,6 +1661,7 @@ main:has(.toast) .reveals{top:calc(68px + var(--hud-height,var(--safe-top)))}
    animation:sweep 2s linear infinite
   }
   main:not(.calm) :is(.respond,.finish) .shimmer{--shine:#a33713}
+  main:not(.calm) .lobbyScroll .waiting .shimmer{animation-iteration-count:1;animation-fill-mode:both}
  }
 }
 @keyframes sweep{from{background-position:100% 0}75%,to{background-position:0 0}}

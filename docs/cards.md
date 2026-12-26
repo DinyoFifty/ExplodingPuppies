@@ -108,12 +108,17 @@ The player's own visible hand, authorized future prompts, public face-up draw ca
 
 The 53 face animations and the shared duel back in `app/motion/` use silent
 H.264 at 320 × 448 and 30 fps with metadata before the video data.
+Run `node scripts/compact-motion.mjs` with FFmpeg and ffprobe after changing
+a movie. This updates the 250 × 350 versions in `app/compact/` at the same
+frame rate. A new player uses one of these only when both dimensions fit
+at the current pixel density. Resizing and dragging keep the same player.
+The full-size movie remains available if the smaller file fails to load.
 The regular back uses a diagonal CSS reflection. The setup-only Extra
 Puppies cover animates the two stars beside the mask.
 
 `app/card-motion.ts` selects a scene from the print that the viewer can see.
 Every visible card can play, including partially visible cards during
-scrolling, cards behind prompts, the prompt itself, badges, lobby switches
+scrolling, cards visible around prompts, the prompt itself, badges, lobby switches
 and history rows. Dragging lifts the original face without cloning the
 video. Scrolling a ready card out of view pauses it on its sharp frame.
 Returning to that card resumes the same video without a small preview or
@@ -121,6 +126,9 @@ a new download. At most 16 paused players stay mounted, and only while
 the total stays within 24. Visible cards always play, even above 24.
 Older cards keep their place in the clip. Removing a card releases its
 player, and hiding the tab or disabling motion releases every player.
+Fully covered prints behind opaque paper dialogs pause the same way as
+offscreen prints. Translucent decisions and reaction trays do not hide them.
+The lobby glow, setup stars and waiting text rest together between passes.
 
 Chromium can pace the entire page at 30 Hz when several videos are visible.
 During concurrent playback, a canvas presents each new decoded frame at

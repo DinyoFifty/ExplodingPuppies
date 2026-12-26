@@ -2,6 +2,11 @@ import {extendedClip,loopStarts,passes} from './clip-loop.ts'
 
 // Imported only for eligible prints. Vite emits URLs here, not in Home or the table.
 const films=import.meta.env?import.meta.glob<string>('./motion/*.mp4',{eager:true,import:'default',query:'?url'}):{}
+const compact=import.meta.env?import.meta.glob<string>('./compact/*.mp4',{eager:true,import:'default',query:'?url'}):{}
+
+export function fitsCompact(width:number,height:number,ratio:number){
+ return width>0&&height>0&&width*ratio<=250&&height*ratio<=350
+}
 
 export function motionPath(print:string){
  // Resolve from visible artwork only. Both blind duel positions use duel.mp4.
@@ -9,7 +14,7 @@ export function motionPath(print:string){
  return match?'./motion/'+(match[1]||match[2])+'.mp4':undefined
 }
 
-type Print={node:HTMLElement;url:string;file:string;visible:boolean;urgent:boolean;list?:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number;settled?:boolean;resumeAt?:number}
+type Print={node:HTMLElement;url:string;small?:string;file:string;visible:boolean;urgent:boolean;list?:boolean;failed?:boolean;lead?:HTMLImageElement;began?:number;settled?:boolean;resumeAt?:number}
 type Player={dispose:()=>void;pause:()=>boolean;resume:()=>void}
 const prints=new Map<HTMLElement,Print>(),players=new Map<Print,Player>()
 // Keep scroll work proportional to the visible hand, even with a long history.
@@ -118,12 +123,54 @@ function schedule(){
 
 // IntersectionObserver accounts for clipping by the hand and modal scrollers.
 // Scrolling never restarts a clip that is still on screen.
-export function visiblePrints(entries:Iterable<Print>){
+export function visiblePrints(entries:Iterable<Print>,panel?:HTMLElement){
  const active=new Set<Print>()
+ const cover=panel?.getBoundingClientRect()
  for(const p of entries){
-  if(p.visible&&!p.failed&&p.node.isConnected)active.add(p)
+  if(!p.visible||p.failed||!p.node.isConnected)continue
+  if(panel&&cover&&!panel.contains(p.node)){
+   // Stay inside the opaque paper, including its rounded corners.
+   const r=p.node.getBoundingClientRect()
+   const x=Math.min(r.left-cover.left,cover.right-r.right)
+   const y=Math.min(r.top-cover.top,cover.bottom-r.bottom)
+   if(x>=1&&y>=1&&(x>=24||y>=24))continue
+  }
+  active.add(p)
  }
  return active
+}
+
+let paper:HTMLElement|undefined
+let sheetSize:ResizeObserver|undefined
+let sheets:MutationObserver|undefined
+function setPaper(next?:HTMLElement){
+ if(paper===next)return
+ sheetSize?.disconnect()
+ paper?.removeEventListener('animationend',settledSheet)
+ window.removeEventListener('resize',schedule)
+ document.removeEventListener('scroll',boardScroll,true)
+ paper=next
+ if(next){
+  sheetSize??=new ResizeObserver(schedule)
+  sheetSize.observe(next)
+  const board=next.closest('main')?.querySelector('.board')
+  if(board)sheetSize.observe(board)
+  next.addEventListener('animationend',settledSheet)
+  window.addEventListener('resize',schedule)
+  document.addEventListener('scroll',boardScroll,true)
+ }
+ schedule()
+}
+function settledSheet(event:AnimationEvent){
+ if(event.target===paper)schedule()
+}
+function boardScroll(event:Event){
+ if(event.target instanceof Node&&!paper?.contains(event.target))schedule()
+}
+function checkSheet(){
+ // Translucent decision sheets and reaction trays still show the table.
+ const panel=document.querySelector<HTMLElement>('dialog.shade[open]:not([data-table-sheet]) > .modal.paper')
+ setPaper(panel&&!panel.querySelector('.decision')?panel:undefined)
 }
 // Keep at most one recently scrolled hand, with room for the visible
 // table. A large hand or history always gets every visible player.
@@ -139,7 +186,7 @@ export function clipPosition(time:number,duration:number,entrance:number,copies:
 function update(){
  frame=undefined
  if(blocked())return stop()
- const active=visiblePrints(inView)
+ const active=visiblePrints(inView,paper)
  if(!starts.size&&active.size)warmStarts()
  for(const [p,player] of players){
   if(active.has(p)){
@@ -426,7 +473,9 @@ function start(p:Print){
  }
  // Fetch immediately, but a quick peek can use the opening alone without
  // creating a decoder. Network time counts towards that grace period.
- void clip(p.url,p.urgent,entrance).then(media=>{
+ const load=()=>clip(p.url,p.urgent,entrance)
+ const request=p.small?clip(p.small,p.urgent,entrance).catch(load):load()
+ void request.then(media=>{
   if(signal.aborted)return
   const wait=p.lead&&p.began!==undefined&&p.node.closest('.readingCard')
    ?320-(performance.now()-p.began):0
@@ -472,6 +521,10 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
    for(const entry of entries){
     const p=prints.get(entry.target as HTMLElement)
     if(!p)continue
+    // Choose once on decoder start. Never swap a playing video on resize or drag.
+    const {width,height}=entry.boundingClientRect
+    const path=fitsCompact(width,height,devicePixelRatio)&&motionPath(p.file)
+    p.small=path?compact[path.replace('./motion/','./compact/')]:undefined
     const visible=entry.isIntersecting&&entry.intersectionRatio>0
     if(p.visible===visible)continue
     p.visible=visible
@@ -500,6 +553,9 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
     update()
    }
   },{threshold:.001})
+  sheets=new MutationObserver(checkSheet)
+  sheets.observe(document.body,{subtree:true,attributes:true,attributeFilter:['open']})
+  checkSheet()
   reduced.addEventListener('change',schedule)
   document.addEventListener('visibilitychange',schedule)
   window.addEventListener('pagehide',stop)
@@ -520,6 +576,8 @@ export function watchPrint(node:HTMLElement,file:string,slot?:DiscardSlot){
   inView.delete(p)
   prints.delete(p.node)
   if(prints.size)return schedule()
+  sheets?.disconnect()
+  setPaper()
   stop()
   autoplayBlocked=false
   clips.clear()

@@ -30,7 +30,10 @@ export default defineConfig(({mode})=>{
  const sheetFile='assets/prints-'+key+'.webp'
  return {
   // Load one content-hashed stylesheet in the head before React mounts.
-  base,build:{outDir:'out',emptyOutDir:true,cssCodeSplit:false},
+  base,build:{outDir:'out',emptyOutDir:true,cssCodeSplit:false,
+   rollupOptions:{output:{assetFileNames:asset=>asset.originalFileNames.some(path=>path.startsWith('app/compact/'))
+    ?'assets/compact/[name]-[hash][extname]':'assets/[name]-[hash][extname]'}},
+  },
   define:{
    __EP_PRINT_SHEET__:JSON.stringify(sheetFile),
    __EP_ART__:JSON.stringify(art.digest('hex').slice(0,16)),

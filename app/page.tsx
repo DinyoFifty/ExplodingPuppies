@@ -655,8 +655,28 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    else window.clearTimeout(idle)
    idle=window.setTimeout(resume,150)
   }
+  // Replay the lobby accents together after a real idle interval. A long
+  // CSS loop with stationary keyframes still wakes the compositor.
+  let rest:number|undefined
+  const accent=(name:string)=>name==='readyGlow'||name==='extraSpark'||name==='sweep'
+  const replay=()=>{
+   window.clearTimeout(rest)
+   rest=undefined
+   if(document.hidden)return
+   for(const a of scroller.getAnimations({subtree:true})){
+    if(a instanceof CSSAnimation&&accent(a.animationName)&&a.playState==='finished'&&a.effect?.getTiming().duration)a.play()
+   }
+  }
+  const ended=(event:AnimationEvent)=>{
+   if(rest===undefined&&event.elapsedTime>0&&accent(event.animationName))rest=window.setTimeout(replay,4000)
+  }
+  scroller.addEventListener('animationend',ended)
+  document.addEventListener('visibilitychange',replay)
   scroller.addEventListener('scroll',scroll,{passive:true})
   return ()=>{
+   window.clearTimeout(rest)
+   scroller.removeEventListener('animationend',ended)
+   document.removeEventListener('visibilitychange',replay)
    scroller.removeEventListener('scroll',scroll)
    window.clearTimeout(idle)
    resume()
