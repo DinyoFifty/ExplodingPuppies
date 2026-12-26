@@ -982,8 +982,22 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main.home .landing[data-focusing] .inbox input{opacity:0}
   /* Keep Home's fixed shell independent of Safari's changing toolbar.
      Follow keyboard pan without moving any dialog in the same main. */
-  .scene+main.home[data-name-keyboard]{
-   height:calc(100svh - 2 * var(--home-edge));max-height:none
+  .scene+main.home[data-name-keyboard]:has(>.landing[data-editing]){
+   bottom:auto;height:calc(var(--name-height,100svh) - 2 * var(--home-edge));max-height:none
+  }
+  main.home[data-name-keyboard] .inbox:has(.namePreview){position:relative}
+  main.home[data-name-keyboard] #name:has(+.namePreview){opacity:0;transform:scale(0)}
+  .landing .namePreview{
+   position:absolute;inset-inline:12px 60px;overflow:hidden;white-space:nowrap;
+   font-size:max(16px,1.06rem);font-weight:850;pointer-events:none
+  }
+  #name:placeholder-shown+.namePreview{color:#53616a;font-weight:750}
+  @media(max-width:735px){
+   main.home .landing .hero{transform-origin:50% 0}
+   main.home[data-name-keyboard] .landing[data-editing]:not([data-join]) .hero{
+    display:flex;position:absolute;top:4px;height:var(--mark-height,0px);
+    opacity:0;transform:scale(0);pointer-events:none
+   }
   }
   main.home[data-name-keyboard]>.nav{
    margin-top:max(var(--safe-top),var(--name-safe,0px))
@@ -992,7 +1006,7 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    translate:0 var(--name-pan,0px)
   }
   main.home[data-name-keyboard] .landing[data-editing]{
-   flex:none;height:var(--entry-space,100%);max-height:none
+   flex:none;height:calc(var(--entry-space,100%) - var(--home-edge));max-height:none
   }
   /* Keep the field measurable between blur and the reverse animation,
      even when the short landscape layout normally hides inactive fields. */
