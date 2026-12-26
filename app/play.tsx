@@ -869,11 +869,14 @@ function BotSpeed({r,send,busy,speedPending,readRoom}:Props&SpeedProps){
  const [queue]=useState(()=>speedQueue(display))
  const tier=draft??r.botTier??0,index=speedIndex(tier)
  const name=botPaces[tier].name,control=canChangeSpeed(r,r.me)
- const locked=busy||!control||!!speedPending&&draft===undefined
+ const arranging=useContext(Pending)?.action==='arrange'
+ const unavailable=!control||!!speedPending&&draft===undefined
+ const locked=busy||unavailable
  useLayoutEffect(()=>queue.cancel,[queue,r.code,r.match,r.me,r.host,r.leaseEpoch,control])
  function button(change:'+'|'-',label:string){
   const atLimit=stepSpeed(tier,change)===tier
   return <button type="button" aria-label={label+' bot speed'} disabled={locked}
+   data-order-lock={arranging&&!unavailable&&!atLimit||undefined}
    aria-disabled={atLimit||locked} onClick={atLimit?undefined:()=>{
     void queue.change(change,r,readRoom,send)
    }}><span aria-hidden="true">{change==='-'?'−':'+'}</span></button>
@@ -1105,7 +1108,10 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
  const me=r.players.find(p=>p.id===r.me)!,active=r.players.find(p=>p.id===r.active)!
  const team=teamOf(r,me.id),current=teamOf(r,r.active)
  const mine=r.active===r.me
- const drawReady=mine&&!me.dead&&!r.waiting&&!r.prompt&&!r.pending&&!busy&&!sel.length&&!covered
+ // A hand-order save still serializes actions, but doesn't change whose turn it is.
+ const canDraw=mine&&!me.dead&&!r.waiting&&!r.prompt&&!r.pending&&!sel.length&&!covered
+ const drawReady=canDraw&&!busy
+ const orderLock=canDraw&&sending?.action==='arrange'
  const draw=()=>{if(drawReady)void send({action:'draw'})}
  const own=mine&&!r.waiting&&!r.prompt
  const queuedCard=r.hand.find(c=>c.id&&c.id===r.queuedShuffle)
@@ -1153,7 +1159,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
   <div className="felt">
     <div className="piles">
     <div className="stack">
-    <ActionButton action="draw" data-depth={pileDepth(r.pile)} data-spot="pile" disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,zombieFaces(r))+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></ActionButton>
+    <ActionButton action="draw" data-depth={pileDepth(r.pile)} data-spot="pile" disabled={!drawReady} onClick={draw} className={'pile topdeck '+(drawReady||orderLock?'ready':'')} aria-label={visibleTop(r)?spokenCard(visibleTop(r)!,zombieFaces(r))+'. Draw from pile':'Draw from pile'}><DrawFace r={r}/></ActionButton>
     <div className="pilecount"><span>Draw pile</span><b>{pileCount}</b></div>
     </div>
     <div className="stack">
@@ -1163,7 +1169,7 @@ const Table=memo(function Table({r,send,show,busy,away,teamSession=0,sorted,tips
     </div>
     <aside className="tableactions">
     {r.meter&&!me.cursed&&<button className="risk" onClick={()=>setTip(true)}><span><TriangleAlert size={18}/> Draw risk</span><b>{r.risk}</b><i><em style={{transform:'scaleX('+(parseFloat(r.risk.split('–').at(-1)!)||0)/100+')'}}/></i></button>}
-    {sel.length?<button className="big draw plain" disabled={submitting} onClick={()=>select([])}><X/>Clear selection</button>:!me.dead&&<ActionButton action="draw" pendingLabel="Drawing…" className={'big draw '+(own?'gold':'plain')} disabled={!drawReady} onClick={draw}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</ActionButton>}
+    {sel.length?<button className="big draw plain" disabled={submitting} onClick={()=>select([])}><X/>Clear selection</button>:!me.dead&&<ActionButton action="draw" pendingLabel="Drawing…" data-order-lock={orderLock||undefined} className={'big draw '+(own?'gold':'plain')} disabled={!drawReady} onClick={draw}><ArrowDownToLine/>{own?claim?'Draw & give':'Draw & end turn':'Draw card'}</ActionButton>}
     {r.packs.includes('good')&&<div className="god"><Crown size={17}/> {r.godFree?'God Dog on mat':'God Dog in play'}</div>}
     </aside>
   </div>
