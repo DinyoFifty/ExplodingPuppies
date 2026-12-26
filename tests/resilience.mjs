@@ -173,15 +173,18 @@ test('iPhone Home tracks pan once, animates both boxes and keeps the header pinn
   return Object.assign(new EventTarget(),{attrs,styles,setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k),
    hasAttribute:k=>attrs.has(k),style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)}})
  }
- const home=Object.assign(element(),{offsetTop:8}),panel=element(),moves=[]
+ const home=Object.assign(element(),{offsetTop:8,isConnected:true,querySelector:()=>null}),panel=element(),moves=[]
+ const scrolls=[]
+ window.scrollY=80
+ window.scrollTo=options=>{window.scrollY=options.top;scrolls.push(options)}
  const editing=()=>panel.hasAttribute('data-editing')
  function animate(keys){
   const move={keys,cancel(){this.canceled=true}}
   moves.push(move)
   return move
  }
- const box={animate,offsetTop:150,getBoundingClientRect:()=>({left:30,top:editing()?270:510,width:330,height:46})}
- const form={animate,querySelector:s=>s==='#name'?{parentElement:box}:null,
+ const box={animate,classList:{contains:()=>false},offsetTop:150,getBoundingClientRect:()=>({left:30,top:editing()?270:510,width:330,height:46})}
+ const form={animate,querySelectorAll:()=>[],querySelector:s=>s==='#name'?{parentElement:box}:null,
   getBoundingClientRect:()=>({left:14,top:editing()?120:290,width:365,height:editing()?260:400})}
  Object.assign(panel,{offsetTop:110,closest:s=>s==='main.home'?home:null,
   querySelector:s=>s==='.entry'?form:s==='input:focus'&&focused?box:null})
@@ -196,6 +199,7 @@ test('iPhone Home tracks pan once, animates both boxes and keeps the header pinn
  viewport.offsetTop=42
  viewport.dispatchEvent(new Event('resize'))
  assert.equal(home.styles.get('--name-pan'),'42px')
+ assert.equal(home.styles.get('--name-height'),'398px')
  assert.equal(panel.styles.get('--entry-space'),'280px')
  viewport.offsetTop=17
  viewport.dispatchEvent(new Event('scroll'))
@@ -211,6 +215,28 @@ test('iPhone Home tracks pan once, animates both boxes and keeps the header pinn
  viewport.height=740
  viewport.dispatchEvent(new Event('resize'))
  assert.equal(home.attrs.size+home.styles.size+panel.styles.size,0)
+ // A second tap after typing can leave Safari scrolled to the bottom of
+ // the artwork with a non-zero viewport inset even after the keyboard closes.
+ const hero={animate,querySelector:()=>({offsetHeight:160})}
+ const query=panel.querySelector
+ panel.querySelector=s=>s==='.hero'?hero:query(s)
+ focused=true
+ panel.dispatchEvent(new Event('focusin'))
+ assert.equal(panel.styles.get('--mark-height'),'160px')
+ assert.equal(moves.at(-1).keys[1].transform,'scale(0)')
+ viewport.height=398
+ viewport.dispatchEvent(new Event('resize'))
+ window.scrollY=260
+ focused=false
+ panel.dispatchEvent(new Event('focusout'))
+ frame()
+ assert.equal(moves.at(-1).keys[1].transform,'scale(1)')
+ viewport.height=716
+ viewport.offsetTop=24
+ viewport.dispatchEvent(new Event('resize'))
+ viewport.dispatchEvent(new Event('scroll'))
+ assert.equal(home.attrs.size+home.styles.size+panel.styles.size,0)
+ assert.deepEqual(scrolls,[{top:80,behavior:'instant'}])
  stop()
  assert(moves.every(m=>m.canceled))
 })
