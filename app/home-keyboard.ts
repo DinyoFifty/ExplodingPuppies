@@ -51,8 +51,18 @@ export function bindHomeKeyboard(panel:HTMLElement){
   shrunk=false
   layout(false,animate)
  }
+ // Touch laptops also report a coarse pointer. Pre-size only on phone
+ // layouts. Larger screens can wait for a real keyboard inset.
+ function compact(){
+  const large=window.innerWidth>735&&(window.innerHeight>500||window.innerWidth>960)
+  return touch.matches&&(!large||!!viewport&&viewport.scale===1&&viewport.height<window.innerHeight-80)
+ }
  function resize(){
-  if(!resting||document.hidden||viewport&&viewport.scale!==1)return
+  if(document.hidden||viewport&&viewport.scale!==1)return
+  if(!resting){
+   if(viewport&&viewport.height<window.innerHeight-80)focus()
+   return
+  }
   const visible=Math.min(window.innerHeight,viewport?.height??window.innerHeight)
   if(visible<=0)return
   if(width!==window.innerWidth){
@@ -75,12 +85,12 @@ export function bindHomeKeyboard(panel:HTMLElement){
   layout(true)
  }
  function focus(){
-  if(touch.matches&&panel.querySelector('input:focus'))begin()
+  if(compact()&&panel.querySelector('input:focus'))begin()
  }
  // Prepare the compact layout before Safari chooses the keyboard's scroll
  // target. Keep native selection and never activate a canceled gesture.
  panel.addEventListener('mousedown',e=>{
-  if(resting||!touch.matches||e.button!==0||!(e.target instanceof HTMLInputElement))return
+  if(resting||!compact()||e.button!==0||!(e.target instanceof HTMLInputElement))return
   panel.setAttribute('data-focusing','')
   try{
    begin()

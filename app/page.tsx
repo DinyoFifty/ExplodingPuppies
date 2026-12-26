@@ -652,7 +652,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
    resume()
    release?.()
   }
- },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated])
+ },[roomCode,r?.phase,r?.match,r?.pausedAt,r?.spectator,mirror,outdated,table])
  useEffect(()=>{
    if(!hasHome)return
    const cache=rooms.current!

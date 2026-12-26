@@ -1028,11 +1028,12 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
   main.lobby .roster :is(.tag,.roomCode){scroll-margin-block-start:3rem}
   main.lobby .playerlist{max-height:calc(4 * 46px)}
   /* Let cards pass behind Safari's controls. Matching padding keeps the same scroll range. */
-  :root{--hand-clearance:var(--safe-bottom)}
+  :root{--hand-clearance:max(12px,var(--safe-bottom))}
   html:has(main.play .hand){--menu-top:0px;scroll-padding-bottom:0}
   body:has(main.play .hand){position:relative;min-height:calc(100lvh + var(--toolbar))}
   main.play:has(.hand){
-   position:static;height:calc(100dvh + var(--toolbar));padding-block:0 var(--toolbar);
+   position:static;min-height:0;height:calc(min(100dvh,var(--board-viewport,100dvh)) + var(--toolbar));
+   padding-block:0 var(--toolbar);
    overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
@@ -1385,6 +1386,13 @@ main.home .landing .entry:has(.savedGames details[open]){overflow:clip}
  dialog.shade{background:var(--shade-glass);-webkit-backdrop-filter:var(--shade-blur);backdrop-filter:var(--shade-blur)}
  .reactionTray,dialog.shade[data-table-sheet] .modal{
   background:var(--table-dots) var(--panel-glass);-webkit-backdrop-filter:var(--panel-blur);backdrop-filter:var(--panel-blur)
+ }
+}
+/* Re-blurring the entire animated table on each frame can starve the
+   decision card on laptops. Keep the existing tinted backdrop instead. */
+@media(min-width:736px) and (min-height:501px){
+ main.play:not(.stillCards) dialog.shade:has(.decision){
+  background:var(--shade-fallback);-webkit-backdrop-filter:none;backdrop-filter:none
  }
 }
 dialog.shade:not([data-table-sheet]) .modal:has(.decision){background-color:var(--decision-surface)}

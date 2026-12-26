@@ -144,6 +144,15 @@ export function preserveRoomScroll(el:HTMLElement){
  if(getComputedStyle(el).overflowY!=='auto')return
  const listeners=new AbortController()
  const options={passive:true,signal:listeners.signal}
+ // Safari can keep 100dvh at its expanded value while its bars cover the
+ // last row. Cap only the inner board, leaving the outer artwork extended.
+ const viewport=window.visualViewport
+ const board=viewport&&el.matches('main.play:has(.hand)')
+ function fitBoard(){
+  if(board&&viewport.scale===1&&viewport.height>0)
+   el.style.setProperty('--board-viewport',Math.floor(viewport.height)+'px')
+ }
+ fitBoard()
  let width=el.clientWidth,height=el.clientHeight,top=el.scrollTop
  let until=0,clamped:number|undefined
 
@@ -174,6 +183,7 @@ export function preserveRoomScroll(el:HTMLElement){
   top=Math.max(0,y)
  }
  function transition(){
+  fitBoard()
   until=performance.now()+settleMs
   check()
  }
@@ -191,6 +201,7 @@ export function preserveRoomScroll(el:HTMLElement){
  return ()=>{
   listeners.abort()
   observer.disconnect()
+  if(board)el.style.removeProperty('--board-viewport')
  }
 }
 

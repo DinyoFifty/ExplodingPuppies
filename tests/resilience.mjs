@@ -1810,3 +1810,61 @@ test('Curse hides marked faces and card IDs only from their owner. Spectators ca
  }
  for(const v of [blind,watch,show(1)])for(const c of p.hand)assert(!JSON.stringify(v).includes(c.id))
 })
+
+test('A touch laptop keeps the Home logo and form until a software keyboard actually takes space',()=>{
+ env()
+ const viewport=Object.assign(new EventTarget(),{height:900,scale:1})
+ Object.assign(window,{innerWidth:1440,innerHeight:900,visualViewport:viewport,
+  matchMedia:q=>({matches:q.includes('coarse')}),cancelAnimationFrame(){}})
+ const attrs=new Set()
+ const panel=Object.assign(new EventTarget(),{offsetTop:60,
+  style:{setProperty(){},removeProperty(){}},querySelector:q=>q==='input:focus'?{}:null,
+  setAttribute:key=>attrs.add(key),removeAttribute:key=>attrs.delete(key)})
+ const stop=bindHomeKeyboard(panel)
+ panel.dispatchEvent(new Event('focusin'))
+ panel.dispatchEvent(new Event('click'))
+ assert.equal(attrs.has('data-editing'),false)
+ viewport.height=540
+ viewport.dispatchEvent(new Event('resize'))
+ assert(attrs.has('data-editing'))
+ viewport.height=900
+ viewport.dispatchEvent(new Event('resize'))
+ assert.equal(attrs.has('data-editing'),false)
+ stop()
+})
+
+test('Safari hand follows the visible height through toolbar changes and rotation without resizing on zoom',t=>{
+ env()
+ const viewport=Object.assign(new EventTarget(),{height:848.5,scale:1})
+ window.visualViewport=viewport
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ globalThis.ResizeObserver=class{observe(){} disconnect(){}}
+ t.after(()=>{delete globalThis.getComputedStyle;delete globalThis.ResizeObserver})
+ const styles=new Map()
+ const board=Object.assign(new EventTarget(),{clientWidth:440,clientHeight:1136,scrollHeight:1136,scrollTop:0,
+  matches:selector=>selector==='main.play:has(.hand)',
+  style:{setProperty:(key,v)=>styles.set(key,v),removeProperty:key=>styles.delete(key)}})
+ const stop=preserveRoomScroll(board)
+ const check=h=>assert.equal(styles.get('--board-viewport'),h+'px')
+ check(848)
+ for(const height of [956,372,848]){
+  viewport.height=height
+  viewport.dispatchEvent(new Event('resize'))
+  check(height)
+ }
+ viewport.scale=2
+ viewport.height=424
+ viewport.dispatchEvent(new Event('resize'))
+ check(848)
+ stop()
+ viewport.scale=1
+ viewport.dispatchEvent(new Event('resize'))
+ assert.equal(styles.size,0)
+})
+
+test('Large animated tables avoid full-screen backdrop blur during a decision',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const css=readFileSync('app/globals.css','utf8')
+ assert.match(css,/main\.play:not\(\.stillCards\) dialog\.shade:has\(\.decision\)\s*\{[^}]*backdrop-filter:none/)
+ assert.match(css,/main\.play:has\(\.hand\)\s*\{[^}]*min\(100dvh,var\(--board-viewport,100dvh\)\)/)
+})
