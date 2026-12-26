@@ -41,14 +41,22 @@ function presentName(field:HTMLInputElement){
 
 function mix(from:number,to:number,t:number){return from+(to-from)*t}
 
-// Ease out of the sideways move and into the vertical one. Run the
-// same path backwards to make room before the buttons widen again.
+function ease(start:number,end:number,t:number){
+ const x=Math.max(0,Math.min(1,(t-start)/(end-start)))
+ return x*x*(3-2*x)
+}
+
+// Stretch, compress just past the compact width, then spring back. Only
+// close the vertical gap once the inner edges have cleared each other.
 function roomProgress(t:number,opening:boolean){
- const progress=opening?t:1-t
- const turn=.625
- const x=Math.min(1,progress/turn),y=Math.max(0,(progress-turn)/(1-turn))
- const across=x*(1+x-x*x),together=y*y*(2-y)
- return opening?{across,together}:{across:1-across,together:1-together}
+ const p=opening?t:1-t
+ const stretch=ease(0,.125,p)-ease(.125,.32,p)
+ const squeeze=ease(.47,.68,p)-ease(.68,.86,p)
+ const rebound=ease(.72,.86,p)-ease(.86,1,p)
+ const across=ease(.125,.625,p)-.045*stretch+.085*squeeze-.015*rebound
+ const together=ease(.55,.94,p)
+ const lift=1-.045*stretch+.07*squeeze-.025*rebound
+ return {across:opening?across:1-across,together:opening?together:1-together,lift}
 }
 
 // Capture the painted positions before canceling an interrupted move.
@@ -81,10 +89,10 @@ function nameMotion(form:HTMLElement,box:HTMLElement){
   // Create. Sample the inverse scales once, without per-frame layout reads.
   const frames=Array.from({length:17},(_,i)=>{
    const t=i/16
-   const {across,together}=split?roomProgress(t,opening):{across:t,together:t}
+   const {across,together,lift}=split?roomProgress(t,opening):{across:t,together:t,lift:1}
    const extra=(together-t)*gapChange
    const sx=mix(start.width,end.width,t)/end.width,sy=(mix(start.height,end.height,t)+extra)/end.height
-   return {t,across,extra,sx,sy}
+   return {t,across,extra,lift,sx,sy}
   })
   function pose(x:number,y:number,w:number,h:number){
    return {transformOrigin:'0 0',transform:`translate3d(${x}px,${y}px,0) scale(${w},${h})`}
@@ -110,12 +118,18 @@ function nameMotion(form:HTMLElement,box:HTMLElement){
    const left=from.left-start.left+(centered?(from.width-width)/2:0)
    const caption=labels[i],a=before.labels[i],b=after.labels[i]
    const content:Keyframe[]=[]
-   const keys=frames.map(({t,across,extra,sx,sy})=>{
-    const u=action?across:t
-    const x=mix(left,to.left-end.left,u),y=mix(from.top-start.top,to.top-end.top,t)+(i===join?extra:0)
-    const w=mix(width,to.width,u)/to.width,h=mix(from.height,to.height,t)/to.height
-    // Counter the button stretch so the icon and caption stay proportional.
-    if(a&&b&&b.width&&b.height)content.push({transform:`scale(${mix(a.width/b.width,1,t)/w},${mix(a.height/b.height,1,t)/h})`})
+   const keys=frames.map(({t,across,extra,lift,sx,sy})=>{
+    const natural=mix(width,to.width,t),height=mix(from.height,to.height,t)
+    const size=action?mix(width,to.width,across):natural
+    // Anchor Create's left edge and Join's right edge to the moving paper.
+    const x=mix(left,to.left-end.left,t)+(i===join?natural-size:0)
+    const y=mix(from.top-start.top,to.top-end.top,t)+(i===join?extra:0)
+    const w=size/to.width,h=height*(action?lift:1)/to.height
+    // Counter the stretch and keep the caption inside even on narrow phones.
+    if(a&&b&&b.width&&b.height){
+     const fit=Math.min(1,(size-10)/mix(a.width,b.width,t))
+     content.push({transform:`scale(${mix(a.width/b.width,1,t)*fit/w},${mix(a.height/b.height,1,t)*fit/h})`})
+    }
     return pose(x/sx-(to.left-end.left),y/sy-(to.top-end.top),w/sx,h/sy)
    })
    animations.push(el.animate(keys,focusTiming))
@@ -151,6 +165,29 @@ export function bindHomeKeyboard(panel:HTMLElement){
  let logo:Animation|undefined
  let nameBox:HTMLElement|null=null
  let moves:Animation[]=[]
+ let firstPaint=0
+ function holdStart(group:Animation[]){
+  for(const animation of group){
+   animation.pause()
+   animation.currentTime=0
+  }
+ }
+ function startOnPaint(){
+  holdStart(moves)
+  if(logo)holdStart([logo])
+  // A long keyboard handoff between the first two frames shouldn't
+  // consume the spring. Then let the compositor run the rest normally.
+  firstPaint=window.requestAnimationFrame(start=>{
+   firstPaint=window.requestAnimationFrame(now=>{
+    firstPaint=0
+    const elapsed=Math.min(32,now-start)
+    for(const move of logo?[...moves,logo]:moves){
+     move.currentTime=elapsed
+     move.play()
+    }
+   })
+  })
+ }
  function unpin(){
   if(!pinned)return
   pinned=false
@@ -182,7 +219,9 @@ export function bindHomeKeyboard(panel:HTMLElement){
   const play=motion&&box&&form?nameMotion(form,box):null
   const hero=play&&window.innerWidth<=735?panel.querySelector<HTMLElement>('.hero'):null
   const mark=hero?.querySelector('h1')
-  const logoScale=hero&&logo?.playState==='running'?Number(window.getComputedStyle(hero).opacity):undefined
+  const logoScale=hero&&(firstPaint||logo?.playState==='running')?Number(window.getComputedStyle(hero).opacity):undefined
+  if(firstPaint)window.cancelAnimationFrame(firstPaint)
+  firstPaint=0
   logo?.cancel()
   logo=undefined
   restoreName?.()
@@ -224,6 +263,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
      {transform:editing?'scale(0)':'scale(1)',opacity:editing?0:1}
     ],focusTiming)
    }
+   if(field&&moves.length)startOnPaint()
   }else if(motion&&form)moves=[form.animate([{opacity:.55},{opacity:1}],{duration:130,easing:'ease-out'})]
   if(!animate)unpin()
   else if(!editing)pan()
@@ -277,6 +317,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
   if(play&&box?.offsetTop!==before){
    for(const move of moves)move.cancel()
    moves=play()
+   if(firstPaint)holdStart(moves)
   }
   lastSpace=space
  }

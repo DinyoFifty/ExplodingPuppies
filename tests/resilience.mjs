@@ -291,8 +291,16 @@ test('Pick your pup moves as one panel and separates the room buttons before the
   assert.equal(widths[0],opening?330:160)
   assert.equal(widths.at(-1),opening?160:330)
   assert(widths.some(w=>w>160&&w<330))
+  const folding=opening?widths:widths.slice().reverse()
+  const squeeze=folding.indexOf(Math.min(...folding))
+  assert(Math.max(...folding.slice(0,squeeze))>330,'small initial stretch')
+  assert(folding[squeeze]<155&&folding[squeeze]>140,'compress before settling')
+  assert(folding.slice(squeeze).some(w=>w>160),'spring back past the resting width')
   for(let i=0;i<widths.length;i++){
+   const x=el=>el.getBoundingClientRect().left+Number(el.keys[i].transform.match(/translate3d\(([^p]+)px/)[1])
    const y=el=>el.getBoundingClientRect().top+Number(el.keys[i].transform.match(/px,([^p]+)px/)[1])
+   assert.equal(x(create),30)
+   assert(Math.abs(x(join)+widths[i]-360)<.01)
    if(widths[i]>170)assert(y(join)>y(create))
   }
  }
