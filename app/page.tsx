@@ -980,7 +980,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  return <CardSet active={loaded&&needsArt} motion={loaded&&cardMotion} match={r?.match} viewer={r?.me} revive={r?.revive} futureArt={table?.futureArt}>
   {!r&&!resume&&<Scene home/>}
  <main key={r?'room':'home'} ref={screen} {...input}
-  data-sending={r?.phase==='play'&&!blocked&&(busy||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')}>
+  data-sending={r?.phase==='play'&&!blocked&&(busy&&pendingAction!=='arrange'||speedPending)||undefined} data-palette={r?.palette} className={(r?.phase||'home')+(uiMotion?'':' calm')+(cardMotion?'':' stillCards')}>
   <Pending.Provider value={blocked?null:sending}><Recovery room={r}>
   {r&&home&&!resume&&<Scene home={false}/>}
   {home&&!resume&&(r?.phase!=='play'||r.spectator||r.pausedAt!=null)&&<Header room={r} show={key=>r?.spectator&&key==='exit'?reset():show(key)} {...soundControls}/>}
