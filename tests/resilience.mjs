@@ -2317,6 +2317,83 @@ test('A gentle coast shows only the yellow edge, even when the last move is belo
  assert.deepEqual(puppy.dataset,{})
 })
 
+test('Spring height follows residual velocity and only a held pull can signal or refresh',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ window.matchMedia=()=>({matches:false})
+ let animation,pulses=0
+ window.navigator={vibrate:()=>{pulses++;return true}}
+ const board=Object.assign(new EventTarget(),{scrollTop:100,scrollHeight:925,clientHeight:715,clientWidth:393,
+  closest:()=>null,matches:()=>false,querySelector:()=>null})
+ const styles=new Map()
+ const puppy={dataset:{},style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)},
+  animate(frames,duration){
+   assert.equal(puppy.dataset.pull,undefined)
+   assert.equal(frames[0].height,'6px')
+   assert.equal(frames.at(-1).height,'6px')
+   return animation={cancel(){},duration,height:parseFloat(frames[1].height)-6,kind:puppy.dataset.peek}
+  }}
+ t.after(bindBoardPull(board,puppy,()=>assert.fail('momentum or reversed pull refreshed')))
+ function send(type,time,clientY=0){
+  const point={identifier:2,clientX:45,clientY}
+  const e=Object.assign(new Event(type,{cancelable:true}),{touches:type==='touchend'?[]:[point],changedTouches:[point]})
+  Object.defineProperty(e,'timeStamp',{value:time})
+  assert(board.dispatchEvent(e))
+  return parseFloat(styles.get('--stretch'))
+ }
+ function land(speed,delay=40,offset){
+  board.scrollTop=100
+  send('touchstart',0)
+  board.scrollTop=25
+  send('touchmove',40,75)
+  board.scrollTop=20
+  send('touchmove',80,75+40*speed)
+  send('touchend',85,75+40*speed)
+  if(offset!==undefined){board.scrollTop=offset;send('scroll',105)}
+  board.scrollTop=0
+  send('scroll',85+delay)
+  assert(animation)
+  const result=animation
+  animation.onfinish()
+  animation=undefined
+  return result
+ }
+ const levels=[.1,.25,.45,.75,1,3,10].map(v=>land(v))
+ assert.deepEqual(levels.map(a=>a.kind),['light','light','','','','',''])
+ for(let i=1;i<6;i++){
+  assert(levels[i].height>levels[i-1].height)
+  assert(levels[i].duration>levels[i-1].duration)
+ }
+ assert.equal(levels[5].height,19)
+ assert.equal(levels[6].height,19)
+ assert(land(.8,300).height<land(.8).height)
+ assert(land(.8,40,18).height<land(.8,40,2).height)
+ assert.equal(pulses,0)
+ send('touchstart',500)
+ let previous=0,gain=Infinity
+ for(let y=12;y<=432;y+=4){
+  const h=send('touchmove',500+y,y)
+  if(y>12)assert(h>=previous&&h-previous<=gain+1e-8)
+  assert.equal(Number(styles.get('--tension')),Math.min(1,h/105))
+  assert.equal(pulses,y>=176?1:0)
+  if(y>12)gain=h-previous
+  previous=h
+ }
+ assert.equal(previous,180)
+ const halfway=send('touchmove',980,88)
+ assert.equal(puppy.dataset.pull,'pulling')
+ assert(Number(styles.get('--tension'))<.5)
+ send('touchmove',1020,200)
+ assert.equal(puppy.dataset.pull,'ready')
+ assert.equal(send('touchmove',1060,88),halfway)
+ send('touchend',1080,88)
+ assert.equal(pulses,1)
+ assert.equal(styles.size,0)
+})
+
 test('One swipe can scroll from the hand into a pull, counting only travel past the top',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  env()

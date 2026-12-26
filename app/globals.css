@@ -1992,7 +1992,13 @@ button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;co
  main:not(.calm) .pullPuppy[data-peek] .pullPeek>svg{transform:scale(var(--peek-scale))}
  main:not(.calm) .pullPuppy:is([data-pull=pulling],[data-pull=ready]){--reveal:var(--stretch)}
  main:not(.calm) .pullPeek>svg{
-  transform-origin:36px 48px;transform:scale(max(.42,var(--pull,0)))
+  transform-origin:36px 48px;transform:scale(calc(.42 + .58 * var(--tension,0)))
+ }
+ /* Scrub both eyes with the pull. Only the armed state winks and shows
+    the tongue. Reversing a pull rolls the expression back immediately. */
+ main:not(.calm) .pullPuppy:is([data-pull=pulling],[data-pull=ready]) .pullDog circle{
+  transform-box:fill-box;transform-origin:center;
+  transform:scaleY(calc(.8 + .35 * var(--tension,0)))
  }
  main:not(.calm) .pullDog{
   transform:translateY(max(0px,calc(64px - var(--pull,0)*150px)))

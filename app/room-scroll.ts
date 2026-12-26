@@ -269,6 +269,24 @@ export function takeBoardReload(){
 }
 
 export type BoardRefresh=Promise<void>|{reload:()=>void}
+
+// One damped spring excursion, stopped at its first return to rest. Sample
+// the two halves once so the browser can run the bounce without a JS loop.
+const damping=2.4
+const apex=Math.atan(Math.PI/damping)/Math.PI
+function springEase(start:number,end:number,fallback:string){
+ if(typeof CSS==='undefined'||!CSS.supports('animation-timing-function','linear(0, 1)'))return fallback
+ const displacement=(t:number)=>Math.exp(-damping*t)*Math.sin(Math.PI*t)
+ const from=displacement(start),span=displacement(end)-from
+ const samples=Array.from({length:25},(_,i)=>{
+  const t=start+(end-start)*i/24
+  return ((displacement(t)-from)/span).toFixed(5)
+ })
+ return 'linear('+samples.join(',')+')'
+}
+const outward=springEase(0,apex,'cubic-bezier(.2,.55,.55,1)')
+const inward=springEase(apex,1,'cubic-bezier(.33,0,.48,.91)')
+
 // Observe the browser's own pan. Never capture a pointer or cancel a swipe.
 export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>BoardRefresh|undefined,tap?:()=>void){
  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
@@ -281,7 +299,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  let timer:number|undefined
  let uninterrupted=false
  let draggedButton=false,release:(()=>void)|undefined
- let coast:{until:number,light:boolean}|undefined,peek:Animation|undefined
+ let coast:{until:number,time:number,y:number,speed:number}|undefined,peek:Animation|undefined
  function stopPeek(){
   coast=undefined
   if(!peek)return
@@ -302,8 +320,20 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  function showPeek(time:number,from=0){
   if(!coast)return
   if(time>coast.until){coast=undefined;return}
-  if(!scroller||scroller.scrollTop>0)return
-  const {light}=coast
+  if(!scroller||time<coast.time)return
+  // Estimate the speed left at the edge, in CSS px/ms. The last scroll
+  // sample is clipped at zero, so decay the previous speed for that frame.
+  const y=scroller.scrollTop,dt=time-coast.time
+  const speed=coast.speed*Math.exp(-dt/500)
+  if(y>0){
+   if(y>coast.y){coast=undefined;return}
+   if(dt>=8&&y<coast.y){
+    coast.speed=.4*speed+.6*(coast.y-y)/dt
+    coast.time=time
+    coast.y=y
+   }
+   return
+  }
   coast=undefined
   if(!canTrack())return
   if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||main.matches('.calm'))return
@@ -311,14 +341,16 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const strip=inner?puppy:puppy.querySelector<HTMLElement>('.pullEdge')
   if(!strip)return
   // The artwork has a 6px paw overhang and 48px from ears to ledge, plus clearance.
-  const height=peekHeight()
-  const peak=light?Math.round(height/5):height
+  const light=speed<=.3
+  const energy=Math.min(1,speed/1.25)
+  const peak=Math.round(peekHeight()*energy*(2-energy))
+  if(peak<=from||light&&from>0)return
   if(!light)puppy.style.setProperty('--peek-scale',String(peak/50))
   const frame=(y:number)=>inner?{height:y+6+'px'}:{transform:'translateY('+y+'px)'}
   const closed=frame(inner?0:-6)
   puppy.dataset.peek=light?'light':''
-  peek=strip.animate([{...(from?frame(from):closed),easing:'cubic-bezier(.16,.65,.32,1)'},
-   {...frame(peak),offset:.32,easing:'cubic-bezier(.4,0,.25,1)'},closed],light?360:510)
+  peek=strip.animate([{...(from?frame(from):closed),easing:outward},
+   {...frame(peak),offset:apex,easing:inward},closed],320+190*energy)
   peek.onfinish=stopPeek
  }
  // Safari can paint a rubber-band frame before the first scroll event at
@@ -358,6 +390,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   start=undefined
   delete puppy.dataset.pull
   puppy.style.removeProperty('--pull')
+  puppy.style.removeProperty('--tension')
   puppy.style.removeProperty('--stretch')
  }
  function cancel(){
@@ -456,15 +489,19 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   if(start.lifting||start.hand||dy<=0||dx>dy*.65||offset>0)return cancel()
   const distance=Math.max(0,dy-deadZone)
   const progress=Math.min(1,distance/(faceAt-deadZone))
-  // Safari's scroll offset can lag or snap to zero mid-pull. Use it only
-  // for eligibility. Keep the original reveal, wink at 105px of yellow.
-  const stretch=progress*50+Math.max(0,dy-faceAt)*.625
+  // The first part yields easily, then settles to .625 px per finger px.
+  // Keep the wink at 105px and taper smoothly to zero slope at 180px.
+  const extra=Math.min(1,Math.max(0,dy-threshold)/240)
+  const stretch=dy<=threshold
+   ?distance*.625+2.5*(1-(1-progress)**4)
+   :105+75*extra*(2-extra)
   if(flick){
    if(stretch<flick.stretch||progress===1)start.flick=undefined
    else flick.stretch=stretch
   }
   puppy.style.setProperty('--pull',String(progress))
-  puppy.style.setProperty('--stretch',Math.min(180,stretch)+'px')
+  puppy.style.setProperty('--stretch',stretch+'px')
+  puppy.style.setProperty('--tension',String(Math.min(1,stretch/105)))
   // A deliberate reversal disarms even a deep pull. Ignore finger jitter
   // until the player pulls down again, and signal at most once per touch.
   if(start.peak&&(dy<threshold||start.peak-dy>=deadZone)){
@@ -492,11 +529,9 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const last=e.changedTouches[0]
   if(e.defaultPrevented||e.touches.length||last?.identifier!==start.identifier)return cancel()
   const flick=start.flick
-  if(flick&&flick.speed>0&&e.timeStamp-flick.time<100&&last.clientY>=flick.y&&canTrack()){
-   const light=flick.speed<=.3
-   if(light?flick.stretch>0:flick.stretch>=peekHeight())return cancel()
+  if(flick&&scroller&&flick.speed>0&&e.timeStamp-flick.time<100&&last.clientY>=flick.y&&canTrack()){
    clear()
-   coast={until:e.timeStamp+coastMs,light}
+   coast={until:e.timeStamp+coastMs,time:e.timeStamp,y:scroller.scrollTop,speed:flick.speed}
    showPeek(e.timeStamp,flick.stretch)
    return
   }
