@@ -15,6 +15,29 @@ function keepButtonPosition(panel:HTMLElement,options:AddEventListenerOptions,ed
  return {get held(){return pressed!==undefined},reset(){pressed=undefined}}
 }
 
+// Animate the measured boxes, not the viewport. The input changes position
+// inside the form when the buttons switch rows, so undo the parent's scale
+// for that first frame. Measuring before cancellation also handles reversals.
+function nameMotion(form:HTMLElement,box:HTMLElement){
+ const start=form.getBoundingClientRect(),field=box.getBoundingClientRect()
+ return ()=>{
+  const end=form.getBoundingClientRect(),target=box.getBoundingClientRect()
+  if([start,end,field,target].some(r=>!r.width||!r.height))return []
+  const sx=start.width/end.width,sy=start.height/end.height
+  function move(el:HTMLElement,x:number,y:number,w:number,h:number){
+   return el.animate([
+    {transformOrigin:'0 0',transform:`translate3d(${x}px,${y}px,0) scale(${w},${h})`},
+    {transformOrigin:'0 0',transform:'translate3d(0,0,0) scale(1,1)'}
+   ],{duration:260,easing:'cubic-bezier(.22,.72,.2,1)'})
+  }
+  return [
+   move(form,start.left-end.left,start.top-end.top,sx,sy),
+   move(box,(field.left-start.left)/sx-(target.left-end.left),
+    (field.top-start.top)/sy-(target.top-end.top),field.width/target.width/sx,field.height/target.height/sy)
+  ]
+ }
+}
+
 // Make space before Safari pans to the focused input. Only the entry panel
 // needs the remaining height. Safari can report a stale pan even after Done.
 export function bindHomeKeyboard(panel:HTMLElement){
@@ -25,23 +48,57 @@ export function bindHomeKeyboard(panel:HTMLElement){
  const form=panel.querySelector<HTMLElement>('.entry')
  let resting=0,width=0,shrunk=false,frame=0,lastSpace=-1
  const buttons=keepButtonPosition(panel,options,()=>!!resting,blur)
- let fade:Animation|undefined
- function layout(editing:boolean,animate=true){
-  fade?.cancel()
+ const home=viewport&&window.CSS?.supports('-webkit-touch-callout','none')?panel.closest<HTMLElement>('main.home'):null
+ let pinned=false
+ let nameBox:HTMLElement|null=null
+ let moves:Animation[]=[]
+ function unpin(){
+  if(!pinned)return
+  pinned=false
+  nameBox=null
+  home!.removeAttribute('data-name-keyboard')
+  home!.style.removeProperty('--name-pan')
+  home!.style.removeProperty('--name-safe')
+ }
+ function pan(){
+  if(!pinned||!viewport||viewport.scale!==1)return
+  // Ignore stale offsets after Done. The same displacement applies to the
+  // header and panel, never to dialogs or to the available height twice.
+  const hidden=Math.max(0,window.innerHeight-viewport.height)
+  if(!resting&&hidden<=1){unpin();return}
+  home!.style.setProperty('--name-pan',Math.max(0,Math.min(hidden,viewport.offsetTop))+'px')
+ }
+ function layout(editing:boolean,animate=true,field?:HTMLInputElement){
+  const box=home&&form&&!panel.hasAttribute('data-join')?form.querySelector<HTMLElement>('#name')?.parentElement:null
+  const motion=animate&&form?.animate&&!document.hidden&&(!viewport||viewport.scale===1)&&
+   !panel.closest('.calm')&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const play=motion&&box&&form?nameMotion(form,box):null
+  for(const move of moves)move.cancel()
+  moves=[]
+  if(editing&&home&&box){
+   pinned=true
+   nameBox=motion?box:null
+   home.style.setProperty('--name-safe',window.getComputedStyle(home).getPropertyValue('--safe-top'))
+   home.setAttribute('data-name-keyboard','')
+  }
   if(editing){
    panel.setAttribute('data-editing','')
    resize()
+   // Let Safari choose its scroll target at the final layout coordinates,
+   // before applying any visual transform to the input or its ancestors.
+   field?.focus({preventScroll:true})
   }else{
    lastSpace=-1
    panel.removeAttribute('data-editing')
    panel.style.removeProperty('--entry-space')
   }
-  // WebKit can pan to the field's first painted position. Keep the field
-  // and all its ancestors at their final coordinates throughout focus.
-  if(animate&&form?.animate&&!document.hidden&&(!viewport||viewport.scale===1)&&
-     !panel.closest('.calm')&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
-   fade=form.animate([{opacity:.55},{opacity:1}],{duration:130,easing:'ease-out'})
-  }
+  if(play){
+   moves=play()
+   const hero=!editing&&panel.querySelector<HTMLElement>('.hero')
+   if(hero)moves.push(hero.animate([{opacity:0},{opacity:1}],{duration:180,delay:80,fill:'backwards'}))
+  }else if(motion&&form)moves=[form.animate([{opacity:.55},{opacity:1}],{duration:130,easing:'ease-out'})]
+  if(!animate)unpin()
+  else if(!editing)pan()
  }
  function reset(animate=true){
   window.cancelAnimationFrame(frame)
@@ -59,6 +116,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
  }
  function resize(){
   if(document.hidden||viewport&&viewport.scale!==1)return
+  pan()
   if(!resting){
    if(viewport&&viewport.height<window.innerHeight-80)focus()
    return
@@ -66,6 +124,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
   const visible=Math.min(window.innerHeight,viewport?.height??window.innerHeight)
   if(visible<=0)return
   if(width!==window.innerWidth){
+   if(pinned)home!.style.removeProperty('--name-safe')
    width=window.innerWidth
    resting=window.innerHeight
    shrunk=false
@@ -73,16 +132,28 @@ export function bindHomeKeyboard(panel:HTMLElement){
   if(visible<resting-80)shrunk=true
   // Android Back can dismiss the keyboard without blurring the field.
   else if(shrunk&&!buttons.held){reset();return}
-  const space=Math.max(0,Math.floor(visible-panel.offsetTop))
-  if(space!==lastSpace)panel.style.setProperty('--entry-space',space+'px')
+  // The panel moves with the visible origin. Use layout offsets so a
+  // scroll-only event cannot change the available space or its breakpoints.
+  const space=Math.max(0,Math.floor(visible-panel.offsetTop-(pinned?home!.offsetTop:0)))
+  if(space===lastSpace)return
+  // A short keyboard viewport can remove the picker. Retarget only when
+  // the actual row layout changes, never on every keyboard animation frame.
+  const box=lastSpace>=0&&pinned?nameBox:null
+  const before=box?.offsetTop
+  const play=form&&box?nameMotion(form,box):null
+  panel.style.setProperty('--entry-space',space+'px')
+  if(play&&box?.offsetTop!==before){
+   for(const move of moves)move.cancel()
+   moves=play()
+  }
   lastSpace=space
  }
- function begin(){
+ function begin(field?:HTMLInputElement){
   window.cancelAnimationFrame(frame)
   if(resting){resize();return}
   resting=window.innerHeight
   width=window.innerWidth
-  layout(true)
+  layout(true,true,field)
  }
  function focus(){
   if(compact()&&panel.querySelector('input:focus'))begin()
@@ -93,8 +164,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
   if(resting||!compact()||e.button!==0||!(e.target instanceof HTMLInputElement))return
   panel.setAttribute('data-focusing','')
   try{
-   begin()
-   e.target.focus({preventScroll:true})
+   begin(e.target)
   }finally{
    panel.removeAttribute('data-focusing')
    if(!panel.querySelector('input:focus'))reset(false)
@@ -107,6 +177,7 @@ export function bindHomeKeyboard(panel:HTMLElement){
   frame=window.requestAnimationFrame(()=>{if(!buttons.held&&!panel.querySelector('input:focus'))reset()})
  }
  panel.addEventListener('focusout',blur,options)
+ if(home)viewport?.addEventListener('scroll',pan,options)
  viewport?.addEventListener('resize',resize,options)
  window.addEventListener('resize',resize,options)
  window.addEventListener('pagehide',()=>reset(false),options)
