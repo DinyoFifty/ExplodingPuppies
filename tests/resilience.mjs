@@ -2308,6 +2308,66 @@ test('One swipe can scroll from the hand into a pull, counting only travel past 
  assert.equal(reads,1)
 })
 
+test('Safari hands the top edge to the puppy before a flick lands and restores bottom bounce on reversal',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ window.matchMedia=()=>({matches:false})
+ const board=Object.assign(new EventTarget(),{scrollTop:260,scrollHeight:960,clientHeight:700,clientWidth:393,
+  closest:s=>s==='.hand'?board:null,matches:()=>false,querySelector:()=>null})
+ let peeks=0
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}},animate(){
+  assert.equal(puppy.dataset.scrolled,undefined)
+  peeks++
+  return {cancel(){}}
+ }}
+ const unexpected=()=>assert.fail('unexpected refresh or feedback')
+ t.after(bindBoardPull(board,puppy,unexpected,unexpected))
+ function touch(type,y,ms){
+  const point={identifier:1,clientX:100,clientY:y}
+  const e=Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})
+  Object.defineProperty(e,'timeStamp',{value:ms})
+  assert(board.dispatchEvent(e))
+ }
+ function scroll(y,native,ms){
+  board.scrollTop=y
+  const e=new Event('scroll')
+  Object.defineProperty(e,'timeStamp',{value:ms})
+  board.dispatchEvent(e)
+  assert.equal('scrolled' in puppy.dataset,native)
+  assert.equal(board.scrollTop,y)
+ }
+ touch('start',100,0)
+ touch('move',140,30)
+ assert.equal(puppy.dataset.scrolled,undefined)
+ scroll(220,false,40)
+ touch('move',120,50)
+ scroll(240,true,60)
+ touch('move',200,80)
+ scroll(160,false,82)
+ touch('end',200,85)
+ scroll(48,false,120)
+ scroll(2,false,150)
+ assert.equal(peeks,0)
+ scroll(0,false,180)
+ scroll(0,false,190)
+ assert.equal(peeks,1)
+ assert.equal(puppy.dataset.pull,undefined)
+ scroll(50,true,250)
+ touch('start',100,300)
+ touch('move',125,320)
+ touch('end',125,330)
+ scroll(25,false,340)
+ touch('start',150,350)
+ assert.equal(puppy.dataset.scrolled,'')
+ touch('move',110,380)
+ scroll(80,true,390)
+ assert.equal(peeks,1)
+})
+
 test('Safari leaves bottom bounce native, including swipes starting on cards and restored scroll offsets',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  env()

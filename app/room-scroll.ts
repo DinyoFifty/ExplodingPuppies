@@ -319,17 +319,24 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
    {...frame(peak),offset:.32,easing:'cubic-bezier(.4,0,.25,1)'},closed],510)
   peek.onfinish=stopPeek
  }
- // Only the top edge needs to suppress native rubber-banding. Let the
- // Safari scrollport handle momentum and bottom bounce, including on cards.
- function edge(){
-  const away=main.scrollTop>0
-  if(away===('scrolled' in puppy.dataset))return
-  if(away)puppy.dataset.scrolled=''
+ // Safari can paint a rubber-band frame before the first scroll event at
+ // zero. Disable that spring on the approach, including the coast after
+ // release. Keep native panning and restore the bottom spring on reversal.
+ let lastOffset=main.scrollTop,towardTop=false
+ function edge(offset:number,approaching:boolean){
+  lastOffset=offset
+  towardTop=offset>0&&approaching
+  const bounce=offset>0&&!towardTop
+  if(bounce===('scrolled' in puppy.dataset))return
+  if(bounce)puppy.dataset.scrolled=''
   else delete puppy.dataset.scrolled
  }
  if(scroller===main){
-  edge()
-  main.addEventListener('scroll',edge,options)
+  edge(lastOffset,false)
+  main.addEventListener('scroll',()=>{
+   const y=main.scrollTop
+   edge(y,towardTop&&y<=lastOffset)
+  },options)
  }
  const scrollTarget=scroller===main?main:window
  scrollTarget.addEventListener('scroll',e=>showPeek(e.timeStamp),options)
@@ -376,6 +383,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  }
  main.addEventListener('touchstart',e=>{
   cancel()
+  if(towardTop)edge(main.scrollTop,false)
   release?.()
   draggedButton=false
   if(puppy.dataset.pull||e.touches.length!==1||!scroller||!canTrack())return
@@ -405,7 +413,9 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const offset=scroller?.scrollTop??0
   const flick=start.flick
   if(flick?.edgeY!==undefined){
-   if(dy<=0||dx>dy*.65)return cancel()
+   if(dx>Math.abs(dy)*.65)return cancel()
+   if(scroller===main&&point.clientY!==flick.y)edge(offset,point.clientY>flick.y)
+   if(dy<=0)return cancel()
    flick.fast=point.clientY-flick.y>.3*Math.max(8,e.timeStamp-flick.time)
    flick.y=point.clientY
    flick.time=e.timeStamp
