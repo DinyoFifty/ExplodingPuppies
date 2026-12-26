@@ -144,6 +144,39 @@ function dragHarness(t){
  return {Tile,win,render,get reads(){return reads},get scrolled(){return scrolled},get frame(){return frame},reset(){reads=scrolled=0}}
 }
 
+test('Touch reorder lifts at 180 ms, while taps and early swipes remain native',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const {Tile}=dragHarness(t)
+ const rack=new Tile(),other=new Tile(),moves=[]
+ other.offsetLeft=100
+ rack.querySelectorAll=()=>[rack,other]
+ const drag=bindHandDrag(rack,(...move)=>moves.push(move),()=>{},()=>{})
+ function touch(kind,x=40,y=120){
+  const finger={identifier:1,clientX:x,clientY:y}
+  return rack.dispatchEvent(Object.assign(new Event('touch'+kind,{cancelable:true}),
+   {touches:kind==='end'?[]:[finger],changedTouches:[finger]}))
+ }
+ try{
+  touch('start')
+  t.mock.timers.tick(120)
+  assert(touch('end'))
+  touch('start')
+  t.mock.timers.tick(100)
+  assert(touch('move',40,132))
+  t.mock.timers.tick(180)
+  assert(touch('end'))
+  assert.equal(rack.dataset.arranging,undefined)
+  touch('start')
+  t.mock.timers.tick(179)
+  assert.equal(rack.dataset.arranging,undefined)
+  t.mock.timers.tick(1)
+  assert(rack.classes.has('handFloat'))
+  assert.equal(touch('move',140),false)
+  assert.equal(touch('end',140),false)
+  assert.deepEqual(moves,[[0,1]])
+ }finally{drag.dispose()}
+})
+
 test('A new swipe releases a held card even if the previous touchend was lost',t=>{
  const {Tile,win}=dragHarness(t)
  const rack=new Tile(),other=new Tile()
