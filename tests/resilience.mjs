@@ -2861,6 +2861,61 @@ test('Puppy refresh repairs stale Safari board bounds only after an uninterrupte
  assert.deepEqual(writes,[])
 })
 
+test('Diagonal board pulls tolerate initial drift and follow vertical travel through release',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ window.clearTimeout=clearTimeout
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ let row=true
+ const board=Object.assign(new EventTarget(),{scrollTop:0,clientHeight:680,scrollHeight:960,closest:selector=>row&&selector.includes('.tableplayers')?board:null,querySelector:()=>null})
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}}}
+ let reads=0
+ t.after(bindBoardPull(board,puppy,()=>{reads++;return undefined}))
+ function touch(type,x,y){
+  const point={identifier:1,clientX:180+x,clientY:140+y}
+  assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})))
+  return puppy.dataset.pull
+ }
+ for(const side of [-1,1]){
+  touch('start',0,0)
+  touch('move',side*32,9)
+  assert.equal(touch('move',side*140,190),undefined)
+  touch('end',side*140,190)
+  touch('start',0,0)
+  assert.equal(touch('move',side*80,80),'pulling')
+  touch('end',side*160,150)
+  assert.equal(reads,0)
+ }
+ row=false
+ for(const side of [-1,1]){
+  touch('start',0,0)
+  touch('move',side*130,3)
+  touch('end',side*160,4)
+  assert.equal(reads,0)
+ }
+ for(const side of [-1,1]){
+  const before=reads
+  touch('start',0,0)
+  touch('move',side*13,10)
+  assert.equal(touch('move',side*20,22),'pulling')
+  assert.equal(touch('move',side*94,86),'pulling')
+  assert.equal(touch('move',side*145,175),'pulling')
+  assert.equal(touch('move',side*148,176),'ready')
+  assert.equal(reads,before)
+  touch('end',side*154,180)
+  assert.equal(reads,before+1)
+  // Almost horizontal at first, continuing past 45 degrees from vertical.
+  touch('start',-side*145,0)
+  touch('move',-side*65,15)
+  assert.equal(touch('move',side*12,54),'pulling')
+  assert.equal(touch('move',side*130,176),'ready')
+  touch('end',side*140,179)
+  assert.equal(reads,before+2)
+ }
+})
+
 test('Board pull waits for a deliberate top-edge release, coalesces repeats and leaves native gestures alone',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  env()

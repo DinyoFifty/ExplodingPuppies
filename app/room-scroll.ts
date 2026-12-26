@@ -294,7 +294,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  const options={passive:true,signal:listeners.signal}
  const deadZone=12,faceAt=88,threshold=176,pawOverhang=6
  let start:{identifier:number,clientX:number,clientY:number,peak:number,low:number,notified:boolean,
-  short:HTMLElement|null,lifting:boolean,hand:boolean,button:boolean,vertical:boolean,
+  short:HTMLElement|null,lifting:boolean,hand:boolean,button:boolean,vertical:boolean,sideScroll:boolean,
   flick?:{edgeY?:number,y:number,time:number,speed:number,stretch:number}}|undefined
  let timer:number|undefined
  let uninterrupted=false
@@ -444,9 +444,11 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const offset=scroller.scrollTop
   // A swipe from lower in the hand can scroll to the edge. A held card
   // still belongs to the reorder gesture, which claims its touchmove.
-  const hand=offset<=0&&!!target.closest('.hand')
+  const inHand=!!target.closest('.hand')
+  const hand=offset<=0&&inHand
   const {identifier,clientX,clientY}=e.touches[0]
   start={identifier,clientX,clientY,peak:0,low:0,notified:false,short,lifting:false,hand,vertical:false,
+   sideScroll:inHand||!!target.closest('.tableplayers,.links,.faceUpStrip'),
    button:!hand&&!!target.closest('button,[role=button]'),
    flick:offset>0?{edgeY:clientY+offset,y:clientY,time:e.timeStamp,speed:0,stretch:0}:undefined}
  },options)
@@ -460,12 +462,25 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
   if(!start)return
   if(e.defaultPrevented||e.touches.length!==1||point.identifier!==start.identifier)return cancel()
-  let dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
+  let dy=point.clientY-start.clientY
   if(!start.vertical){
+   const dx=Math.abs(point.clientX-start.clientX)
    if(Math.max(dx,Math.abs(dy))<deadZone)return
    // Protect the button even if the pull reverses before touchend.
    draggedButton=start.button
-   if(dx>Math.abs(dy)*.65)return cancel()
+   // Only competing gestures need an axis lock. Elsewhere a thumb can
+   // move across the whole board without losing its downward travel.
+   if(start.sideScroll&&dx>Math.abs(dy)){
+    if(dx>=2*deadZone)return cancel()
+    return
+   }
+   if(Math.abs(dy)<deadZone)return
+   // A sideways lead can turn into a pull. Use the same edge handoff
+   // as a scroll so one coalesced jump cannot arm a refresh by itself.
+   if(dx>=2*deadZone&&dy>0&&dy<2*deadZone){
+    start.flick??={edgeY:start.clientY,y:point.clientY,time:e.timeStamp,speed:0,stretch:0}
+    return
+   }
    start.vertical=true
   }
   const offset=scroller?.scrollTop??0
@@ -495,9 +510,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
    // Count only the part of this move beyond the edge. A coalesced
    // scroll sample can reveal the face but cannot arm a reload by itself.
    dy=Math.max(0,Math.min(faceAt,point.clientY-flick.edgeY))
-   dx=0
    start.clientY=point.clientY-dy
-   start.clientX=point.clientX
    flick.edgeY=undefined
    if(dy<deadZone)return
   }
@@ -516,7 +529,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
    return
   }
   unlift()
-  if(start.hand||dy<=0||dx>Math.max(deadZone,dy*.65)){
+  if(start.hand||dy<=0){
    closePull()
    return
   }
@@ -570,7 +583,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
   if(!start.peak||!available())return cancel()
   const dy=last.clientY-start.clientY
-  if(dy<threshold||start.peak-dy>=deadZone||Math.abs(last.clientX-start.clientX)>dy*.65)return cancel()
+  if(dy<threshold||start.peak-dy>=deadZone)return cancel()
   start=undefined
   const refresh=request()
   if(!refresh)return clear()
