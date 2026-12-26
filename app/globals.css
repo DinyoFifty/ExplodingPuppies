@@ -426,7 +426,7 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .risk{display:grid;width:100%;grid-template-columns:1fr max-content;gap:6px 12px;text-align:left;padding:10px 12px;background:#07283988;border:1px solid #aae2db42;border-radius:14px}
 .risk>span{gap:6px;font-size:.95rem}.risk b{font-size:1.1rem;color:#ffdb57}.risk i{display:block;grid-column:1/-1;background:#061c2ab0;border-radius:4px;height:6px;overflow:hidden}
 .risk em{display:block;height:100%;background:#ffbd34;border-radius:4px;transform-origin:left;transition:transform .3s}
-.draw{font-size:1.2rem;min-height:52px;padding:9px}.draw:not(:disabled){box-shadow:0 4px var(--ink),0 0 20px #ffcc3329}
+.draw{font-size:1.2rem;min-height:52px;padding:9px}.draw:is(:enabled,[data-order-lock]){box-shadow:0 4px var(--ink),0 0 20px #ffcc3329}
 .god{font-size:.92rem;margin-top:20px;gap:6px;justify-content:center}.god svg{color:var(--gold)}
 .journal{display:flex;width:100%;font-size:1rem;font-weight:800;gap:12px;background:#051c3099;border:1px solid #68a2a66e;text-align:left;padding:12px 17px;border-radius:14px;justify-content:flex-start}
 .journal svg{height:20px;width:20px;color:#78dfcb}.journal svg:last-child{margin-left:auto}
@@ -678,7 +678,9 @@ section.lobby .paper{padding:27px 26px 31px;border-radius:25px}
 .picking .inhand:not(.chosen,.comboOnly),.rack .inhand[data-available=false]{filter:saturate(.65) brightness(.78)}
 .rack .inhand[data-available=true]{filter:none}
 .rack.picking{padding-top:18px}
-.draw:disabled{opacity:.72}
+/* Preserve the available appearance during a private hand-order save.
+   Native disabled still blocks input until the server replies. */
+button:disabled[data-order-lock]{opacity:1;-webkit-text-fill-color:currentColor}
 .reactionBar{background:var(--reaction-bar);color:var(--paper);border-color:var(--panel-border);scroll-margin-top:8px}
 .reactionBar:not(.respond) small{color:#a9eddd}
 .reactionBar.respond{background:var(--paper);color:var(--ink);border-color:var(--ink)}
@@ -898,7 +900,7 @@ main:is(.play:has(.board),.lobby) .nav::before{
  width:31px;height:31px;display:grid;place-items:center;background:var(--cream);
  border-radius:9px;box-shadow:0 2px #9f662f;font:900 22px/1 Nunito,sans-serif
 }
-.botSpeed button[aria-disabled=true] span{opacity:.4;box-shadow:none}
+.botSpeed button[aria-disabled=true]:not([data-order-lock]) span{opacity:.4;box-shadow:none}
 .botSpeed strong{justify-self:center;pointer-events:none;text-transform:uppercase;font:1rem/1 var(--display)}
 .speedCount{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .speedBar{grid-column:1/-1;display:flex;gap:6px;margin-inline:6px}
@@ -1816,7 +1818,7 @@ dialog.shade>.reactionTray{position:static;width:min(580px,100%);min-height:0;ma
 .turncopy h2,.declared h3{line-height:1.18}
 .marked{white-space:nowrap;line-height:1.1}
 /* A submitted choice locks its siblings without repainting them as unavailable. */
-.move button:disabled,.draw:disabled,:is(.option,.decision button,.pill):disabled:where(:not([data-choice-locked])){
+.move button:disabled,.draw:disabled:where(:not([data-order-lock])),:is(.option,.decision button,.pill):disabled:where(:not([data-choice-locked])){
  opacity:1;background:#dae0e4;color:#394856;border-color:#65737e;box-shadow:none
 }
 button[data-choice-locked]{opacity:1;-webkit-text-fill-color:currentColor}
