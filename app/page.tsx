@@ -17,7 +17,7 @@ import {guardClicks,showPress,stopRepeat} from './input'
 import {MovingRows} from './row-motion'
 import {rememberTrigger} from './modal'
 import {PullPuppy} from './pull-puppy'
-import {bindBoardPull,preserveRoomScroll} from './room-scroll'
+import {allowsBoardPull,bindBoardPull,preserveRoomScroll} from './room-scroll'
 
 import {clearGuestData,stopSaving,read,save,openProfile,ProfileSession,nicknameDraft} from './identity'
 import {readStats,mergeStats,finishRound} from './guest-stats'
@@ -622,7 +622,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
  const screen=useRef<HTMLElement>(null)
  const puppy=useRef<HTMLDivElement>(null)
  const pullRead=useRef<()=>Promise<void>|undefined>(undefined)
- const canPull=!!table&&r?.phase==='play'&&!r.spectator&&r.pausedAt==null&&!r.prompt&&
+ const canPull=!!table&&!!r&&allowsBoardPull(r)&&
   !modal&&!blocked&&!busy&&!speedPending&&!mirror&&!outdated
  useLayoutEffect(()=>{
   if(canPull&&screen.current&&puppy.current)
@@ -745,7 +745,7 @@ function Game({finish}:{finish:(clean:boolean)=>void}){
   }
   pullRead.current=()=>{
    const room=current.current
-   if(!room||room.phase!=='play'||room.spectator||room.pausedAt!=null||room.prompt||
+   if(!room||!allowsBoardPull(room)||
       stop||hidden||recover||failures||pendingPull||lock.current||speedLock.current||revoked.current)return
    return new Promise<void>(resolve=>{
     pendingPull=resolve

@@ -1068,8 +1068,19 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
-  /* Safari pulls its sticky header down with the table. */
-  main.play:has(.hand)>.pullPuppy{top:var(--safe-top)}
+  /* Give Safari one moving edge. The strip opens space above the sticky
+     controls instead of racing an independent rubber-band animation. */
+  main.play:has(.board .hand):has(>.pullPuppy){overscroll-behavior-y:none}
+  /* At the top there are no cards behind the header to blur. */
+  main.play:has(>.pullPuppy[data-pull])>.nav{--hud-blur:none}
+  main.play:has(.hand)>.pullPuppy{
+   position:relative;order:-1;flex:none;top:var(--safe-top);width:100vw;contain:paint;
+   height:calc(6px + var(--reveal,0px));margin-bottom:-6px;transition:height var(--return,0s)
+  }
+  main.play:has(.hand)>.pullPuppy .pullEdge{
+   bottom:6px;transform:none;visibility:hidden;transition:visibility var(--return,0s)
+  }
+  main.play:has(.hand)>.pullPuppy:is([data-pull=pulling],[data-pull=ready]) .pullEdge{visibility:visible}
   /* Fixed controls route swipes to the locked outer canvas. Keep both
      bars pinned inside the board's scroller, including during turn changes. */
   main.play:has(.hand)>.nav{
@@ -1934,13 +1945,13 @@ button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;co
 @media(any-pointer:coarse){
  html:has(main.play .board .hand),main.play:has(.board .hand){overscroll-behavior-y:contain}
 }
-/* Slide a strip out from the top without resizing the board or taking touch input. */
+/* Outside Safari's inner scrollport the controls stay fixed above the strip. */
 .pullPuppy{
  position:fixed;z-index:14;top:var(--hud-height);inset-inline:0;height:186px;
  overflow:hidden;pointer-events:none
 }
 .pullEdge{
- position:absolute;inset:auto 0 100%;height:180px;transform:translateY(-6px);
+ position:absolute;inset:auto 0 100%;height:180px;transform:translateY(var(--reveal,-6px));transition:transform var(--return,0s);
  background:linear-gradient(#fff036,#ffdf22);box-shadow:0 2px 0 var(--ink)
 }
 .pullPeek{position:absolute;inset:0;overflow:hidden}
@@ -1952,23 +1963,21 @@ button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;co
 .pullPuppy[data-pull=ready] :is(.pullWink,.pullTongue){opacity:1}
 .pullPuppy[data-pull=ready] .pullEye{opacity:0}
 .pullPuppy:not([data-pull=syncing]) .handAssist{display:none}
-.pullPuppy:is([data-pull=pulling],[data-pull=ready]) .pullEdge{transform:translateY(54px)}
+.pullPuppy:is([data-pull=pulling],[data-pull=ready]){--reveal:54px}
 @media(prefers-reduced-motion:no-preference){
- main:not(.calm) .pullEdge{transition:transform .18s ease-out}
- main:not(.calm) .pullPuppy:is([data-pull=pulling],[data-pull=ready]) .pullEdge{
-  transform:translateY(var(--stretch));transition:transform 55ms linear
- }
+ main:not(.calm) .pullPuppy:not([data-pull]){--return:.18s ease-out}
+ main:not(.calm) .pullPuppy:is([data-pull=pulling],[data-pull=ready]){--reveal:var(--stretch)}
  main:not(.calm) .pullPeek>svg{
-  transform-origin:36px 48px;transform:scale(max(.42,var(--pull,0)));transition:transform 55ms linear
+  transform-origin:36px 48px;transform:scale(max(.42,var(--pull,0)))
  }
  main:not(.calm) .pullDog{
-  transform:translateY(max(0px,calc(64px - var(--pull,0)*150px)));transition:transform 55ms linear
+  transform:translateY(max(0px,calc(64px - var(--pull,0)*150px)))
  }
  main:not(.calm) .pullPuppy[data-pull=ready] .pullTongue{
   transform-origin:42px 35px;animation:puppyTongue .18s ease-out both
  }
  /* Lift off the ledge first, then let the strip close behind the cape. */
- main:not(.calm) .pullPuppy[data-pull=syncing] .pullEdge{transition:transform .45s cubic-bezier(.55,0,.48,1)}
+ main:not(.calm) .pullPuppy[data-pull=syncing]{--return:.45s cubic-bezier(.55,0,.48,1)}
  main:not(.calm) .pullPuppy[data-pull=syncing] .pullPeek>svg{
   overflow:visible;animation:puppyLaunch .44s cubic-bezier(.42,0,.57,1) both
  }

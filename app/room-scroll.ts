@@ -229,6 +229,13 @@ export function revealHandPrompt(panel:HTMLElement|null){
  scroller.scrollBy({top:delta,behavior:instant?'instant':'smooth'})
 }
 
+// A docked Nope choice leaves the board usable. Other decisions can have
+// private drafts that should not be interrupted by a manual snapshot.
+export function allowsBoardPull(room:import('../game/model').View){
+ return room.phase==='play'&&!room.spectator&&room.pausedAt==null&&
+  (!room.prompt||room.prompt.kind==='block'&&!!room.pending)
+}
+
 // Observe the browser's own pan. Never capture a pointer or cancel a swipe.
 export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Promise<void>|undefined){
  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
@@ -238,7 +245,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
  let start:Pick<Touch,'identifier'|'clientX'|'clientY'>|undefined,timer:number|undefined
  function available(){
   return scroller&&scroller.scrollTop<=0&&!document.hidden&&
-   (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],.reactionTray,[data-dragging]')
+   (window.visualViewport?.scale??1)===1&&!main.querySelector('dialog[open],[data-dragging]')
  }
  function clear(){
   start=undefined
@@ -252,7 +259,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
  main.addEventListener('touchstart',e=>{
   cancel()
   if(puppy.dataset.pull||e.touches.length!==1||!available())return
-  if((e.target as Element).closest('.hand,.nav,.tableplayers,.actionDock,button,input,select,textarea,[role=button],a,dialog'))return
+  if((e.target as Element).closest('.hand,.nav,.tableplayers,.actionDock,.reactionTray,button,input,select,textarea,[role=button],a,dialog'))return
   const {identifier,clientX,clientY}=e.touches[0]
   start={identifier,clientX,clientY}
  },options)
@@ -266,8 +273,9 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Pro
   if(dy<=0||dx>dy*.65||offset>0)return cancel()
   const distance=Math.max(0,dy-deadZone)
   const progress=Math.min(1,distance/(threshold-deadZone))
-  // Safari exposes the rubber-band distance. Other engines clamp scrollTop to zero.
-  const stretch=offset<0?Math.max(-offset,progress*50):distance*.68
+  // Safari's scroll offset can lag or snap to zero mid-pull. Use it only
+  // for eligibility. Reveal the full face at the threshold, then resist.
+  const stretch=progress*50+Math.max(0,dy-threshold)*.625
   puppy.style.setProperty('--pull',String(progress))
   puppy.style.setProperty('--stretch',Math.min(180,stretch)+'px')
   const state=dy>=threshold?'ready':'pulling'

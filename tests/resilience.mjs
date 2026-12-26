@@ -1489,6 +1489,10 @@ test('Safari keeps the board scrollable across prompts and both pinned controls 
  assert.match(css,/main\.play:has\(\.hand\)\s*>\s*\.nav\s*\{[^}]*position:\s*sticky/)
  assert.match(css,/main\.play\s*>\s*\.reactionTray\s*\{[^}]*position:\s*sticky/)
  assert.match(css,/\.board\s*\+\s*\.reactionTray\s*\{[^}]*overscroll-behavior-y:\s*auto/)
+ // The pull rule must outrank the normal board's overscroll containment.
+ assert.match(css,/main\.play:has\(\.board \.hand\):has\(>\.pullPuppy\)\s*\{[^}]*overscroll-behavior-y:\s*none/)
+ assert.match(css,/main\.play:has\(\.hand\)>\.pullPuppy\s*\{[^}]*position:relative[^}]*height:[^;]*var\(--reveal/)
+ assert.match(css,/main\.play:has\(\.hand\)>\.pullPuppy \.pullEdge\s*\{[^}]*transform:none/)
 })
 
 test('Landing and lobby panels start opaque before room data arrives',async()=>{
@@ -1947,6 +1951,58 @@ test('Large animated tables avoid full-screen backdrop blur during a decision',a
  const css=readFileSync('app/globals.css','utf8')
  assert.match(css,/main\.play:not\(\.stillCards\) dialog\.shade:has\(\.decision\)\s*\{[^}]*backdrop-filter:none/)
  assert.match(css,/main\.play:has\(\.hand\)\s*\{[^}]*min\(100dvh,var\(--board-viewport,100dvh\)\)/)
+})
+
+test('Manual room reads allow docked Nope windows but preserve private decisions and paused seats',async()=>{
+ const {allowsBoardPull}=await import('../app/room-scroll.ts')
+ const board={phase:'play',prompt:null}
+ const reaction={...board,prompt:{kind:'block'},pending:{until:5000}}
+ assert(allowsBoardPull(board))
+ assert(allowsBoardPull(reaction))
+ assert(!allowsBoardPull({...reaction,pending:undefined}))
+ assert(!allowsBoardPull({...reaction,prompt:{kind:'dig',draft:{}}}))
+ assert(!allowsBoardPull({...reaction,pausedAt:0}))
+ assert(!allowsBoardPull({...reaction,spectator:true}))
+ assert(!allowsBoardPull({...board,phase:'end'}))
+})
+
+test('A board pull tracks the finger through bouncing scroll readings and leaves Nope controls alone',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ const tray={},styles=new Map()
+ let onTray=true,reads=0
+ const board=Object.assign(new EventTarget(),{
+  scrollTop:0,querySelector:s=>s.includes('.reactionTray')?tray:null,
+  closest:s=>onTray&&s.includes('.reactionTray')?tray:null
+ })
+ const puppy={dataset:{},style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)}}
+ t.after(bindBoardPull(board,puppy,()=>{reads++;return new Promise(()=>{})}))
+ function touch(type,y){
+  const point={identifier:3,clientX:50,clientY:y}
+  const event=Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})
+  assert(board.dispatchEvent(event))
+ }
+ touch('start',0);touch('move',120);touch('end',120)
+ assert.equal(reads,0)
+ onTray=false
+ touch('start',0)
+ const heights=[]
+ for(const [y,offset] of [[92,-62],[128,-24],[160,0],[160,-140],[160,-30],[185,-45],[100,0]]){
+  board.scrollTop=offset
+  touch('move',y)
+  heights.push(parseFloat(styles.get('--stretch')))
+ }
+ assert.equal(puppy.dataset.pull,'ready')
+ assert(heights[0]<heights[1]&&heights[1]<heights[2])
+ assert.equal(heights[2],heights[3])
+ assert.equal(heights[3],heights[4])
+ assert(heights[4]<heights[5]&&heights[5]>heights[6])
+ touch('end',100)
+ assert.equal(reads,1)
 })
 
 test('Board pull waits for a deliberate top-edge release, coalesces repeats and leaves native gestures alone',async t=>{
