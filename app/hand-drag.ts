@@ -168,7 +168,7 @@ export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=
   const s:Gesture={card,id,touch,x,y,startX:x,startY:y,gripX:x-rect.left,gripY:y-rect.top,
    cards,from,to:from,centers:[],fraction:0,paintedX:x,tilt:0}
   g=s
-  if(touch)s.timer=window.setTimeout(()=>lift(s),320)
+  if(touch)s.timer=window.setTimeout(()=>lift(s),180)
  }
  function move(s:Gesture,point:Point){
   s.x=point.clientX;s.y=point.clientY
