@@ -161,6 +161,60 @@ test('Home reserves keyboard space without following Safari pan or scrolling the
  panel.dispatchEvent(new Event('focusin'))
  assert.equal(styles.size+attrs.size,0)
 })
+test('iPhone Home tracks pan once, animates both boxes and keeps the header pinned through blur',()=>{
+ env()
+ const viewport=Object.assign(new EventTarget(),{height:740,offsetTop:0,scale:1})
+ let focused=false,frame
+ Object.assign(window,{innerHeight:740,innerWidth:393,visualViewport:viewport,
+  CSS:{supports:key=>key==='-webkit-touch-callout'},getComputedStyle:()=>({getPropertyValue:()=>'59px'}),
+  matchMedia:q=>({matches:q.includes('coarse')}),requestAnimationFrame:f=>{frame=f;return 1},cancelAnimationFrame:()=>{}})
+ function element(){
+  const attrs=new Set(),styles=new Map()
+  return Object.assign(new EventTarget(),{attrs,styles,setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k),
+   hasAttribute:k=>attrs.has(k),style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)}})
+ }
+ const home=Object.assign(element(),{offsetTop:8}),panel=element(),moves=[]
+ const editing=()=>panel.hasAttribute('data-editing')
+ function animate(keys){
+  const move={keys,cancel(){this.canceled=true}}
+  moves.push(move)
+  return move
+ }
+ const box={animate,offsetTop:150,getBoundingClientRect:()=>({left:30,top:editing()?270:510,width:330,height:46})}
+ const form={animate,querySelector:s=>s==='#name'?{parentElement:box}:null,
+  getBoundingClientRect:()=>({left:14,top:editing()?120:290,width:365,height:editing()?260:400})}
+ Object.assign(panel,{offsetTop:110,closest:s=>s==='main.home'?home:null,
+  querySelector:s=>s==='.entry'?form:s==='input:focus'&&focused?box:null})
+ const stop=bindHomeKeyboard(panel)
+ focused=true
+ panel.dispatchEvent(new Event('focusin'))
+ assert.equal(home.styles.get('--name-safe'),'59px')
+ assert.equal(moves.length,2)
+ assert.match(moves[0].keys[0].transform,/170px/)
+ assert.match(moves[1].keys[0].transform,/scale/)
+ viewport.height=398
+ viewport.offsetTop=42
+ viewport.dispatchEvent(new Event('resize'))
+ assert.equal(home.styles.get('--name-pan'),'42px')
+ assert.equal(panel.styles.get('--entry-space'),'280px')
+ viewport.offsetTop=17
+ viewport.dispatchEvent(new Event('scroll'))
+ assert.equal(home.styles.get('--name-pan'),'17px')
+ assert.equal(panel.styles.get('--entry-space'),'280px')
+ assert.equal(moves.length,2)
+ focused=false
+ panel.dispatchEvent(new Event('focusout'))
+ frame()
+ assert(!editing()&&moves[0].canceled&&moves[1].canceled)
+ assert.match(moves[2].keys[0].transform,/-170px/)
+ assert(home.hasAttribute('data-name-keyboard'))
+ viewport.height=740
+ viewport.dispatchEvent(new Event('resize'))
+ assert.equal(home.attrs.size+home.styles.size+panel.styles.size,0)
+ stop()
+ assert(moves.every(m=>m.canceled))
+})
+
 test('Search sheet fits a panned viewport once and clears stale geometry on tab return',()=>{
  env()
  let frame
