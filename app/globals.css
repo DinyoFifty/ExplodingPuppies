@@ -1075,8 +1075,8 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    overflow-y:auto;overflow-anchor:none;scroll-padding-bottom:calc(var(--toolbar) + var(--hand-clearance));
    -webkit-overflow-scrolling:touch
   }
-  /* At the top only the puppy strip moves. Away from the top, allow
-     Safari's own spring without handing the swipe to the outer page. */
+  /* Keep the toolbar canvas still. Only the inner board springs at the bottom. */
+  html:has(main.play .board .hand):has(main.play>.pullPuppy){overscroll-behavior-y:none}
   main.play:has(.board .hand):has(>.pullPuppy){overscroll-behavior-y:none}
   main.play:has(.board .hand):has(>.pullPuppy[data-scrolled]){overscroll-behavior-y:contain}
   main.play:has(.hand)>.pullPuppy{
@@ -1087,6 +1087,9 @@ main.play,main.home,main.lobby{padding-bottom:calc(32px + var(--safe-bottom))}
    bottom:6px;transform:none;visibility:hidden;transition:visibility var(--return,0s)
   }
   main.play:has(.hand)>.pullPuppy:is([data-pull=pulling],[data-pull=ready],[data-peek]) .pullEdge{visibility:visible}
+  /* A gentle landing opens a thin strip below the pinned controls. */
+  main.play:has(>.pullPuppy[data-peek=light])>.nav{order:-2}
+  main.play:has(.hand)>.pullPuppy[data-peek=light]{top:0}
   /* Fixed controls route swipes to the locked outer canvas. Keep both
      bars pinned inside the board's scroller, including during turn changes. */
   main.play:has(.hand)>.nav{
@@ -1985,6 +1988,7 @@ button[aria-busy=true]:is(.big,.option,.pill){background:var(--ink)!important;co
 @media(prefers-reduced-motion:no-preference){
  main:not(.calm) .pullPuppy:not([data-pull],[data-peek]){--return:.18s ease-out}
  .pullPuppy[data-peek]{--pull:1}
+ .pullPuppy[data-peek=light] .pullPeek{display:none}
  main:not(.calm) .pullPuppy[data-peek] .pullPeek>svg{transform:scale(var(--peek-scale))}
  main:not(.calm) .pullPuppy:is([data-pull=pulling],[data-pull=ready]){--reveal:var(--stretch)}
  main:not(.calm) .pullPeek>svg{

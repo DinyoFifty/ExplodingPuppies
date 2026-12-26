@@ -277,13 +277,13 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  const deadZone=12,faceAt=88,threshold=176
  let start:{identifier:number,clientX:number,clientY:number,peak:number,low:number,notified:boolean,
   short:HTMLElement|null,lifting:boolean,hand:boolean,button:boolean,
-  flick?:{edgeY?:number,y:number,time:number,fast:boolean,stretch:number}}|undefined
+  flick?:{edgeY?:number,y:number,time:number,speed:number,stretch:number}}|undefined
  let timer:number|undefined
  let uninterrupted=false
  let draggedButton=false,release:(()=>void)|undefined
- let coastUntil=0,peek:Animation|undefined
+ let coast:{until:number,light:boolean}|undefined,peek:Animation|undefined
  function stopPeek(){
-  coastUntil=0
+  coast=undefined
   if(!peek)return
   peek.onfinish=null
   peek.cancel()
@@ -300,29 +300,31 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   return Math.round(Math.max(16,Math.min(26,side*.049)))
  }
  function showPeek(time:number,from=0){
-  if(!coastUntil)return
-  if(time>coastUntil){coastUntil=0;return}
+  if(!coast)return
+  if(time>coast.until){coast=undefined;return}
   if(!scroller||scroller.scrollTop>0)return
-  coastUntil=0
+  const {light}=coast
+  coast=undefined
   if(!canTrack())return
   if(window.matchMedia('(prefers-reduced-motion: reduce)').matches||main.matches('.calm'))return
   const inner=scroller===main
   const strip=inner?puppy:puppy.querySelector<HTMLElement>('.pullEdge')
   if(!strip)return
   // The artwork has a 6px paw overhang and 48px from ears to ledge, plus clearance.
-  const peak=peekHeight()
-  puppy.style.setProperty('--peek-scale',String(peak/50))
+  const height=peekHeight()
+  const peak=light?Math.round(height/5):height
+  if(!light)puppy.style.setProperty('--peek-scale',String(peak/50))
   const frame=(y:number)=>inner?{height:y+6+'px'}:{transform:'translateY('+y+'px)'}
   const closed=frame(inner?0:-6)
-  puppy.dataset.peek=''
+  puppy.dataset.peek=light?'light':''
   peek=strip.animate([{...(from?frame(from):closed),easing:'cubic-bezier(.16,.65,.32,1)'},
-   {...frame(peak),offset:.32,easing:'cubic-bezier(.4,0,.25,1)'},closed],510)
+   {...frame(peak),offset:.32,easing:'cubic-bezier(.4,0,.25,1)'},closed],light?360:510)
   peek.onfinish=stopPeek
  }
  // Safari can paint a rubber-band frame before the first scroll event at
  // zero. Disable that spring on the approach, including the coast after
  // release. Keep native panning and restore the bottom spring on reversal.
- let lastOffset=main.scrollTop,towardTop=false
+ let lastOffset=main.scrollTop,towardTop=false,panY:number|undefined
  function edge(offset:number,approaching:boolean){
   lastOffset=offset
   towardTop=offset>0&&approaching
@@ -335,7 +337,8 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   edge(lastOffset,false)
   main.addEventListener('scroll',()=>{
    const y=main.scrollTop
-   edge(y,towardTop&&y<=lastOffset)
+   const movingUp=panY!==undefined&&y<lastOffset
+   edge(y,movingUp||towardTop&&y<=lastOffset)
   },options)
  }
  const scrollTarget=scroller===main?main:window
@@ -383,7 +386,10 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  }
  main.addEventListener('touchstart',e=>{
   cancel()
-  if(towardTop)edge(main.scrollTop,false)
+  if(scroller===main){
+   panY=e.touches.length===1?e.touches[0].clientY:undefined
+   edge(main.scrollTop,false)
+  }
   release?.()
   draggedButton=false
   if(puppy.dataset.pull||e.touches.length!==1||!scroller||!canTrack())return
@@ -398,11 +404,17 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const {identifier,clientX,clientY}=e.touches[0]
   start={identifier,clientX,clientY,peak:0,low:0,notified:false,short,lifting:false,hand,
    button:!hand&&!!target.closest('button,[role=button]'),
-   flick:offset>0?{edgeY:clientY+offset,y:clientY,time:e.timeStamp,fast:false,stretch:0}:undefined}
+   flick:offset>0?{edgeY:clientY+offset,y:clientY,time:e.timeStamp,speed:0,stretch:0}:undefined}
  },options)
  main.addEventListener('touchmove',e=>{
-  if(!start)return
   const point=e.touches[0]
+  // Guard light pans before the pull threshold and outside refresh targets.
+  // Only actual scrolling back down can restore the bottom spring mid-pan.
+  if(panY!==undefined&&e.touches.length===1&&!e.defaultPrevented){
+   if(point.clientY>panY&&!towardTop)edge(main.scrollTop,true)
+   panY=point.clientY
+  }
+  if(!start)return
   if(e.defaultPrevented||e.touches.length!==1||point.identifier!==start.identifier)return cancel()
   let dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
   if(!puppy.dataset.pull&&!start.lifting){
@@ -413,10 +425,8 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const offset=scroller?.scrollTop??0
   const flick=start.flick
   if(flick?.edgeY!==undefined){
-   if(dx>Math.abs(dy)*.65)return cancel()
-   if(scroller===main&&point.clientY!==flick.y)edge(offset,point.clientY>flick.y)
-   if(dy<=0)return cancel()
-   flick.fast=point.clientY-flick.y>.3*Math.max(8,e.timeStamp-flick.time)
+   if(dy<=0||dx>dy*.65)return cancel()
+   flick.speed=(point.clientY-flick.y)/Math.max(8,e.timeStamp-flick.time)
    flick.y=point.clientY
    flick.time=e.timeStamp
    if(offset>0){
@@ -473,6 +483,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
  },options)
  main.addEventListener('touchend',e=>{
+  panY=undefined
   if(draggedButton){
    draggedButton=false
    release=suppressRelease()
@@ -481,10 +492,11 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const last=e.changedTouches[0]
   if(e.defaultPrevented||e.touches.length||last?.identifier!==start.identifier)return cancel()
   const flick=start.flick
-  if(flick?.fast&&e.timeStamp-flick.time<100&&last.clientY>=flick.y&&canTrack()){
-   if(flick.stretch>=peekHeight())return cancel()
+  if(flick&&flick.speed>0&&e.timeStamp-flick.time<100&&last.clientY>=flick.y&&canTrack()){
+   const light=flick.speed<=.3
+   if(light?flick.stretch>0:flick.stretch>=peekHeight())return cancel()
    clear()
-   coastUntil=e.timeStamp+coastMs
+   coast={until:e.timeStamp+coastMs,light}
    showPeek(e.timeStamp,flick.stretch)
    return
   }
@@ -507,7 +519,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
   void refresh.then(settle,settle)
  },options)
- main.addEventListener('touchcancel',cancel,options)
+ main.addEventListener('touchcancel',()=>{panY=undefined;cancel()},options)
  window.addEventListener('orientationchange',cancel,options)
  window.addEventListener('pagehide',cancel,options)
  document.addEventListener('visibilitychange',cancel,options)

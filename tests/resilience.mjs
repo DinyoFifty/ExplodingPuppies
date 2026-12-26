@@ -2263,6 +2263,60 @@ test('A flick that coasts to the top peeks once without arming, vibrating or ref
  assert.deepEqual(puppy.dataset,{})
 })
 
+test('A gentle coast shows only the yellow edge, even when the last move is below the pull threshold',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ const fire=env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ let reduced=false,peeks=0
+ window.matchMedia=()=>({matches:reduced})
+ const unexpected=()=>assert.fail('light momentum triggered feedback or refresh')
+ window.navigator={vibrate:unexpected}
+ const board=Object.assign(new EventTarget(),{scrollTop:18,scrollHeight:900,clientHeight:715,clientWidth:393,
+  closest:()=>null,matches:()=>false,querySelector:()=>null})
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}},animate(frames){
+  assert.equal(puppy.dataset.peek,'light')
+  assert.equal(puppy.dataset.pull,undefined)
+  assert.deepEqual(frames.map(f=>f.height),['6px','10px','6px'])
+  peeks++
+  return {cancel(){}}
+ }}
+ t.after(bindBoardPull(board,puppy,unexpected,unexpected))
+ function event(type,ms,y=0){
+  const point={identifier:1,clientX:50,clientY:y}
+  const e=Object.assign(new Event(type,{cancelable:true}),{touches:type==='touchend'?[]:[point],changedTouches:[point]})
+  Object.defineProperty(e,'timeStamp',{value:ms})
+  assert(board.dispatchEvent(e))
+ }
+ function light(end=100,last=16){
+  board.scrollTop=18
+  event('scroll',0)
+  event('touchstart',1)
+  event('touchmove',30,5)
+  assert.equal(puppy.dataset.scrolled,undefined)
+  board.scrollTop=3
+  event('touchmove',75,14)
+  event('touchmove',90,last)
+  assert.equal(puppy.dataset.scrolled,undefined)
+  event('touchend',end,last)
+  assert.equal(puppy.dataset.peek,undefined)
+  board.scrollTop=0
+  event('scroll',end+45)
+  event('scroll',end+60)
+ }
+ light(100,13) // A one-pixel reversal cannot turn the native spring back on.
+ light(250)
+ reduced=true
+ light()
+ reduced=false
+ assert.equal(peeks,0)
+ light()
+ assert.equal(peeks,1)
+ await fire('pointerdown')
+ assert.deepEqual(puppy.dataset,{})
+})
+
 test('One swipe can scroll from the hand into a pull, counting only travel past the top',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  env()
