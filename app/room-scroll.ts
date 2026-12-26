@@ -292,9 +292,9 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  const scroller=getComputedStyle(main).overflowY==='auto'?main:document.scrollingElement
  const listeners=new AbortController()
  const options={passive:true,signal:listeners.signal}
- const deadZone=12,faceAt=88,threshold=176
+ const deadZone=12,faceAt=88,threshold=176,pawOverhang=6
  let start:{identifier:number,clientX:number,clientY:number,peak:number,low:number,notified:boolean,
-  short:HTMLElement|null,lifting:boolean,hand:boolean,button:boolean,
+  short:HTMLElement|null,lifting:boolean,hand:boolean,button:boolean,vertical:boolean,
   flick?:{edgeY?:number,y:number,time:number,speed:number,stretch:number}}|undefined
  let timer:number|undefined
  let uninterrupted=false
@@ -346,8 +346,8 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const peak=Math.round(peekHeight()*energy*(2-energy))
   if(peak<=from||light&&from>0)return
   if(!light)puppy.style.setProperty('--peek-scale',String(peak/50))
-  const frame=(y:number)=>inner?{height:y+6+'px'}:{transform:'translateY('+y+'px)'}
-  const closed=frame(inner?0:-6)
+  const frame=(y:number)=>inner?{height:y+pawOverhang+'px'}:{transform:'translateY('+y+'px)'}
+  const closed=frame(inner?0:-pawOverhang)
   puppy.dataset.peek=light?'light':''
   peek=strip.animate([{...(from?frame(from):closed),easing:outward},
    {...frame(peak),offset:apex,easing:inward},closed],320+190*energy)
@@ -359,6 +359,9 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  let lastOffset=main.scrollTop,towardTop=false,panY:number|undefined
  function edge(offset:number,approaching:boolean){
   lastOffset=offset
+  // Safari reports positions beyond the last row while stretched. Changing
+  // overscroll-behavior there snaps the board back under a resting finger.
+  if(approaching&&!towardTop&&offset>0&&offset>main.scrollHeight-main.clientHeight)approaching=false
   towardTop=offset>0&&approaching
   const bounce=offset>0&&!towardTop
   if(bounce===('scrolled' in puppy.dataset))return
@@ -382,16 +385,25 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  function available(){
   return scroller&&scroller.scrollTop<=0&&canTrack()
  }
- function clear(){
+ function unlift(){
   if(start?.lifting&&start.short){
    delete start.short.dataset.lifting
    start.short.style.removeProperty('--lift')
+   start.lifting=false
   }
-  start=undefined
+ }
+ function closePull(){
+  if(!puppy.dataset.pull)return
+  if(start)start.peak=start.low=0
   delete puppy.dataset.pull
   puppy.style.removeProperty('--pull')
   puppy.style.removeProperty('--tension')
   puppy.style.removeProperty('--stretch')
+ }
+ function clear(){
+  unlift()
+  closePull()
+  start=undefined
  }
  function cancel(){
   stopPeek()
@@ -433,9 +445,8 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   // A swipe from lower in the hand can scroll to the edge. A held card
   // still belongs to the reorder gesture, which claims its touchmove.
   const hand=offset<=0&&!!target.closest('.hand')
-  if(hand&&!short)return
   const {identifier,clientX,clientY}=e.touches[0]
-  start={identifier,clientX,clientY,peak:0,low:0,notified:false,short,lifting:false,hand,
+  start={identifier,clientX,clientY,peak:0,low:0,notified:false,short,lifting:false,hand,vertical:false,
    button:!hand&&!!target.closest('button,[role=button]'),
    flick:offset>0?{edgeY:clientY+offset,y:clientY,time:e.timeStamp,speed:0,stretch:0}:undefined}
  },options)
@@ -450,20 +461,34 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   if(!start)return
   if(e.defaultPrevented||e.touches.length!==1||point.identifier!==start.identifier)return cancel()
   let dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
-  if(!puppy.dataset.pull&&!start.lifting){
+  if(!start.vertical){
    if(Math.max(dx,Math.abs(dy))<deadZone)return
    // Protect the button even if the pull reverses before touchend.
    draggedButton=start.button
+   if(dx>Math.abs(dy)*.65)return cancel()
+   start.vertical=true
   }
   const offset=scroller?.scrollTop??0
+  // Leaving the edge ends only this pull. Keep the finger, click guard
+  // and feedback flag through every reversal. Safari can deliver the
+  // first returning move before scrollTop has left zero.
+  const away=offset>0||(!start.short&&point.clientY<(start.flick?.edgeY??start.clientY))
+  if(away&&start.flick?.edgeY===undefined){
+   unlift()
+   closePull()
+   start.flick={y:point.clientY,time:e.timeStamp,speed:0,stretch:0,edgeY:point.clientY}
+  }
   const flick=start.flick
   if(flick?.edgeY!==undefined){
-   if(dy<=0||dx>dy*.65)return cancel()
    flick.speed=(point.clientY-flick.y)/Math.max(8,e.timeStamp-flick.time)
    flick.y=point.clientY
    flick.time=e.timeStamp
-   if(offset>0){
-    flick.edgeY=point.clientY+offset
+   if(away){
+    if(offset>0)start.hand=false
+    // A late scroll sample must not push the estimated edge farther
+    // away on approach. Never credit travel while still in the list.
+    const projected=flick.y+Math.max(0,offset)
+    flick.edgeY=flick.speed>0?Math.max(flick.y,Math.min(flick.edgeY,projected)):projected
     return
    }
    if(!canTrack())return cancel()
@@ -478,15 +503,23 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
   // With no scroll range Safari has no bottom edge to spring back from.
   // Lift just the board, never the HUD, a held card or the scroll position.
-  if(start.short&&dy<0&&!puppy.dataset.pull){
-   if(dx>-dy*.65||!available()||main.scrollHeight>main.clientHeight)return cancel()
+  if(start.short&&dy<0){
+   if(!available())return cancel()
+   // While the strip closes it can temporarily make a short board scrollable.
+   const overflow=main.scrollHeight-main.clientHeight
+   if(overflow>0&&overflow>(puppy.offsetHeight??0)-pawOverhang)return cancel()
+   closePull()
    const pull=Math.max(0,-dy-deadZone)
    if(!start.lifting)start.short.dataset.lifting=''
    start.lifting=true
    start.short.style.setProperty('--lift',-160*pull/(320+pull)+'px')
    return
   }
-  if(start.lifting||start.hand||dy<=0||dx>dy*.65||offset>0)return cancel()
+  unlift()
+  if(start.hand||dy<=0||dx>Math.max(deadZone,dy*.65)){
+   closePull()
+   return
+  }
   const distance=Math.max(0,dy-deadZone)
   const progress=Math.min(1,distance/(faceAt-deadZone))
   // The first part yields easily, then settles to .625 px per finger px.

@@ -2499,6 +2499,94 @@ test('Safari hands the top edge to the puppy before a flick lands and restores b
  assert.equal(peeks,1)
 })
 
+test('Safari keeps the native spring through the return from bottom overscroll',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ const board=Object.assign(new EventTarget(),{scrollTop:260,scrollHeight:960,clientHeight:700,
+  closest:()=>null,querySelector:()=>null})
+ const puppy={dataset:{},style:{removeProperty(){}}}
+ t.after(bindBoardPull(board,puppy,()=>assert.fail('unexpected refresh')))
+ function touch(type,y){
+  const point={identifier:2,clientX:110,clientY:y}
+  assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{touches:[point]})))
+ }
+ function scroll(y){
+  board.scrollTop=y
+  board.dispatchEvent(new Event('scroll'))
+  assert.equal(board.scrollTop,y)
+  assert.equal('scrolled' in puppy.dataset,y>260)
+ }
+ touch('start',430)
+ touch('move',290)
+ scroll(328)
+ touch('move',291)
+ assert.equal(puppy.dataset.scrolled,'')
+ scroll(327)
+ scroll(302)
+ scroll(260.5)
+ scroll(235)
+ touch('cancel',395)
+})
+
+test('One finger can repeatedly leave and return to the puppy without carrying a previous pull into release',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ window.matchMedia=()=>({matches:true})
+ let signals=0,reads=0
+ const board=Object.assign(new EventTarget(),{scrollTop:0,scrollHeight:960,clientHeight:700,
+  closest:()=>null,querySelector:()=>null})
+ const styles=new Map()
+ const puppy={dataset:{},style:{setProperty:(k,v)=>styles.set(k,v),removeProperty:k=>styles.delete(k)}}
+ t.after(bindBoardPull(board,puppy,()=>{reads++;return new Promise(()=>{})},()=>signals++))
+ function touch(type,y,offset=0,x=100){
+  board.scrollTop=offset
+  const point={identifier:3,clientX:x,clientY:y}
+  const e=Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})
+  assert(board.dispatchEvent(e))
+  return puppy.dataset.pull
+ }
+ touch('start',300)
+ assert.equal(touch('move',480),'ready')
+ assert.equal(touch('move',305,0,112),'pulling')
+ assert.equal(touch('move',275),undefined)
+ assert.equal(styles.size,0)
+ for(let i=0;i<3;i++){
+  assert.equal(touch('move',110,190),undefined)
+  assert.equal(touch('move',255,45),undefined)
+  assert.equal(touch('move',350),'pulling')
+  assert.equal(styles.get('--pull'),'0.5')
+  assert.equal(touch('move',476),'ready')
+  assert.equal(touch('move',290,10),undefined)
+ }
+ touch('end',290,10)
+ assert.equal(signals,1)
+ assert.equal(reads,0)
+ // Native scrolling can trail the touch event by one sample. The last
+ // 27px must not be subtracted from the next move a second time.
+ touch('start',74,249)
+ touch('move',233,90)
+ touch('move',265,90)
+ touch('move',328,27)
+ assert.equal(touch('move',360),'pulling')
+ touch('end',360)
+ assert.equal(reads,0)
+ touch('start',415,120)
+ touch('move',245,290)
+ touch('move',300,235)
+ assert.equal(touch('move',585),'pulling')
+ assert.equal(touch('move',711),'ready')
+ touch('end',711)
+ assert.equal(signals,2)
+ assert.equal(reads,1)
+})
+
 test('Safari leaves bottom bounce native, including swipes starting on cards and restored scroll offsets',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  env()
@@ -2518,6 +2606,38 @@ test('Safari leaves bottom bounce native, including swipes starting on cards and
  }
  stop()
  assert.deepEqual(puppy.dataset,{})
+})
+
+test('A short board can reverse through the closing puppy strip and pull again before it settles',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ window.clearTimeout=()=>{}
+ const style={setProperty(){},removeProperty(){}}
+ const section={dataset:{},style}
+ const board=Object.assign(new EventTarget(),{scrollTop:0,scrollHeight:900,clientHeight:900,
+  closest:()=>null,querySelector:s=>s==='.board'?section:null})
+ const puppy={dataset:{},style,offsetHeight:6}
+ t.after(bindBoardPull(board,puppy,()=>assert.fail('unexpected refresh')))
+ function touch(type,y){
+  const point={identifier:1,clientX:113,clientY:y}
+  assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{touches:[point]})))
+ }
+ touch('start',320);touch('move',228)
+ assert.equal(section.dataset.lifting,'')
+ touch('move',450)
+ assert.equal(puppy.dataset.pull,'pulling')
+ assert.equal(section.dataset.lifting,undefined)
+ board.scrollHeight=937;puppy.offsetHeight=82
+ touch('move',218);touch('move',193)
+ assert.equal(puppy.dataset.pull,undefined)
+ assert.equal(section.dataset.lifting,'')
+ touch('move',405)
+ assert.equal(puppy.dataset.pull,'pulling')
+ touch('cancel',405)
+ assert.deepEqual(puppy.dataset,{})
+ assert.deepEqual(section.dataset,{})
 })
 
 test('A short hand yields to upward swipes without refreshing, moving a held card or changing scroll range',async t=>{
