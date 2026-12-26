@@ -2127,6 +2127,57 @@ test('A board pull tracks the finger through bouncing scroll readings and leaves
  assert.equal(reads,1)
 })
 
+test('Board buttons accept a pull without clicking on release, and keep real taps and keyboard activation',async t=>{
+ const {bindBoardPull}=await import('../app/room-scroll.ts')
+ env()
+ globalThis.getComputedStyle=()=>({overflowY:'auto'})
+ t.after(()=>{delete globalThis.getComputedStyle})
+ const timers=new Map()
+ window.setTimeout=(fn,ms)=>{timers.set(ms,fn);return ms}
+ window.clearTimeout=ms=>timers.delete(ms)
+ let reloads=0,area='button'
+ const board=Object.assign(new EventTarget(),{isConnected:true,scrollTop:0,querySelector:()=>null,
+  matches:()=>true,style:{},closest:s=>s.split(',').includes(area)?board:null})
+ const puppy={dataset:{},style:{setProperty(){},removeProperty(){}}}
+ const stop=bindBoardPull(board,puppy,()=>({reload(){reloads++}}))
+ t.after(stop)
+ function touch(type,y=0,x=0){
+  const point={identifier:1,clientX:x,clientY:y}
+  assert(board.dispatchEvent(Object.assign(new Event('touch'+type,{cancelable:true}),{
+   touches:type==='end'?[]:[point],changedTouches:[point]})))
+ }
+ const click=(detail=1)=>window.dispatchEvent(Object.assign(new Event('click',{cancelable:true}),{detail}))
+ touch('start');touch('move',6);touch('end',6)
+ assert(click())
+ for(const dy of [45,190]){
+  touch('start');touch('move',dy)
+  assert.equal(puppy.dataset.pull,dy===190?'ready':'pulling')
+  touch('move',-3);touch('end',-3)
+  assert(!click())
+  assert.equal(timers.size,0)
+ }
+ touch('start');touch('move',120);touch('end',120)
+ window.dispatchEvent(new Event('pointerdown'))
+ assert(click())
+ touch('start');touch('move',120);touch('end',120)
+ assert(click(0))
+ touch('start');touch('move',8,65);touch('end',8,65)
+ assert.equal(puppy.dataset.pull,undefined)
+ assert(!click())
+ for(area of ['.hand','.reactionTray','.actionDock','input','dialog']){
+  touch('start');touch('move',195);touch('end',195)
+  assert.equal(puppy.dataset.pull,undefined)
+  assert(click())
+ }
+ area='button'
+ touch('start');touch('move',176);touch('end',176)
+ assert.equal(puppy.dataset.pull,'syncing')
+ assert(!click())
+ assert.equal(reloads,0)
+ timers.get(520)()
+ assert.equal(reloads,1)
+})
+
 test('Safari leaves bottom bounce native, including swipes starting on cards and restored scroll offsets',async t=>{
  const {bindBoardPull}=await import('../app/room-scroll.ts')
  env()

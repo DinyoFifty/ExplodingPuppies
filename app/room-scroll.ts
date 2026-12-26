@@ -1,3 +1,5 @@
+import {suppressRelease} from './input.ts'
+
 // A swipe can start while the host's switch is still saving, before the
 // panel exists. Don't start (or restart) a reveal after the user takes over.
 export function watchExtraInput(){
@@ -272,6 +274,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   short:HTMLElement|null,lifting:boolean,hand:boolean}|undefined
  let timer:number|undefined
  let uninterrupted=false
+ let draggedButton=false,release:(()=>void)|undefined
  // Only the top edge needs to suppress native rubber-banding. Let the
  // Safari scrollport handle momentum and bottom bounce, including on cards.
  function edge(){
@@ -323,9 +326,11 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  }
  main.addEventListener('touchstart',e=>{
   cancel()
+  release?.()
+  draggedButton=false
   if(puppy.dataset.pull||e.touches.length!==1||!available())return
   const target=e.target as Element
-  if(target.closest('.nav,.tableplayers,.actionDock,.reactionTray,button:not(.inhand),input,select,textarea,[role=button],a,dialog'))return
+  if(target.closest('.actionDock,.reactionTray,input,select,textarea,a,dialog'))return
   const short=scroller===main&&main.scrollHeight<=main.clientHeight?main.querySelector<HTMLElement>('.board'):null
   const hand=!!target.closest('.hand')
   if(hand&&!short)return
@@ -337,7 +342,12 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   const point=e.touches[0]
   if(e.touches.length!==1||point.identifier!==start.identifier)return cancel()
   const dy=point.clientY-start.clientY,dx=Math.abs(point.clientX-start.clientX)
-  if(!puppy.dataset.pull&&!start.lifting&&Math.max(dx,Math.abs(dy))<deadZone)return
+  if(!puppy.dataset.pull&&!start.lifting){
+   if(Math.max(dx,Math.abs(dy))<deadZone)return
+   // A button can begin a pull. Protect its release even if the finger
+   // reverses and the pull is cancelled before touchend.
+   draggedButton=!start.hand&&!!(e.target as Element).closest('button,[role=button]')
+  }
   // With no scroll range Safari has no bottom edge to spring back from.
   // Lift just the board, never the HUD, a held card or the scroll position.
   if(start.short&&dy<0&&!puppy.dataset.pull){
@@ -375,6 +385,10 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
   }
  },options)
  main.addEventListener('touchend',e=>{
+  if(draggedButton){
+   draggedButton=false
+   release=suppressRelease()
+  }
   if(!start)return
   const last=e.changedTouches[0]
   if(e.touches.length||last?.identifier!==start.identifier||!start.peak||!available())return cancel()
@@ -403,6 +417,7 @@ export function bindBoardPull(main:HTMLElement,puppy:HTMLElement,request:()=>Boa
  return ()=>{
   listeners.abort()
   window.clearTimeout(timer)
+  release?.()
   delete puppy.dataset.scrolled
   clear()
  }

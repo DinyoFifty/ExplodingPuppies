@@ -1,3 +1,4 @@
+import {suppressRelease} from './input.ts'
 import {moveSlot,nearestSlot} from './hand-order.ts'
 
 type Point={clientX:number;clientY:number}
@@ -6,20 +7,6 @@ type Gesture={
  timer?:number;frame?:number;lifted?:HTMLElement;last?:number;fraction:number
  cards:HTMLButtonElement[];centers:{x:number;y:number}[]
  from:number;to:number;gripX:number;gripY:number;tilt:number;paintedX:number
-}
-
-// A release over the original button can still generate a click. The next
-// press (or a keyboard click) should immediately work as usual.
-function suppressRelease(){
- const guard=new AbortController()
- const timer=window.setTimeout(stop,450)
- function stop(){window.clearTimeout(timer);guard.abort()}
- window.addEventListener('click',e=>{
-  if(e.detail){e.preventDefault();e.stopImmediatePropagation()}
-  stop()
- },{capture:true,signal:guard.signal})
- window.addEventListener('pointerdown',stop,{capture:true,signal:guard.signal})
- return stop
 }
 
 export function bindHandDrag(rack:HTMLDivElement,commit:(from:number,to:number)=>void,dragging:(active:boolean)=>void,effect:(cue:'lift'|'swap'|'drop')=>void,motion=()=>true){

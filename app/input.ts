@@ -31,6 +31,20 @@ export function showPress(e:PointerEvent){
  if(button.matches('[role=switch]')||button.closest('.botSpeed'))return
  button.animate?.([{opacity:.84},{opacity:1}],{duration:100,easing:'ease-out'})
 }
+// A release over the original button can still generate a click. The next
+// press (or a keyboard click) should immediately work as usual.
+export function suppressRelease(){
+ const guard=new AbortController()
+ const timer=window.setTimeout(stop,450)
+ function stop(){window.clearTimeout(timer);guard.abort()}
+ window.addEventListener('click',e=>{
+  if(e.detail){e.preventDefault();e.stopImmediatePropagation()}
+  stop()
+ },{capture:true,signal:guard.signal})
+ window.addEventListener('pointerdown',stop,{capture:true,signal:guard.signal})
+ return stop
+}
+
 export function guardClicks(){
  let last:HTMLButtonElement|undefined,at=-Infinity,x=0,y=0,pointer=false
  let lastScroll:number|undefined
